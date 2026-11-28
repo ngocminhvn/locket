@@ -46,10 +46,8 @@ object LocketWidgetUpdater {
             getUid = { owner.takeIf { active() } },
             getRefreshToken = { session.refreshToken.takeIf { active() } },
             isTokenStale = { session.isTokenStale },
-            onTokensRefreshed = { token, refresh -> if (active()) {
-                session.idToken = token
-                session.refreshToken = refresh
-            } }
+            tokenRefreshLock = session.tokenRefreshLock,
+            replaceTokens = session::replaceTokens
         ) else null
         val friends = if (active()) session.getFriends().associateBy { it.uid } else emptyMap()
         val fetched = mutableMapOf<String, Result<Moment?>>()

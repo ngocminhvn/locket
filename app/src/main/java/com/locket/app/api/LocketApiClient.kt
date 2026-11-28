@@ -38,7 +38,8 @@ class LocketApiClient(
     private val getUid: () -> String?,
     private val getRefreshToken: () -> String? = { null },
     private val isTokenStale: () -> Boolean = { false },
-    private val onTokensRefreshed: (idToken: String, refreshToken: String) -> Unit = { _, _ -> }
+    private val tokenRefreshLock: kotlinx.coroutines.sync.Mutex = kotlinx.coroutines.sync.Mutex(),
+    private val replaceTokens: (String, String, String?, String, String) -> Boolean = { _, _, _, _, _ -> false }
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -84,7 +85,6 @@ class LocketApiClient(
     private data class CachedName(val value: Pair<String, String>, val expiresAt: Long)
     private val nameCache = java.util.concurrent.ConcurrentHashMap<String, CachedName>()
     private val nameResolveLock = kotlinx.coroutines.sync.Mutex()
-    private val tokenRefreshLock = kotlinx.coroutines.sync.Mutex()
     private fun nameKey(uid: String) = "${getUid().orEmpty()}:$uid"
     private fun nameNow() = System.currentTimeMillis()
     private fun storedName(uid: String): CachedName? {
@@ -274,13 +274,19 @@ class LocketApiClient(
     }
 
     // idToken chi song 1 gio -> refresh bang refreshToken da luu de app khoi hoi lai account.
-    suspend fun refreshIdToken(rejectedToken: String? = null): Boolean = tokenRefreshLock.withLock {
-        if (!rejectedToken.isNullOrBlank() && getToken() != rejectedToken) return@withLock true
-        refreshIdTokenUnlocked()
+    suspend fun refreshIdToken(rejectedToken: String? = null): Boolean {
+        val owner = getUid()?.takeIf(String::isNotBlank) ?: return false
+        return tokenRefreshLock.withLock {
+            if (getUid() != owner) return@withLock false
+            val current = getToken()?.takeIf(String::isNotBlank) ?: return@withLock false
+            if (!rejectedToken.isNullOrBlank() && current != rejectedToken) return@withLock true
+            refreshIdTokenUnlocked(owner, current)
+        }
     }
 
-    private suspend fun refreshIdTokenUnlocked(): Boolean = withContext(Dispatchers.IO) {
-        val refreshToken = getRefreshToken() ?: return@withContext false
+    private suspend fun refreshIdTokenUnlocked(owner: String, current: String): Boolean = withContext(Dispatchers.IO) {
+        val refreshToken = getRefreshToken()?.takeIf(String::isNotBlank) ?: return@withContext false
+        if (getUid() != owner || getToken() != current) return@withContext false
         try {
             val formBody = FormBody.Builder()
                 .add("grant_type", "refresh_token")
@@ -292,37 +298,28 @@ class LocketApiClient(
                 .addHeader("X-Android-Cert", ANDROID_CERT)
                 .post(formBody)
                 .build()
-            val (successful, respStr) = client.newCall(request).execute().use { response ->
-                response.isSuccessful to response.body?.string().orEmpty()
-            }
-            if (!successful) return@withContext false
-            val json = gson.fromJson(respStr, JsonObject::class.java)
-            val newIdToken = json.get("id_token")?.asString ?: return@withContext false
-            val newRefreshToken = json.get("refresh_token")?.asString ?: refreshToken
-            onTokensRefreshed(newIdToken, newRefreshToken)
-            true
+            val (status, body) = awaitHttp(request, client) { it.code to it.body.string() }
+            if (status !in 200..299) return@withContext false
+            val json = gson.fromJson(body, JsonObject::class.java)
+            val next = optString(json, "id_token").takeIf(String::isNotBlank) ?: return@withContext false
+            val nextRefresh = optString(json, "refresh_token").ifBlank { refreshToken }
+            replaceTokens(owner, current, refreshToken, next, nextRefresh)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }
 
     suspend fun ensureFreshToken(): Boolean {
-        if (!RustLocketCore.isAvailable) {
-            if (getToken().isNullOrBlank()) return false
-            return if (isTokenStale()) refreshIdToken() else true
-        }
-        return when (RustLocketCore.tokenAction(!getToken().isNullOrBlank(), isTokenStale(), !getRefreshToken().isNullOrBlank())) {
-            RustLocketCore.TokenAction.MISSING -> false
-            RustLocketCore.TokenAction.USE_CURRENT -> true
-            RustLocketCore.TokenAction.REFRESH -> tokenRefreshLock.withLock {
-                when (RustLocketCore.tokenAction(!getToken().isNullOrBlank(), isTokenStale(), !getRefreshToken().isNullOrBlank())) {
-                    RustLocketCore.TokenAction.USE_CURRENT -> true
-                    RustLocketCore.TokenAction.REFRESH -> refreshIdTokenUnlocked()
-                    RustLocketCore.TokenAction.MISSING -> false
-                }
-            }
+        if (getToken().isNullOrBlank()) return false
+        if (!isTokenStale()) return true
+        val owner = getUid()?.takeIf(String::isNotBlank) ?: return false
+        return tokenRefreshLock.withLock {
+            if (getUid() != owner) return@withLock false
+            val current = getToken()?.takeIf(String::isNotBlank) ?: return@withLock false
+            if (!isTokenStale()) return@withLock true
+            refreshIdTokenUnlocked(owner, current)
         }
     }
 
@@ -443,17 +440,25 @@ class LocketApiClient(
     suspend fun changeAccountEmail(email: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             check(ensureFreshToken()) { "Chưa đăng nhập" }
-            val uid = getUid()
+            val uid = getUid()?.takeIf(String::isNotBlank) ?: error("Chưa đăng nhập")
             val payload = JsonObject().apply { add("data", JsonObject().apply { addProperty("email", email.trim()) }) }
             val response = callEndpoint("updateEmailAddress", payload) ?: error("Không nhận được phản hồi")
             if (response.get("status")?.asInt == 601) error("Email đã được sử dụng")
             val customToken = optString(asObj(response, "data"), "token")
             check(response.get("status")?.asInt == 200 && customToken.isNotBlank()) { callableError(response, "Không đổi được email") }
-            val auth = exchangeCustomToken(customToken)
-            check(auth.success && auth.uid == uid && !auth.idToken.isNullOrBlank() && !auth.refreshToken.isNullOrBlank()) {
-                "Máy chủ đã phản hồi đổi email nhưng không xác thực lại được. Hãy kiểm tra tài khoản trước khi thử lại."
+            val auth = tokenRefreshLock.withLock {
+                check(getUid() == uid) { "Phiên đăng nhập đã thay đổi" }
+                val previousId = getToken() ?: error("Phiên đăng nhập đã thay đổi")
+                val previousRefresh = getRefreshToken()
+                val result = exchangeCustomToken(customToken)
+                val id = result.idToken
+                val refresh = result.refreshToken
+                check(result.success && result.uid == uid && !id.isNullOrBlank() && !refresh.isNullOrBlank()) {
+                    "Máy chủ đã phản hồi đổi email nhưng không xác thực lại được. Hãy kiểm tra tài khoản trước khi thử lại."
+                }
+                check(replaceTokens(uid, previousId, previousRefresh, id, refresh)) { "Phiên đăng nhập đã thay đổi" }
+                result
             }
-            onTokensRefreshed(auth.idToken!!, auth.refreshToken!!)
             // Goc (ChangeEmailSheet, bundle ~1358920, case 385/416): sau
             // signInWithCustomToken, neu currentUser.emailVerified == false
             // thi gui sendEmailVerification(). REST tuong duong: doc
@@ -1380,7 +1385,7 @@ class LocketApiClient(
                 .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
             val responseBytes = client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) error("Không tải được lịch sử (HTTP ${response.code})")
-                response.body?.bytes() ?: byteArrayOf()
+                response.body.callableBytes()
             }
             if (RustLocketCore.isAvailable) {
                 val page = RustLocketCore.parseHistory(responseBytes, uid, ownOnly)
@@ -2206,16 +2211,17 @@ class LocketApiClient(
     suspend fun uploadMomentThumbnail(
         file: File,
         webp: Boolean,
-        expectedUid: String
+        expectedUid: String,
+        objectId: String
     ): UploadResult = withContext(Dispatchers.IO) {
-        val token = getToken()
         val uid = getUid()
-        if (uid != expectedUid)
+        val token = getToken()
+        if (uid != expectedUid || getUid() != expectedUid)
             return@withContext UploadResult(success = false, errorMessage = "Phiên đăng nhập đã thay đổi")
-        val randomId = generateRandomId(20)
+        requireValidMediaObjectId(objectId)
         val extension = if (webp) "webp" else "jpg"
         val mime = if (webp) "image/webp" else "image/jpeg"
-        val encodedPath = "users%2F$uid%2Fmoments%2Fthumbnails%2F$randomId.$extension"
+        val encodedPath = "users%2F$uid%2Fmoments%2Fthumbnails%2F$objectId.$extension"
 
         if (token.isNullOrBlank()) {
             return@withContext UploadResult(
@@ -2226,6 +2232,7 @@ class LocketApiClient(
 
         try {
             val md5Hex = file.inputStream().use(::thumbnailMd5)
+            if (getUid() != expectedUid) return@withContext UploadResult(false, errorMessage = "Phiên đăng nhập đã thay đổi")
             val uploadUrl = "https://firebasestorage.googleapis.com/v0/b/$STORAGE_BUCKET/o?uploadType=media&name=$encodedPath"
             val body = file.asRequestBody(mime.toMediaType())
             val request = Request.Builder()
@@ -2240,7 +2247,8 @@ class LocketApiClient(
                 val respStr = responseBody
                 if (code in 200..299) {
                     val json = gson.fromJson(respStr, JsonObject::class.java)
-                    val downloadTokens = json.get("downloadTokens")?.asString ?: ""
+                    val downloadTokens = optString(json, "downloadTokens").substringBefore(',')
+                    if (downloadTokens.isBlank()) return@withContext UploadResult(false, errorMessage = "Storage không trả URL ảnh")
                     val publicUrl = "https://firebasestorage.googleapis.com/v0/b/$STORAGE_BUCKET/o/$encodedPath?alt=media&token=$downloadTokens"
                     UploadResult(
                         success = true,
@@ -2261,10 +2269,10 @@ class LocketApiClient(
         }
     }
 
-    suspend fun uploadMomentVideo(file: File, expectedUid: String? = null): UploadResult = withContext(Dispatchers.IO) {
+    suspend fun uploadMomentVideo(file: File, expectedUid: String, objectId: String): UploadResult = withContext(Dispatchers.IO) {
         val uid = getUid()
         val token = getToken()
-        if (expectedUid != null && uid != expectedUid)
+        if (uid != expectedUid || getUid() != expectedUid)
             return@withContext UploadResult(success = false, errorMessage = "Phiên đăng nhập đã thay đổi")
         if (uid.isNullOrBlank() || token.isNullOrBlank() || !file.isFile || file.length() == 0L) {
             return@withContext UploadResult(false, errorMessage = "Video không hợp lệ hoặc chưa đăng nhập")
@@ -2272,7 +2280,8 @@ class LocketApiClient(
         if (file.length() > com.locket.app.model.MomentVideoLimits.MAX_BYTES) {
             return@withContext UploadResult(false, errorMessage = "Video vượt quá 100 MB")
         }
-        val path = "users%2F$uid%2Fmoments%2Fvideos%2F${generateRandomId(20)}.mp4"
+        requireValidMediaObjectId(objectId)
+        val path = "users%2F$uid%2Fmoments%2Fvideos%2F$objectId.mp4"
         val bucket = "locket-video"
         val endpoint = "https://firebasestorage.googleapis.com/v0/b/$bucket/o"
         try {
@@ -2300,6 +2309,12 @@ class LocketApiClient(
         }
     }
 
+    private fun requireValidMediaObjectId(id: String) {
+        require(id.length == 20 && id.all { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' }) {
+            "Định danh tệp tải lên không hợp lệ"
+        }
+    }
+
     internal suspend fun postMoment(
         thumbnailUrl: String,
         caption: UploadCaption,
@@ -2315,8 +2330,9 @@ class LocketApiClient(
         expectedUid: String,
         restoreStreakForYyyymmdd: Int? = null
     ): PostResult = withContext(Dispatchers.IO) {
+        val owner = getUid()
         val token = getToken()
-        if (getUid() != expectedUid)
+        if (owner != expectedUid || getUid() != expectedUid)
             return@withContext PostResult(success = false, errorMessage = "Phiên đăng nhập đã thay đổi")
         if (token.isNullOrBlank()) {
             return@withContext PostResult(
@@ -2447,6 +2463,7 @@ class LocketApiClient(
         val url = "$FUNCTIONS_BASE_URL/$endpoint"
         val encoded = payload.toRequestBody("application/json".toMediaType())
         val isChatSend = endpoint == "sendChatMessageV2"
+        val requestOwner = expectedUid ?: getUid()
         val transport = if (isChatSend) nonReplayClient else client
         val body = if (isChatSend) object : okhttp3.RequestBody() {
             override fun contentType() = encoded.contentType()
@@ -2465,13 +2482,13 @@ class LocketApiClient(
         return try {
             if (cancellable) {
                 fun tokenForRequest(): String? {
-                    if (expectedUid != null) check(getUid() == expectedUid) { "Phiên đăng nhập đã thay đổi" }
+                    check(getUid() == requestOwner) { "Phiên đăng nhập đã thay đổi" }
                     val token = getToken()
-                    if (expectedUid != null) check(getUid() == expectedUid && !token.isNullOrBlank()) { "Phiên đăng nhập đã thay đổi" }
+                    check(getUid() == requestOwner && (expectedUid == null || !token.isNullOrBlank())) { "Phiên đăng nhập đã thay đổi" }
                     return token
                 }
                 suspend fun fetch(token: String?) =
-                    awaitHttp(buildRequest(token), transport) { it.code to it.body.bytes() }
+                    awaitHttp(buildRequest(token), transport) { it.code to it.body.callableBytes() }
                 val token = tokenForRequest()
                 var reply = fetch(token)
                 if (reply.first == 401 && refreshIdToken(token)) reply = fetch(tokenForRequest())
@@ -2481,20 +2498,24 @@ class LocketApiClient(
                 return reply.second
             }
             withContext(Dispatchers.IO) {
+                check(getUid() == requestOwner) { "Phiên đăng nhập đã thay đổi" }
                 val usedToken = getToken()
+                check(getUid() == requestOwner) { "Phiên đăng nhập đã thay đổi" }
                 var resp = transport.newCall(buildRequest(usedToken)).execute()
                 if (resp.code == 401) {
                     resp.close()
                     // idToken het han (song 1 gio) -> refresh roi thu lai dung 1 lan
                     if (refreshIdToken(usedToken)) {
-                        resp = transport.newCall(buildRequest(getToken())).execute()
+                        val refreshed = getToken()
+                        check(getUid() == requestOwner) { "Phiên đăng nhập đã thay đổi" }
+                        resp = transport.newCall(buildRequest(refreshed)).execute()
                     } else {
                         if (propagateFailure) error("Phiên đăng nhập hết hạn (HTTP 401)")
                         return@withContext null
                     }
                 }
                 resp.use { response ->
-                    val bytes = response.body?.bytes() ?: byteArrayOf()
+                    val bytes = response.body.callableBytes()
                     if (propagateFailure && !response.isSuccessful && bytes.isEmpty()) {
                         error("Máy chủ trả HTTP ${response.code}")
                     }
@@ -2509,8 +2530,16 @@ class LocketApiClient(
         }
     }
 
+    private fun okhttp3.ResponseBody.callableBytes(): ByteArray {
+        val limit = 16L * 1024 * 1024
+        require(contentLength() <= limit) { "Phản hồi máy chủ quá lớn" }
+        val buffer = source()
+        require(!buffer.request(limit + 1)) { "Phản hồi máy chủ quá lớn" }
+        return buffer.readByteArray()
+    }
+
     private suspend fun awaitHttpBytes(request: Request): Pair<Int, ByteArray> =
-        awaitHttp(request, client) { it.code to it.body.bytes() }
+        awaitHttp(request, client) { it.code to it.body.callableBytes() }
 
     private suspend fun <T> awaitHttp(request: Request, transport: OkHttpClient, read: (okhttp3.Response) -> T): T =
         kotlinx.coroutines.suspendCancellableCoroutine { continuation ->

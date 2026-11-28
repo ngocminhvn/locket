@@ -264,6 +264,9 @@ interface LocketDao {
     @Query("SELECT * FROM moments WHERE userUid = :uid ORDER BY timestampSeconds DESC, id DESC LIMIT :limit")
     suspend fun newestOwnMoments(uid: String, limit: Int): List<MomentEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM moments WHERE userUid = :owner AND timestampSeconds >= :start AND timestampSeconds < :end)")
+    suspend fun hasOwnMomentBetween(owner: String, start: Long, end: Long): Boolean
+
     @Query("SELECT * FROM moments WHERE id IN (:ids)")
     suspend fun momentsByIds(ids: List<String>): List<MomentEntity>
 

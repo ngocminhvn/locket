@@ -22,7 +22,8 @@ internal data class StoredMomentUpload(
     var confirmed: Boolean = false,
     var failure: String? = null,
     val overlaysJson: String = "[]",
-    val restoreDate: Int? = null
+    val restoreDate: Int? = null,
+    var mediaObjectId: String? = null
 ) {
     val thumbnail: File get() = File(directory, "thumbnail")
     val video: File? get() = if (hasVideo) File(directory, "video.mp4") else null
@@ -78,6 +79,7 @@ internal class MomentUploadStore(private val filesDir: File) {
             put("thumbnailUrl", item.thumbnailUrl ?: JSONObject.NULL)
             put("md5", item.md5 ?: JSONObject.NULL)
             put("videoUrl", item.videoUrl ?: JSONObject.NULL)
+            put("mediaObjectId", item.mediaObjectId ?: JSONObject.NULL)
             put("attemptedPost", item.attemptedPost)
             put("confirmed", item.confirmed)
             put("failure", item.failure ?: JSONObject.NULL)
@@ -106,8 +108,10 @@ internal class MomentUploadStore(private val filesDir: File) {
                     optional(json, "thumbnailUrl"), optional(json, "md5"), optional(json, "videoUrl"),
                     json.optBoolean("attemptedPost"), false, optional(json, "failure"),
                     json.optJSONArray("overlays")?.toString() ?: "[]",
-                    if (json.isNull("restoreDate")) null else json.getInt("restoreDate"))
-                if (!item.thumbnail.isFile || (item.hasVideo && item.video?.isFile != true)) {
+                    if (json.isNull("restoreDate")) null else json.getInt("restoreDate"),
+                    optional(json, "mediaObjectId"))
+                if (!item.thumbnail.isFile || item.thumbnail.length() == 0L ||
+                    (item.hasVideo && item.video?.let { it.isFile && it.length() in 1L..com.locket.app.model.MomentVideoLimits.MAX_BYTES } != true)) {
                     item.failure = "Thiếu tệp của khoảnh khắc đã lưu; hãy bỏ mục này và chọn lại ảnh."
                 }
                 item

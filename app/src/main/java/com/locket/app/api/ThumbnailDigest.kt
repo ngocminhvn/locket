@@ -1,5 +1,6 @@
 package com.locket.app.api
 
+import okio.ByteString.Companion.toByteString
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -12,5 +13,5 @@ internal fun thumbnailMd5(input: InputStream): String {
         override fun write(bytes: ByteArray, offset: Int, length: Int) = md5.update(bytes, offset, length)
     }
     Base64.getEncoder().wrap(sink).use { input.copyTo(it) }
-    return md5.digest().joinToString("") { "%02x".format(it) }
+    return md5.digest().toByteString().hex()
 }

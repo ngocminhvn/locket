@@ -112,15 +112,14 @@ fun CameraScreen(
     val currentUser by viewModel.currentUser.collectAsState()
     val friends by viewModel.friends.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
-    val cameraMoments by viewModel.moments.collectAsState()
-    val ownHistoryHasMore by viewModel.ownHistoryHasMore.collectAsState()
+    val (streakDay, streakZone) = rememberHistoryDate()
+    val ownHistoryHasMore by viewModel.serverOwnHistoryHasMore.collectAsState()
     val ownHistoryCoveredThrough by viewModel.ownHistoryCoveredThrough.collectAsState()
-    val cameraStreak = remember(cameraMoments, currentUser.uid) {
-        viewModel.calculateStreak(cameraMoments.filter { it.userUid == currentUser.uid })
-    }
-    val streakBoundary = java.time.LocalDate.now().minusDays(cameraStreak.toLong() + 1)
-        .atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
-    val showCameraStreak = cameraStreak > 0 && (!ownHistoryHasMore ||
+    val cameraStreak by remember(viewModel, currentUser.uid, streakDay, streakZone) {
+        viewModel.observeOwnStreak(currentUser.uid, streakDay, streakZone)
+    }.collectAsState(0)
+    val streakBoundary = streakDay.minusDays(cameraStreak.toLong() + 1).atStartOfDay(streakZone).toEpochSecond()
+    val showCameraStreak = currentUser.uid.isNotBlank() && cameraStreak > 0 && (!ownHistoryHasMore ||
         (ownHistoryCoveredThrough?.let { it < streakBoundary } == true))
     // Ban dang duoc tra loi rieng (dat khi bam vao moment cua ban do o Home)
     val replyToFriend by viewModel.replyToFriend.collectAsState()
@@ -805,9 +804,7 @@ fun CameraScreen(
                 viewModel.loadOwnHistory(verifyRecent = true)
             }
         }
-        val ownStreak = remember(moments, currentUser.uid) {
-            viewModel.calculateStreak(moments.filter { it.userUid == currentUser.uid })
-        }
+        val ownStreak = cameraStreak
         rememberMomentReviewSlots(
             bitmap = bitmap,
             snapshotFile = snapshotFile,

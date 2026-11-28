@@ -35,9 +35,22 @@ const SYMBOLS: [(&str, &str); 34] = [
     ("hurricane", "hurricane"),
     ("tropicalStorm", "tropicalstorm"),
 ];
-const TWILIGHT: [&str; 8] = ["breezy", "clear", "frigid", "hot", "mostlyClear", "partlyCloudy", "sunFlurries", "sunShowers"];
+const TWILIGHT: [&str; 8] = [
+    "breezy",
+    "clear",
+    "frigid",
+    "hot",
+    "mostlyClear",
+    "partlyCloudy",
+    "sunFlurries",
+    "sunShowers",
+];
 
-pub(crate) fn style(condition: &str, daylight: bool, twilight: &str) -> (&'static str, &'static str, &'static str) {
+pub(crate) fn style(
+    condition: &str,
+    daylight: bool,
+    twilight: &str,
+) -> (&'static str, &'static str, &'static str) {
     let Some((_, symbol)) = SYMBOLS.iter().find(|(key, _)| *key == condition) else {
         return ("cloud.fill", "#000000", "#000000");
     };
@@ -49,7 +62,9 @@ pub(crate) fn style(condition: &str, daylight: bool, twilight: &str) -> (&'stati
         "sunset" => return ("sunset.fill", "#6C77DA", "#FFC896"),
         _ => {}
     }
-    if daylight { return (symbol, "#2D9AFF", "#6BDCFF"); }
+    if daylight {
+        return (symbol, "#2D9AFF", "#6BDCFF");
+    }
     let night = match condition {
         "clear" | "mostlyClear" | "hot" => "moon.stars.fill",
         "partlyCloudy" => "cloud.moon.fill",
@@ -66,10 +81,17 @@ mod tests {
             for daylight in [true, false] {
                 for twilight in ["", "sunrise", "sunset"] {
                     let (_, first, second) = style(condition, daylight, twilight);
-                    let expected = if !TWILIGHT.contains(&condition) { ("#7790A6", "#AAAAAA") }
-                    else if twilight == "sunrise" { ("#AE88FF", "#FFC1AD") }
-                    else if twilight == "sunset" { ("#6C77DA", "#FFC896") }
-                    else if daylight { ("#2D9AFF", "#6BDCFF") } else { ("#370C6F", "#575CD4") };
+                    let expected = if !TWILIGHT.contains(&condition) {
+                        ("#7790A6", "#AAAAAA")
+                    } else if twilight == "sunrise" {
+                        ("#AE88FF", "#FFC1AD")
+                    } else if twilight == "sunset" {
+                        ("#6C77DA", "#FFC896")
+                    } else if daylight {
+                        ("#2D9AFF", "#6BDCFF")
+                    } else {
+                        ("#370C6F", "#575CD4")
+                    };
                     assert_eq!((first, second), expected);
                 }
             }
@@ -89,17 +111,25 @@ mod tests {
 
 // v2 s07: emitter parameters. Mapping cloud cover to intensity is a port choice.
 pub(crate) fn snow_params(intensity: f32) -> [f32; 4] {
-    let i = if intensity.is_finite() { intensity.clamp(0.0, 1.0) } else { 0.0 };
-    if i <= 0.1 { [10.0, 496.0, 992.0, 2.0] }
-    else if i < 1.0 { [14.0*i + 10.0, 700.0*i + 496.0, 992.0, 0.1] }
-    else { [60.0, 1700.0, 1200.0, 1.8] }
+    let i = if intensity.is_finite() {
+        intensity.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if i <= 0.1 {
+        [10.0, 496.0, 992.0, 2.0]
+    } else if i < 1.0 {
+        [14.0 * i + 10.0, 700.0 * i + 496.0, 992.0, 0.1]
+    } else {
+        [60.0, 1700.0, 1200.0, 1.8]
+    }
 }
 #[cfg(test)]
 mod snow_tests {
     #[test]
     fn piecewise_boundaries() {
-        assert_eq!(super::snow_params(0.1), [10.,496.,992.,2.]);
-        assert_eq!(super::snow_params(0.5), [17.,846.,992.,0.1]);
-        assert_eq!(super::snow_params(1.), [60.,1700.,1200.,1.8]);
+        assert_eq!(super::snow_params(0.1), [10., 496., 992., 2.]);
+        assert_eq!(super::snow_params(0.5), [17., 846., 992., 0.1]);
+        assert_eq!(super::snow_params(1.), [60., 1700., 1200., 1.8]);
     }
 }

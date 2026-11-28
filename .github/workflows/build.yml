@@ -84,14 +84,16 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/test-room-history-migration.py
+          cargo fmt --manifest-path rust-core/Cargo.toml --check
+          cargo clippy --locked --manifest-path rust-core/Cargo.toml --all-targets --features realtime-benchmark -- -D warnings
           cargo test --locked --manifest-path rust-core/Cargo.toml --features realtime-benchmark
           cargo build --release --locked --manifest-path rust-core/Cargo.toml --features realtime-benchmark
           export LOCKET_BENCHMARK_LIBRARY="$GITHUB_WORKSPACE/rust-core/target/release"
           export LOCKET_BENCHMARK_OUTPUT="$RUNNER_TEMP/locket-benchmark.md"
           printf '%s\n' '### Locket paired host benchmark' '' \
             'GitHub Linux, HotSpot 17. Synthetic fixtures, 180 warmup and 240 interleaved samples per path. Allocation is JVM thread allocation, excluding native heap. Times are microseconds.' '' \
-            '| Scenario | Implementation | Median μs | p95 μs | JVM bytes/op |' \
-            '| --- | --- | ---: | ---: | ---: |' > "$LOCKET_BENCHMARK_OUTPUT"
+            '| Scenario | Implementation | Median μs | p95 μs | CPU median μs | JVM bytes/op |' \
+            '| --- | --- | ---: | ---: | ---: | ---: |' > "$LOCKET_BENCHMARK_OUTPUT"
           gradle testDebugUnitTest compileDebugKotlin --stacktrace --no-daemon
           cpu="$(awk -F ': ' '/model name/{print $2; exit}' /proc/cpuinfo)"
           printf '\nRunner CPU: %s\n' "$cpu" >> "$LOCKET_BENCHMARK_OUTPUT"
@@ -156,6 +158,10 @@ jobs:
             exit 1
           fi
           unzip -l "$apk" | grep -F 'assets/dexopt/baseline.prof'
+          entries="$(unzip -Z1 "$apk")"
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            grep -Fx "lib/$abi/liblocket_core.so" <<< "$entries"
+          done
           "$tools/zipalign" -c -P 16 -v 4 "$apk"
           export LOCKET_CERT_SHA256="$actual"
           echo "LOCKET_CERT_SHA256=$actual" >> "$GITHUB_ENV"

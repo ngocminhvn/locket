@@ -8,8 +8,8 @@ import com.locket.app.model.CaptionOverlays
 import java.nio.ByteBuffer
 import com.locket.app.model.ChatMessage
 import com.locket.app.model.MessageReaction
-import java.io.ByteArrayInputStream
-import java.io.DataInputStream
+import java.io.EOFException
+import java.nio.BufferUnderflowException
 
 /** Batch JNI adapter. Network and lifecycle remain Kotlin-owned. */
 object RustLocketCore {
@@ -34,15 +34,6 @@ object RustLocketCore {
         catch (_: UnsatisfiedLinkError) { null }
     }
 
-    private external fun receiptStatusNative(created: Long, read: Long, delivered: Long): Int
-
-    fun receiptStatus(created: Long, read: Long?, delivered: Long?): Int {
-        if (created <= 0L) return 0
-        if (isAvailable) try { return receiptStatusNative(created, read ?: 0L, delivered ?: 0L) }
-        catch (_: UnsatisfiedLinkError) { /* older native library */ }
-        return when { (read ?: 0L) >= created -> 2; (delivered ?: 0L) >= created -> 1; else -> 0 }
-    }
-
     private external fun parseSocialNative(response: ByteArray, kind: Int): ByteArray
     internal fun parseSocial(response: ByteArray, kind: Int): ByteArray? {
         if (!isAvailable) return null
@@ -59,8 +50,6 @@ object RustLocketCore {
         if (!isAvailable) return null
         return try { recoveryDateNative(timestamps, now, timezone) } catch (_: UnsatisfiedLinkError) { null }
     }
-    private external fun calculateStreakNative(timestamps: LongArray, nowMillis: Long, timezone: String): Int
-    private external fun tokenActionNative(hasToken: Boolean, stale: Boolean, hasRefresh: Boolean): Int
     private external fun needsFullChatRefreshNative(incremental: Boolean, newestCached: String, received: Array<String>): Boolean
     private external fun verifyUpdateManifestNative(responseBody: ByteArray, build: Long, version: String, url: String, size: Long, assetDigest: String): String
 
@@ -106,7 +95,7 @@ object RustLocketCore {
         return com.google.gson.JsonObject().apply { add("data", data) }.toString().toByteArray(Charsets.UTF_8)
     }
 
-    fun mergeMoments(existing: List<Moment>, incoming: List<Moment>, deleted: Set<String>, hiddenOwners: Set<String>): List<Moment> {
+    internal fun mergeMoments(existing: List<Moment>, incoming: List<Moment>, deleted: Set<String>, hiddenOwners: Set<String>): List<Moment> {
         check(isAvailable)
         val combined = existing + incoming
         val order = mergeMomentOrderNative(
@@ -117,17 +106,7 @@ object RustLocketCore {
         return order.map(combined::get)
     }
 
-    fun calculateStreak(moments: List<Moment>, nowMillis: Long = System.currentTimeMillis(), timezone: String = java.util.TimeZone.getDefault().id): Int {
-        check(isAvailable)
-        return calculateStreakNative(LongArray(moments.size) { moments[it].timestampSeconds }, nowMillis, timezone)
-            .also { require(it >= 0) }
-    }
-
-    enum class TokenAction { MISSING, USE_CURRENT, REFRESH }
-    fun tokenAction(hasToken: Boolean, stale: Boolean, hasRefresh: Boolean): TokenAction =
-        TokenAction.entries[tokenActionNative(hasToken, stale, hasRefresh)]
-
-    fun needsFullChatRefresh(incremental: Boolean, newestCachedId: String?, received: List<ChatMessage>): Boolean =
+    internal fun needsFullChatRefresh(incremental: Boolean, newestCachedId: String?, received: List<ChatMessage>): Boolean =
         needsFullChatRefreshNative(incremental, newestCachedId.orEmpty(), Array(received.size) { received[it].id })
 
     fun verifyUpdateManifest(responseBody: ByteArray, build: Long, version: String, url: String, size: Long, assetDigest: String?): String {
@@ -147,7 +126,7 @@ internal object FeedWireDecoder {
             val notModified = input.bool()
             val syncToken = input.optionalUtf8()
             val moments = List(input.count(39)) { input.moment(nowSeconds) }
-            require(input.read() == -1) { "Trailing Rust wire bytes" }
+            require(input.remaining() == 0) { "Trailing Rust wire bytes" }
             RustLocketCore.FeedDelta(notModified, syncToken, moments)
         }
 
@@ -158,7 +137,7 @@ internal object FeedWireDecoder {
             require((timestamp == null) == (document == null)) { "Incomplete history cursor" }
             val count = input.count(39)
             val moments = List(count) { input.moment(nowSeconds) }
-            require(input.read() == -1) { "Trailing Rust wire bytes" }
+            require(input.remaining() == 0) { "Trailing Rust wire bytes" }
             RustLocketCore.HistoryPage(moments, timestamp, document)
         }
 
@@ -178,25 +157,48 @@ internal object FeedWireDecoder {
                 }
                 ChatMessage(id, conversationId, sender, sender == myUid, body, created, clientToken, reply, thumbnail, reactions)
             }
-            require(input.read() == -1) { "Trailing Rust wire bytes" }
+            require(input.remaining() == 0) { "Trailing Rust wire bytes" }
             RustLocketCore.ChatPage(messages, token)
         }
 
-    private fun <T> reader(bytes: ByteArray, recordType: Int, block: (DataInputStream) -> T): T {
+    private fun <T> reader(bytes: ByteArray, recordType: Int, block: (WireReader) -> T): T {
         require(bytes.size <= MAX_WIRE_BYTES) { "Rust batch exceeds wire limit" }
-        return DataInputStream(ByteArrayInputStream(bytes)).use { input ->
+        val input = WireReader(ByteBuffer.wrap(bytes))
+        try {
             require(input.readInt() == 0x4c4b5431)
             require(input.readUnsignedShort() == 4)
             require(input.readUnsignedByte() == recordType)
-            block(input)
+            return block(input)
+        } catch (_: BufferUnderflowException) {
+            throw EOFException("Truncated Rust wire batch")
         }
     }
 
-    private fun DataInputStream.count(minimumRecordBytes: Int): Int = readInt().also {
-        require(it in 0..MAX_RECORDS && it <= available() / minimumRecordBytes) { "Invalid Rust record count" }
+    private class WireReader(private val data: ByteBuffer) {
+        fun remaining() = data.remaining()
+        fun readInt() = data.int
+        fun readLong() = data.long
+        fun readFloat() = data.float
+        fun readUnsignedShort() = data.short.toInt() and 0xffff
+        fun readUnsignedByte() = data.get().toInt() and 0xff
+
+        fun readString(length: Int): String {
+            require(length <= remaining()) { "Truncated Rust string" }
+            val limit = data.limit()
+            data.limit(data.position() + length)
+            try {
+                return checkNotNull(utf8Decoder.get()).decode(data).toString()
+            } finally {
+                data.limit(limit)
+            }
+        }
     }
 
-    private fun DataInputStream.moment(nowSeconds: Long): Moment {
+    private fun WireReader.count(minimumRecordBytes: Int): Int = readInt().also {
+        require(it in 0..MAX_RECORDS && it <= remaining() / minimumRecordBytes) { "Invalid Rust record count" }
+    }
+
+    private fun WireReader.moment(nowSeconds: Long): Moment {
         val id = utf8()
         val owner = utf8()
         val thumbnail = utf8()
@@ -204,7 +206,7 @@ internal object FeedWireDecoder {
         val caption = utf8()
         val seconds = readLong()
         val nanos = readInt()
-        require(nanos in 0..999_999_999)
+        require(seconds in -62_135_596_800L..253_402_300_799L && nanos in 0..999_999_999)
         val md5 = utf8()
         val raw = utf8()
         val missing = readUnsignedByte().also { require(it in 0..MOMENT_MISSING_MASK) }
@@ -216,7 +218,7 @@ internal object FeedWireDecoder {
             md5 = md5, overlaysJson = raw, missingFields = missing).also { it.setDecodedOverlay(overlay) }
     }
 
-    private fun DataInputStream.captionOverlay(): CaptionOverlay {
+    private fun WireReader.captionOverlay(): CaptionOverlay {
         val kind = utf8(32)
         require(CaptionOverlays.isSupported(kind))
         val text = utf8(4096)
@@ -232,26 +234,23 @@ internal object FeedWireDecoder {
             iconColor, rating, utf8(4096), utf8(4096))
     }
 
-    private fun DataInputStream.bool(): Boolean = when (readUnsignedByte()) {
+    private fun WireReader.bool(): Boolean = when (readUnsignedByte()) {
         0 -> false
         1 -> true
         else -> throw IllegalArgumentException("Invalid Rust boolean tag")
     }
 
-    private fun DataInputStream.optionalUtf8(): String? = when (readUnsignedByte()) {
+    private fun WireReader.optionalUtf8(): String? = when (readUnsignedByte()) {
         0 -> null
         1 -> utf8()
         else -> throw IllegalArgumentException("Invalid optional string tag")
     }
 
-    private fun DataInputStream.utf8(maxBytes: Int = MAX_STRING_BYTES): String {
+    private fun WireReader.utf8(maxBytes: Int = MAX_STRING_BYTES): String {
         val length = readInt()
         require(length in 0..maxBytes) { "Invalid Rust string length" }
         if (length == 0) return ""
-        require(length <= available()) { "Truncated Rust string" }
-        val bytes = ByteArray(length)
-        readFully(bytes)
-        return checkNotNull(utf8Decoder.get()).decode(ByteBuffer.wrap(bytes)).toString()
+        return readString(length)
     }
 
 }

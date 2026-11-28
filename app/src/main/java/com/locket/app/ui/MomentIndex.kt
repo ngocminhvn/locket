@@ -4,8 +4,10 @@ import com.locket.app.model.Moment
 import com.locket.app.ui.screens.ChatMomentAttachment
 import com.locket.app.ui.screens.ChatThumbnailKey
 import com.locket.app.ui.screens.chatThumbnailKey
+import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.persistentHashMapOf
+import kotlinx.collections.immutable.toPersistentList
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -58,7 +60,7 @@ internal class MomentIndex(
         val regrouped = persistentHashMapOf<Day, List<Moment>>().builder()
         for ((key, rows) in ids.values.groupBy {
             Day(it.userUid, Instant.ofEpochSecond(it.timestampSeconds).atZone(next).toLocalDate())
-        }) regrouped[key] = rows.sortedWith(momentOrder)
+        }) regrouped[key] = rows.sortedWith(momentOrder).toPersistentList()
         return MomentIndex(next, ids, owners, regrouped.build(), urls, objects)
     }
 
@@ -67,6 +69,21 @@ internal class MomentIndex(
     private fun <K> PersistentMap<K, List<Moment>>.updateBuckets(
         affected: Set<String>, removed: List<Moment>, upserts: List<Moment>, key: (Moment) -> K?
     ): PersistentMap<K, List<Moment>> {
+        val old = removed.singleOrNull()
+        val updated = upserts.singleOrNull()
+        if (affected.size == 1 && old != null && updated != null &&
+            old.id == updated.id && old.timestampSeconds == updated.timestampSeconds) {
+            val bucket = key(old)
+            val newBucket = key(updated)
+            if (bucket == null && newBucket == null) return this
+            if (bucket != null && bucket == newBucket) {
+                val rows = get(bucket) as? PersistentList<Moment>
+                val position = rows?.binarySearch(old, momentOrder) ?: -1
+                if (rows != null && position >= 0) {
+                    return putting(bucket, rows.replacingAt(position, updated))
+                }
+            }
+        }
         val added = upserts.mapNotNull { row -> key(row)?.let { it to row } }.groupBy({ it.first }, { it.second })
         val changedKeys = removed.mapNotNullTo(HashSet(), key)
         changedKeys.addAll(added.keys)
@@ -74,7 +91,7 @@ internal class MomentIndex(
         val next = builder()
         for (bucket in changedKeys) {
             val rows = get(bucket).orEmpty().filterNot { it.id in affected } + added[bucket].orEmpty()
-            if (rows.isEmpty()) next.remove(bucket) else next[bucket] = rows.sortedWith(momentOrder)
+            if (rows.isEmpty()) next.remove(bucket) else next[bucket] = rows.sortedWith(momentOrder).toPersistentList()
         }
         return next.build()
     }

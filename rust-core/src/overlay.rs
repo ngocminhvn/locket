@@ -74,14 +74,25 @@ fn parse_caption(value: &Value) -> Option<CaptionOverlay> {
     let kind = data["type"].as_str()?;
     if !matches!(
         kind,
-        "standard" | "review" | "weather" | "time" | "location" | "streak"
-            | "static_content" | "music" | "star_sign" | "status" | "link"
+        "standard"
+            | "review"
+            | "weather"
+            | "time"
+            | "location"
+            | "streak"
+            | "static_content"
+            | "music"
+            | "star_sign"
+            | "status"
+            | "link"
     ) {
         return None;
     }
     let icon = &data["icon"];
     let payload = &data["payload"];
-    let rating = number(&payload["rating"]).unwrap_or_default().clamp(0.0, 5.0) as f32;
+    let rating = number(&payload["rating"])
+        .unwrap_or_default()
+        .clamp(0.0, 5.0) as f32;
     let foreground = color(&data["text_color"], 0xffff_ffff);
     let colors = data["background"]["colors"]
         .as_array()

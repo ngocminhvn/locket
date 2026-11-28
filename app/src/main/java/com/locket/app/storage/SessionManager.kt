@@ -12,6 +12,19 @@ class SessionManager(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("locket_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
 
+    internal val tokenRefreshLock = kotlinx.coroutines.sync.Mutex()
+
+    @Synchronized
+    internal fun replaceTokens(
+        owner: String, previousId: String, previousRefresh: String?, nextId: String, nextRefresh: String
+    ): Boolean {
+        if (owner.isBlank() || currentUser.uid != owner || idToken != previousId ||
+            refreshToken != previousRefresh || roomCacheClearPending) return false
+        prefs.edit().putString("id_token", nextId).putString("refresh_token", nextRefresh)
+            .putLong("id_token_obtained_at", System.currentTimeMillis()).apply()
+        return true
+    }
+
     // Scope the server-issued cursor to the authenticated account.
     var feedSyncToken: String?
         get() = prefs.getString("feed_sync_token_" + currentUser.uid, null)
@@ -105,6 +118,7 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("room_cache_clear_pending", false)
         set(value) = prefs.edit().putBoolean("room_cache_clear_pending", value).apply()
 
+    @Synchronized
     fun logout() {
         prefs.edit().clear().putBoolean("room_cache_clear_pending", true).apply()
     }

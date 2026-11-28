@@ -87,6 +87,31 @@ class OptimizationBenchmarkTest {
         }
     }
 
+    @Test fun restAndRealtimeAgreeOnSupportedFields() {
+        nativeReady()
+        val feedFields = mapOf("canonical_uid" to string("fixture-m"), "user" to string("self"),
+            "thumbnail_url" to string("https://example.test/fixture-thumb"),
+            "date" to timestamp(now, 123456789), "video_url" to nullValue(), "caption" to string(""))
+        val document = Document.newBuilder().setName("fixture/m").putAllFields(feedFields).build()
+        val restTimestamp = Instant.ofEpochSecond(now, 123456789).toString()
+        val history = """[{"document":{"name":"fixture/m","fields":{"canonical_uid":{"stringValue":"fixture-m"},
+            "user":{"stringValue":"self"},"thumbnail_url":{"stringValue":"https://example.test/fixture-thumb"},
+            "date":{"timestampValue":"$restTimestamp"},"video_url":{"nullValue":null},"caption":{"stringValue":""}}}}]"""
+        val parsed = RustLocketCore.parseHistory(history.toByteArray(), "self", false, nowSeconds = now)
+        assertEquals(parseRealtimeMoments(listOf(document), now), parsed.moments)
+
+        val chatFields = mapOf("sender" to string("self"), "created_at" to timestamp(now, 123456789),
+            "body" to string("fixture"), "client_token" to string("fixture-token"), "reply_moment" to string("fixture-m"),
+            "thumbnail_url" to string("https://example.test/fixture-thumb"), "deleted_moment" to nullValue())
+        val chat = Document.newBuilder().setName("fixture/id-c").putAllFields(chatFields).build()
+        val raw = """{"documents":[{"name":"fixture/id-c","fields":{"sender":{"stringValue":"self"},
+            "created_at":{"timestampValue":"$restTimestamp"},"body":{"stringValue":"fixture"},
+            "client_token":{"stringValue":"fixture-token"},"reply_moment":{"stringValue":"fixture-m"},
+            "thumbnail_url":{"stringValue":"https://example.test/fixture-thumb"},"deleted_moment":{"nullValue":null}}}]}"""
+        assertEquals(parseRealtimeChat(listOf(chat), "fixture", "self").messages,
+            RustLocketCore.parseChat(raw.toByteArray(), "fixture", "self").messages)
+    }
+
     @Test fun measureMergeOverlapAndIndex() {
         nativeReady()
         for (size in listOf(100, 1_000, 10_000)) {
@@ -203,34 +228,39 @@ class OptimizationBenchmarkTest {
         val before = DoubleArray(rounds)
         val after = DoubleArray(rounds)
         val bean = ManagementFactory.getThreadMXBean()
+        val beforeCpu = DoubleArray(rounds)
+        val afterCpu = DoubleArray(rounds)
         val mxType = Class.forName("com.sun.management.ThreadMXBean")
         val getAllocated = mxType.getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType)
         val thread = Thread.currentThread().id
         fun allocated() = (getAllocated.invoke(bean, thread) as Long)
         var bytesA = 0L
         var bytesB = 0L
-        fun measure(block: () -> Any?, samples: DoubleArray, i: Int): Long {
+        fun measure(block: () -> Any?, samples: DoubleArray, cpuSamples: DoubleArray, i: Int): Long {
             val bytes0 = allocated()
+            val cpu0 = bean.currentThreadCpuTime
             val t0 = System.nanoTime()
             repeat(repeats) { sink = block() }
             samples[i] = (System.nanoTime() - t0) / (repeats * 1000.0)
+            cpuSamples[i] = (bean.currentThreadCpuTime - cpu0) / (repeats * 1000.0)
             return (allocated() - bytes0) / repeats
         }
         for (i in 0 until rounds) {
             if (i % 2 == 0) {
-                bytesA += measure(a, before, i)
-                bytesB += measure(b, after, i)
+                bytesA += measure(a, before, beforeCpu, i)
+                bytesB += measure(b, after, afterCpu, i)
             } else {
-                bytesB += measure(b, after, i)
-                bytesA += measure(a, before, i)
+                bytesB += measure(b, after, afterCpu, i)
+                bytesA += measure(a, before, beforeCpu, i)
             }
         }
-        fun line(implementation: String, samples: DoubleArray, bytes: Long): String {
+        fun line(implementation: String, samples: DoubleArray, cpu: DoubleArray, bytes: Long): String {
             samples.sort()
-            return java.lang.String.format(java.util.Locale.ROOT, "| %s | %s | %.3f | %.3f | %d |\n",
-                label, implementation, samples[rounds / 2], samples[(rounds * 95 / 100) - 1], bytes / rounds)
+            cpu.sort()
+            return java.lang.String.format(java.util.Locale.ROOT, "| %s | %s | %.3f | %.3f | %.3f | %d |\n",
+                label, implementation, samples[rounds / 2], samples[(rounds * 95 / 100) - 1], cpu[rounds / 2], bytes / rounds)
         }
         File(checkNotNull(System.getenv("LOCKET_BENCHMARK_OUTPUT"))).appendText(
-            line(aLabel, before, bytesA) + line(bLabel, after, bytesB))
+            line(aLabel, before, beforeCpu, bytesA) + line(bLabel, after, afterCpu, bytesB))
     }
 }

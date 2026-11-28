@@ -61,3 +61,11 @@ private fun sameChatMoment(first: ChatMessage, second: ChatMessage): Boolean {
     val key = chatThumbnailKey(aUrl) ?: return false
     return key == chatThumbnailKey(bUrl)
 }
+
+/** A receipt is based on the other participant's server-issued progress only. */
+internal fun chatReceiptStatus(created: Long, read: Long?, delivered: Long?): Int = when {
+    created <= 0 -> 0
+    read != null && read >= created -> 2
+    delivered != null && delivered >= created -> 1
+    else -> 0
+}

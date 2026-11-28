@@ -15,6 +15,16 @@ class MomentUploadPolicyTest {
     }
 
     @Test
+    fun resumedMediaKeepsCompletedStagesAndAmbiguousPostNeedsUser() {
+        assertEquals(MomentMediaPhase.THUMBNAIL, mediaPhase(null, null, true, null))
+        assertEquals(MomentMediaPhase.VIDEO, mediaPhase("fixture-thumbnail", "digest", true, null))
+        assertEquals(MomentMediaPhase.READY_TO_POST, mediaPhase("fixture-thumbnail", "digest", true, "fixture-video"))
+        assertEquals(MomentMediaPhase.READY_TO_POST, mediaPhase("fixture-thumbnail", "digest", false, null))
+        assertEquals(MomentUploadRecovery.REQUIRE_USER, uploadRecovery(false, attemptedPost = true, failed = false))
+        assertEquals(20, newMediaObjectId().length)
+    }
+
+    @Test
     fun outgoingReviewKeepsPayloadAndOnlyStandardUsesTopLevelCaption() {
         val review = """[{"overlay_type":"caption","data":{"type":"review","payload":{"rating":4,"comment":"🍜","future":{"a":[1,null]}}}}]"""
         val caption = UploadCaption.validate("legacy", review)

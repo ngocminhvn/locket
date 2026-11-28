@@ -7,7 +7,11 @@ fn parses_callable_feed_and_preserves_nanos() {
     assert!(!feed.not_modified);
     assert_eq!(feed.sync_token.as_deref(), Some("opaque-token"));
     assert_eq!(feed.moments[0].timestamp_nanoseconds, 123456789);
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&feed.moments[0].overlays_json).unwrap()[0]["data"]["payload"]["rating"], 4.5);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&feed.moments[0].overlays_json).unwrap()[0]
+            ["data"]["payload"]["rating"],
+        4.5
+    );
     let encoded = wire::encode_feed(&feed).unwrap();
     assert_eq!(&encoded[..4], b"LKT1");
 }

@@ -34,7 +34,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -108,7 +107,11 @@ class LocketViewModel(
     private val cachedFeed = CachedHistory()
     private val cachedOwn = CachedHistory()
     private var serverFeedHasMore = true
-    private var serverOwnHasMore = true
+    private val _serverOwnHasMore = MutableStateFlow(true)
+    internal val serverOwnHistoryHasMore = _serverOwnHasMore.asStateFlow()
+    private var serverOwnHasMore: Boolean
+        get() = _serverOwnHasMore.value
+        set(value) { _serverOwnHasMore.value = value }
     private val _displayOwnCoveredThrough = MutableStateFlow<Long?>(null)
     internal val displayOwnCoveredThrough = _displayOwnCoveredThrough.asStateFlow()
 
@@ -724,31 +727,17 @@ class LocketViewModel(
         _replyToFriend.value = friend
     }
 
-    fun calculateStreak(momentsList: List<Moment>): Int {
-        if (RustLocketCore.isAvailable) return RustLocketCore.calculateStreak(momentsList)
-        if (momentsList.isEmpty()) return 0
-        val cal = Calendar.getInstance()
-        val days = momentsList.map { m ->
-            val mCal = Calendar.getInstance().apply { timeInMillis = m.timestampSeconds * 1000 }
-            mCal.get(Calendar.YEAR) * 1000 + mCal.get(Calendar.DAY_OF_YEAR)
-        }.toSet()
-
-        val today = cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
-        cal.add(Calendar.DAY_OF_YEAR, -1)
-        val yesterday = cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
-
-        var streak = 0
-        var currentDay = if (days.contains(today)) today else if (days.contains(yesterday)) yesterday else null
-        val testCal = Calendar.getInstance()
-        if (currentDay == yesterday) {
-            testCal.add(Calendar.DAY_OF_YEAR, -1)
+    internal fun observeOwnStreak(account: String, today: java.time.LocalDate, zone: java.time.ZoneId): Flow<Int> = flow {
+        cacheReady.await()
+        cacheClearJob?.join()
+        if (account.isBlank() || !activeAccount(account)) {
+            emit(0)
+        } else {
+            emitAll(cache.observeOwnStreak(account, today, zone))
         }
-        while (currentDay != null && days.contains(currentDay)) {
-            streak++
-            testCal.add(Calendar.DAY_OF_YEAR, -1)
-            currentDay = testCal.get(Calendar.YEAR) * 1000 + testCal.get(Calendar.DAY_OF_YEAR)
-        }
-        return streak
+    }.catch { error ->
+        if (error is CancellationException) throw error
+        emit(0)
     }
 
     fun setForeground(active: Boolean) {
@@ -1485,18 +1474,27 @@ class LocketViewModel(
         val webp = item.video == null
         val caption = UploadCaption.validate(item.caption, item.overlaysJson)
         check(activeAccount(item.owner) && apiClient.ensureFreshToken() && activeAccount(item.owner)) { "Phiên đăng nhập không hợp lệ" }
-        if (item.thumbnailUrl == null || item.md5 == null) {
-            val upload = apiClient.uploadMomentThumbnail(item.thumbnail, webp = webp, expectedUid = item.owner)
-            check(upload.success && !upload.downloadUrl.isNullOrBlank()) { upload.errorMessage ?: "Lỗi tải ảnh" }
-            item.md5 = checkNotNull(upload.md5)
-            item.thumbnailUrl = upload.downloadUrl
+        val mediaId = item.mediaObjectId ?: newMediaObjectId().also {
+            item.mediaObjectId = it
+            // Reserve the same Storage path before sending any bytes.
             withContext(Dispatchers.IO) { uploadStore.save(item) }
         }
-        if (item.video != null && item.videoUrl == null) {
+        while (true) {
             check(activeAccount(item.owner)) { "Phiên đăng nhập đã thay đổi" }
-            val upload = apiClient.uploadMomentVideo(checkNotNull(item.video), expectedUid = item.owner)
-            check(upload.success && !upload.downloadUrl.isNullOrBlank()) { upload.errorMessage ?: "Lỗi tải video" }
-            item.videoUrl = upload.downloadUrl
+            when (mediaPhase(item.thumbnailUrl, item.md5, item.hasVideo, item.videoUrl)) {
+                MomentMediaPhase.THUMBNAIL -> {
+                    val upload = apiClient.uploadMomentThumbnail(item.thumbnail, webp, item.owner, mediaId)
+                    check(upload.success && !upload.downloadUrl.isNullOrBlank()) { upload.errorMessage ?: "Lỗi tải ảnh" }
+                    item.md5 = checkNotNull(upload.md5)
+                    item.thumbnailUrl = upload.downloadUrl
+                }
+                MomentMediaPhase.VIDEO -> {
+                    val upload = apiClient.uploadMomentVideo(checkNotNull(item.video), item.owner, mediaId)
+                    check(upload.success && !upload.downloadUrl.isNullOrBlank()) { upload.errorMessage ?: "Lỗi tải video" }
+                    item.videoUrl = upload.downloadUrl
+                }
+                MomentMediaPhase.READY_TO_POST -> break
+            }
             withContext(Dispatchers.IO) { uploadStore.save(item) }
         }
         check(activeAccount(item.owner)) { "Phiên đăng nhập đã thay đổi" }
@@ -1583,10 +1581,31 @@ class LocketViewModel(
             val failed = rows.firstOrNull { it.token == token && it.failed && it.receiver == activeFriendUid } ?: return
             val retry = failed.copy(failed = false, acknowledged = false)
             if (_pendingChat.compareAndSet(rows, rows.map { if (it.token == token) retry else it })) {
-                submitChat(account, retry, null, null, {}, {})
+                val conversationId = _activeConversationId.value
+                viewModelScope.launch(chatSends) {
+                    val ready = conversationId != null && verifyChatRetry(account, conversationId, retry)
+                    if (activeAccount(account) && !ready) {
+                        _pendingChat.update { pending -> pending.map {
+                            if (it.token == retry.token) it.copy(failed = true) else it
+                        } }
+                    }
+                    if (ready && activeAccount(account) && _pendingChat.value.any { it.token == retry.token }) {
+                        submitChat(account, retry, null, null, {}, {})
+                    }
+                }
                 return
             }
         }
+    }
+
+    private suspend fun verifyChatRetry(account: String, conversationId: String, pending: PendingChat): Boolean = chatSyncLock.withLock {
+        if (!activeAccount(account) || _activeConversationId.value != conversationId) return@withLock false
+        if (!apiClient.ensureFreshToken() || !activeAccount(account)) return@withLock false
+        val page = apiClient.fetchChatMessages(conversationId).getOrNull() ?: return@withLock false
+        if (!activeAccount(account) || _activeConversationId.value != conversationId) return@withLock false
+        applyChatDelta(account, conversationId, page.messages)
+        reconcilePending(pending.receiver, page.messages)
+        activeAccount(account) && _activeConversationId.value == conversationId
     }
 
     private fun submitChat(

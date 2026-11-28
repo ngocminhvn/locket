@@ -442,7 +442,7 @@ fun ChatDetailScreen(
                                     }
                                 }
                                 if (msg.isMe && row.key == lastOutgoingKey) {
-                                    val state = if (receipt?.sendReadReceipt == false) 0 else com.locket.app.rust.RustLocketCore.receiptStatus(msg.createdAtMs, receipt?.otherLastReadAtMs, receipt?.otherLastDeliveredAtMs)
+                                    val state = if (receipt?.sendReadReceipt == false) 0 else chatReceiptStatus(msg.createdAtMs, receipt?.otherLastReadAtMs, receipt?.otherLastDeliveredAtMs)
                                     ChatSendStatus(when (state) { 2 -> "Đã xem"; 1 -> "Đã nhận"; else -> "Đã gửi" })
                                 }
                             }

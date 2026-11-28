@@ -59,13 +59,20 @@ mod tests {
             let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             let expected = uid.filter(|s| !s.trim().is_empty());
             assert_eq!(value["data"]["moment_uid"], serde_json::json!(expected));
-            assert!(value["data"].as_object().unwrap().contains_key("moment_uid"));
+            assert!(value["data"]
+                .as_object()
+                .unwrap()
+                .contains_key("moment_uid"));
         }
     }
 
     #[test]
     fn invalid_chat_input_is_rejected() {
-        for (receiver, message, token) in [("", "hi", TOKEN), ("friend", " ", TOKEN), ("friend", "hi", "")] {
+        for (receiver, message, token) in [
+            ("", "hi", TOKEN),
+            ("friend", " ", TOKEN),
+            ("friend", "hi", ""),
+        ] {
             assert!(build_send_chat_message_payload(receiver, message, None, token).is_err());
         }
     }

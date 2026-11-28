@@ -1,4 +1,6 @@
-use jni::objects::{JByteArray, JLongArray, JObject, JObjectArray, JString};
+#[cfg(feature = "realtime-benchmark")]
+use jni::objects::JObjectArray;
+use jni::objects::{JByteArray, JLongArray, JObject, JString};
 use jni::sys::jbyteArray;
 use jni::JNIEnv;
 
@@ -26,9 +28,13 @@ fn input_bytes(env: &JNIEnv<'_>, input: &JByteArray<'_>) -> Result<Vec<u8>, crat
 }
 
 fn java_string(env: &mut JNIEnv<'_>, value: &JString<'_>) -> Result<String, crate::CoreError> {
-    env.get_string(value)
-        .map(Into::into)
-        .map_err(|_| crate::CoreError::Invalid("cannot read JNI string"))
+    let value = env
+        .get_string(value)
+        .map_err(|_| crate::CoreError::Invalid("cannot read JNI string"))?;
+    if value.to_bytes().len() > 1024 * 1024 {
+        return Err(crate::CoreError::Limit("JNI string exceeds limit"));
+    }
+    Ok(value.into())
 }
 
 fn return_bytes(env: &mut JNIEnv<'_>, result: Result<Vec<u8>, crate::CoreError>) -> jbyteArray {
@@ -44,6 +50,7 @@ fn return_bytes(env: &mut JNIEnv<'_>, result: Result<Vec<u8>, crate::CoreError>)
     }
 }
 
+#[cfg(feature = "realtime-benchmark")]
 fn string_array(
     env: &mut JNIEnv<'_>,
     values: &JObjectArray<'_>,
@@ -51,23 +58,28 @@ fn string_array(
     let length = env
         .get_array_length(values)
         .map_err(|_| crate::CoreError::Invalid("invalid JNI array"))?;
+    if length > 100_000 {
+        return Err(crate::CoreError::Limit("JNI string array exceeds limit"));
+    }
     let mut result = Vec::with_capacity(length as usize);
     for index in 0..length {
         let object = env
             .get_object_array_element(values, index)
             .map_err(|_| crate::CoreError::Invalid("invalid JNI string element"))?;
-        result.push(java_string(env, &JString::from(object))?);
+        let object = env.auto_local(JString::from(object));
+        result.push(java_string(env, &object)?);
     }
     Ok(result)
 }
 
 fn long_array(env: &JNIEnv<'_>, values: &JLongArray<'_>) -> Result<Vec<i64>, crate::CoreError> {
-    let mut result = vec![
-        0;
-        env.get_array_length(values)
-            .map_err(|_| crate::CoreError::Invalid("invalid JNI long array"))?
-            as usize
-    ];
+    let size = env
+        .get_array_length(values)
+        .map_err(|_| crate::CoreError::Invalid("invalid JNI long array"))?;
+    if size > 100_000 {
+        return Err(crate::CoreError::Limit("JNI long array exceeds limit"));
+    }
+    let mut result = vec![0; size as usize];
     env.get_long_array_region(values, 0, &mut result)
         .map_err(|_| crate::CoreError::Invalid("cannot read JNI long array"))?;
     Ok(result)
@@ -123,6 +135,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_buildSendChatMess
     return_bytes(&mut env, result)
 }
 
+#[cfg(feature = "realtime-benchmark")]
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_mergeMomentOrderNative(
     mut env: JNIEnv<'_>,
@@ -164,40 +177,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_mergeMomentOrderN
     }
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_calculateStreakNative(
-    mut env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    timestamps: JLongArray<'_>,
-    now_millis: jni::sys::jlong,
-    timezone: JString<'_>,
-) -> jni::sys::jint {
-    let result = long_array(&env, &timestamps).and_then(|values| {
-        java_string(&mut env, &timezone).and_then(|timezone| {
-            crate::streak::calculate(&values, now_millis, &timezone)
-                .map_err(crate::CoreError::Invalid)
-        })
-    });
-    match result {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
-            -1
-        }
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_tokenActionNative(
-    _env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    has_token: jni::sys::jboolean,
-    stale: jni::sys::jboolean,
-    has_refresh: jni::sys::jboolean,
-) -> jni::sys::jint {
-    crate::auth::token_action(has_token != 0, stale != 0, has_refresh != 0) as i32
-}
-
+#[cfg(feature = "realtime-benchmark")]
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_needsFullChatRefreshNative(
     mut env: JNIEnv<'_>,
@@ -253,17 +233,6 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_verifyUpdateManif
             std::ptr::null_mut()
         }
     }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_receiptStatusNative(
-    _env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    created: i64,
-    read: i64,
-    delivered: i64,
-) -> jni::sys::jint {
-    crate::receipt::status(created, read, delivered)
 }
 
 #[no_mangle]

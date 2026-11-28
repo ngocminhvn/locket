@@ -54,25 +54,50 @@ mod tests {
 pub fn recovery_date(timestamps: &[i64], now_ms: i64, timezone: &str) -> Option<i32> {
     use chrono::Datelike;
     let tz: Tz = timezone.parse().ok()?;
-    let today = Utc.timestamp_millis_opt(now_ms).single()?.with_timezone(&tz).date_naive();
-    let days: HashSet<_> = timestamps.iter().filter_map(|v| Utc.timestamp_opt(*v, 0).single())
-        .map(|v| v.with_timezone(&tz).date_naive()).collect();
+    let today = Utc
+        .timestamp_millis_opt(now_ms)
+        .single()?
+        .with_timezone(&tz)
+        .date_naive();
+    let days: HashSet<_> = timestamps
+        .iter()
+        .filter_map(|v| Utc.timestamp_opt(*v, 0).single())
+        .map(|v| v.with_timezone(&tz).date_naive())
+        .collect();
     // A streak breaks on the first missing calendar day after a real post.
     // Do not offer arbitrary old days once the user starts a new streak.
     let yesterday = today.checked_sub_signed(Duration::days(1))?;
     let previous = yesterday.checked_sub_signed(Duration::days(1))?;
-    if days.contains(&yesterday) || !days.contains(&previous) { return None; }
-    Some(yesterday.year()*10000 + yesterday.month() as i32*100 + yesterday.day() as i32)
+    if days.contains(&yesterday) || !days.contains(&previous) {
+        return None;
+    }
+    Some(yesterday.year() * 10000 + yesterday.month() as i32 * 100 + yesterday.day() as i32)
 }
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
     #[test]
     fn calendar_boundary_and_one_day_streak() {
-        let now = Utc.with_ymd_and_hms(2026,11,1,12,0,0).single().unwrap();
-        let prior = Utc.with_ymd_and_hms(2026,10,30,12,0,0).single().unwrap();
-        assert_eq!(recovery_date(&[prior.timestamp()],now.timestamp_millis(),"UTC"),Some(20261031));
-        assert_eq!(recovery_date(&[],now.timestamp_millis(),"UTC"),None);
-        assert_eq!(recovery_date(&[prior.timestamp(),now.timestamp()-86400],now.timestamp_millis(),"UTC"),None);
+        let now = Utc
+            .with_ymd_and_hms(2026, 11, 1, 12, 0, 0)
+            .single()
+            .unwrap();
+        let prior = Utc
+            .with_ymd_and_hms(2026, 10, 30, 12, 0, 0)
+            .single()
+            .unwrap();
+        assert_eq!(
+            recovery_date(&[prior.timestamp()], now.timestamp_millis(), "UTC"),
+            Some(20261031)
+        );
+        assert_eq!(recovery_date(&[], now.timestamp_millis(), "UTC"), None);
+        assert_eq!(
+            recovery_date(
+                &[prior.timestamp(), now.timestamp() - 86400],
+                now.timestamp_millis(),
+                "UTC"
+            ),
+            None
+        );
     }
 }

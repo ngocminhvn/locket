@@ -18,9 +18,10 @@ widgets, APK certificate checks and installation.
 - Firestore Listen keeps protobuf documents until mapping to models. Its overlay
   subtree supplies the same Android caption DTO used by the Kotlin legacy
   fallback. The widget renders from that DTO without Compose.
-- Feed merge, tombstones/hidden-owner filtering, timezone-aware streak, token
-  refresh decisions, polling overlap and update-manifest validation are Rust
-  policies invoked in batches.
+- Kotlin merges Room deltas and checks chat overlap in place. Receipt decisions and token refresh stay with the Android session. The update manifest, REST decoders, outgoing chat payload and Motion Photo offset retain native implementations.
+- Firestore Listen maps already-decoded Kotlin protobuf documents. The optional `realtime-benchmark` feature compares Kotlin against protobuf serialization, native decode and LKT1 hydration on GitHub Linux. Its dependencies and comparison JNI symbols are excluded from Android packaging.
+- Room keyset queries load the first 100 cached moments, then load older windows on demand. The shared index updates touched ID, owner, day and attachment buckets. Room date-range queries compute the cached streak independently of the loaded photo windows.
+- Uploads stream media from a per-account journal. Each job reserves a Storage object key before transmitting bytes and records POST intent before publishing a moment. Ambiguous publishes require a user decision.
 - Outgoing chat payloads are built and serialized by Rust into UTF-8 bytes.
   Ordinary chat always includes explicit `moment_uid: null`; replies retain
   the canonical moment UID. Kotlin sends those bytes directly with OkHttp

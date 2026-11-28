@@ -106,10 +106,8 @@ class MainActivity : ComponentActivity() {
             getUid = { sessionManager.currentUser.uid },
             getRefreshToken = { sessionManager.refreshToken },
             isTokenStale = { sessionManager.isTokenStale },
-            onTokensRefreshed = { idToken, refreshToken ->
-                sessionManager.idToken = idToken
-                sessionManager.refreshToken = refreshToken
-            }
+            tokenRefreshLock = sessionManager.tokenRefreshLock,
+            replaceTokens = sessionManager::replaceTokens
         )
         val viewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")

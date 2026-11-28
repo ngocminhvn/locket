@@ -8,6 +8,7 @@ import com.locket.app.model.Moment
 import com.locket.app.storage.SessionManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,17 @@ class LocketCache(
     internal suspend fun deleteMomentsByOwner(account: String, owner: String) {
         if (isActive(account)) dao.deleteMomentsByOwner(owner)
     }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal fun observeOwnStreak(owner: String, today: java.time.LocalDate, zone: java.time.ZoneId): Flow<Int> =
+        db.invalidationTracker.createFlow("moments").mapLatest {
+            if (!isActive(owner)) return@mapLatest 0
+            val value = countOwnStreak(today) { day ->
+                dao.hasOwnMomentBetween(owner, day.atStartOfDay(zone).toEpochSecond(),
+                    day.plusDays(1).atStartOfDay(zone).toEpochSecond())
+            }
+            if (isActive(owner)) value else 0
+        }.distinctUntilChanged()
 
     suspend fun latestMomentByFriend(uid: String): Moment? = dao.latestMomentByFriend(uid)?.toModel()
 
@@ -200,4 +212,16 @@ class LocketCache(
         }
         sessionManager.roomCacheMigrated = true
     }
+}
+
+
+internal suspend fun countOwnStreak(today: java.time.LocalDate, hasMoment: suspend (java.time.LocalDate) -> Boolean): Int {
+    val todayPresent = hasMoment(today)
+    var day = today.minusDays(1)
+    var count = if (todayPresent) 1 else 0
+    while (hasMoment(day)) {
+        count++
+        day = day.minusDays(1)
+    }
+    return count
 }
