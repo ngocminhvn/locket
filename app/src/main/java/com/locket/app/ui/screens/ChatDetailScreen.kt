@@ -872,15 +872,22 @@ private fun chatMomentDate(timestampSeconds: Long): String =
 
 private fun chatRelativeTime(timestampMs: Long): String {
     if (timestampMs <= 0L) return ""
-    val minutes = (System.currentTimeMillis() - timestampMs).coerceAtLeast(0L) / 60_000L
+    val now = System.currentTimeMillis()
+    val minutes = (now - timestampMs).coerceAtLeast(0L) / 60_000L
     val hours = minutes / 60L
     val days = hours / 24L
-    return when {
-        minutes < 1L -> "now"
-        hours < 1L -> "${minutes}m"
-        days < 1L -> "${hours}h"
-        days < 7L -> "${days}d"
-        days < 365L -> "${days / 7L}w"
-        else -> "${days / 365L}y"
-    }
+    if (minutes < 1L) return "now"
+    if (hours < 1L) return "${minutes}m"
+    if (days < 1L) return "${hours}h"
+    val zone = java.time.ZoneId.systemDefault()
+    val start = java.time.Instant.ofEpochMilli(timestampMs).atZone(zone)
+    val end = java.time.Instant.ofEpochMilli(now).atZone(zone)
+    // Use complete calendar months, including short months and leap years.
+    var months = java.time.temporal.ChronoUnit.MONTHS.between(start.toLocalDate().withDayOfMonth(1), end.toLocalDate().withDayOfMonth(1))
+    if (start.plusMonths(months).isAfter(end)) months--
+    if (months < 1L) return if (days < 7L) "${days}d" else "${days / 7L}w"
+    if (months < 12L) return "${months}mo"
+    val years = months / 12L
+    val remainingMonths = months % 12L
+    return if (remainingMonths == 0L) "${years}y" else "${years}y ${remainingMonths}mo"
 }
