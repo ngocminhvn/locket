@@ -64,11 +64,11 @@ internal object AppearancePrefs {
     fun setFrame(c: Context, v: Int) { prefs(c).edit().putInt("frame", v).apply(); LocketWidgetUpdater.updateAll(c) }
     fun setCameraTheme(c: Context, v: Int) { prefs(c).edit().putInt("camera", v).apply() }
     fun cameraColors(index: Int): List<Color> = when(index) {
-        1 -> listOf(Color(0xFF0B0904), Color(0xFF302300))
-        2 -> listOf(Color(0xFFDA075C), Color(0xFFFF491F))
-        3 -> listOf(Color(0xFF061C3F), Color(0xFF167DC5))
-        4 -> listOf(Color(0xFF25113C), Color(0xFF781BB0))
-        5 -> listOf(Color(0xFF072E22), Color(0xFF13734C))
+        1 -> listOf(Color(0xFF080704), Color(0xFF241A00))
+        2 -> listOf(Color(0xFF520B2B), Color(0xFF6B2115))
+        3 -> listOf(Color(0xFF051327), Color(0xFF104165))
+        4 -> listOf(Color(0xFF1B0D2C), Color(0xFF42165F))
+        5 -> listOf(Color(0xFF061F17), Color(0xFF0D432E))
         else -> listOf(LocketBlack, LocketBlack)
     }
     fun cameraBrush(index: Int): Brush = Brush.verticalGradient(cameraColors(index))
