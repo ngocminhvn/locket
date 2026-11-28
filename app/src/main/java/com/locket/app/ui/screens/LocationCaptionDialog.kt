@@ -27,7 +27,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -140,7 +139,7 @@ internal fun LocationCaptionDialog(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
-            OutlinedTextField(
+            LocketInputField(
                 value = query,
                 onValueChange = { query = it.take(100) },
                 placeholder = { Text("Tìm địa điểm, quán ăn, cửa hàng…") },
