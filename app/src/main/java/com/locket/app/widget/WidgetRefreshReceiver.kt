@@ -9,7 +9,7 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * Original Android DEX confirms an inexact repeating 480000 ms alarm.
+ * Battery-saving policy: an inexact hourly alarm (the original used 8 minutes).
  * Choose this single local scheduling path; do not also run a periodic job.
  * No exact-alarm permission, foreground service or Doze bypass.
  */
@@ -30,7 +30,7 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
     companion object {
         const val ALARM_WIDGET_UPDATE = "ALARM_WIDGET_UPDATE"
         const val NOTIFICATION_WIDGET_UPDATE = "NOTIFICATION_WIDGET_UPDATE"
-        private const val INTERVAL_MS = 480_000L
+        private const val INTERVAL_MS = 3_600_000L
         private const val REQUEST_CODE = 41203
         private val lock = Any()
 

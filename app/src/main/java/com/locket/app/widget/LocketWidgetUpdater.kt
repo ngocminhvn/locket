@@ -28,6 +28,12 @@ object LocketWidgetUpdater {
     private val renderLock = kotlinx.coroutines.sync.Mutex()
 
     private const val CHECKED_AT = "widget_checked_at_ms"
+    private val gson = com.google.gson.Gson()
+    private const val RECONCILE_MS = 24 * 60 * 60 * 1000L
+    private const val OVERLAP_MS = 60 * 60 * 1000L
+    private const val MAX_TRACKED = 2_000
+
+    private data class CountState(val checkedAt: Long, val fullAt: Long, val scannedAt: Long, val posts: Map<String, Long>)
 
     /** Opening the app acknowledges the widget's new-post badge for this account. */
     fun markAppChecked(context: Context) {
@@ -42,28 +48,38 @@ object LocketWidgetUpdater {
         api: com.locket.app.api.LocketApiClient,
         owner: String,
         selection: String,
-        checkedAt: Long
-    ): Int {
-        val seen = HashSet<String>()
+        checkedAt: Long,
+        prior: CountState?,
+        firstPage: com.locket.app.api.LocketApiClient.HistoryPage?
+    ): CountState {
+        // Overlap the last scan to cover delayed arrivals and equal-second timestamps.
+        // A daily full reconciliation also corrects older deleted/backdated posts.
+        val now = System.currentTimeMillis()
+        val old = prior?.takeIf {
+            it.checkedAt == checkedAt && it.fullAt <= now && it.scannedAt <= now &&
+                now - it.fullAt < RECONCILE_MS
+        }
+        val cutoff = if (old == null) checkedAt else maxOf(checkedAt, old.scannedAt - OVERLAP_MS)
+        val seen = HashMap<String, Long>()
+        old?.posts?.forEach { (id, time) -> if (time <= cutoff) seen[id] = time }
         val cursors = HashSet<com.locket.app.api.LocketApiClient.HistoryCursor>()
         var cursor: com.locket.app.api.LocketApiClient.HistoryCursor? = null
         do {
-            val page = api.fetchHistoryPage(pageToken = cursor, friendUid = selection.takeIf { it.isNotBlank() }).getOrThrow()
+            val page = if (cursor == null && firstPage != null) firstPage else
+                api.fetchHistoryPage(pageToken = cursor, friendUid = selection.takeIf { it.isNotBlank() }).getOrThrow()
             for (moment in page.moments) {
-                if (moment.timestampSeconds * 1000.0 > checkedAt.toDouble() &&
-                    moment.userUid.isNotBlank() && moment.userUid != owner &&
+                val time = moment.timestampSeconds * 1000L
+                if (time > cutoff && moment.userUid.isNotBlank() && moment.userUid != owner &&
                     (selection.isBlank() || moment.userUid == selection) && moment.id.isNotBlank()) {
-                    seen.add(moment.id)
+                    seen[moment.id] = time
                 }
             }
-            // The history query is descending; older pages cannot contain new posts.
-            if (page.moments.any { it.timestampSeconds * 1000.0 <= checkedAt.toDouble() }) break
+            if (page.moments.any { it.timestampSeconds * 1000L <= cutoff }) break
             cursor = page.nextPageToken
             if (cursor != null && !cursors.add(cursor)) error("Repeated widget history cursor")
         } while (cursor != null)
-        return seen.size
+        return CountState(checkedAt, old?.fullAt ?: now, now, seen)
     }
-
 
     fun updateAll(context: Context): kotlinx.coroutines.Job =
         CoroutineScope(Dispatchers.IO).launch { renderAll(context.applicationContext, false) }
@@ -89,6 +105,7 @@ object LocketWidgetUpdater {
         ) else null
         val friends = if (active()) session.getFriends().associateBy { it.uid } else emptyMap()
         val fetched = mutableMapOf<String, Result<Moment?>>()
+        val firstPages = mutableMapOf<String, com.locket.app.api.LocketApiClient.HistoryPage>()
         // On upgrade/first configuration, start a baseline instead of counting the entire history.
         if (active() && session.readAux(owner, CHECKED_AT) == null) {
             session.writeAux(owner, CHECKED_AT, System.currentTimeMillis().toString())
@@ -110,6 +127,7 @@ object LocketWidgetUpdater {
                     api.fetchMomentsFeed(null).map { page -> page.moments.maxByOrNull { it.timestampSeconds } }
                 } else {
                     api.fetchHistoryPage(friendUid = selection).map { page ->
+                        firstPages[selection] = page
                         page.moments.filter { it.userUid == selection }.maxByOrNull { it.timestampSeconds }
                     }
                 }).also { fetched[selection] = it }
@@ -137,9 +155,16 @@ object LocketWidgetUpdater {
             val newCount = if (!active() || checkedAt <= 0L || (selection.isNotEmpty() && friend == null)) 0
             else if (api != null) counts.getOrPut(selection) {
                 try {
-                    countNewMoments(api, owner, selection, checkedAt).also { count ->
+                    val stateKey = "widget_count_state:$selection"
+                    val prior = session.readAux(owner, stateKey)?.let { raw ->
+                        runCatching { gson.fromJson(raw, CountState::class.java) }.getOrNull()
+                    }
+                    val state = countNewMoments(api, owner, selection, checkedAt, prior, firstPages[selection])
+                    state.posts.size.also { count ->
                         if (active() && session.readAux(owner, CHECKED_AT) == checkedAt.toString()) {
                             session.writeAux(owner, countKey, "$checkedAt:$count")
+                            // Bound persisted metadata. Very large backlogs use exact scans.
+                            session.writeAux(owner, stateKey, if (count <= MAX_TRACKED) gson.toJson(state) else null)
                         }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -149,17 +174,26 @@ object LocketWidgetUpdater {
                     cachedCount
                 }
             } else cachedCount
-            val views = buildViews(context, named, scale, side, avatarUrl, newCount)
+            // Only skip successful scheduled renders. Explicit UI/configuration updates
+            // still render, and missing images are retried on the next refresh.
+            val renderKey = "widget_render:$id"
+            val signature = gson.toJson(listOf(selection, named?.id, named?.thumbnailUrl,
+                named?.caption, named?.overlaysJson, avatarUrl, newCount, side,
+                com.locket.app.ui.screens.AppearancePrefs.frameResource(context),
+                context.resources.displayMetrics.densityDpi))
+            if (network && active() && session.readAux(owner, renderKey) == signature) continue
+            val (views, complete) = buildViews(context, named, scale, side, avatarUrl, newCount)
             if (session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty() != owner ||
                 (active() && session.readAux(owner, CHECKED_AT) != checkedAt.toString()) ||
                 session.readAux(owner, "widget_friend:$id").orEmpty() != selection ||
                 id !in manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java))) continue
             manager.updateAppWidget(id, views)
+            if (active()) session.writeAux(owner, renderKey, if (complete) signature else null)
         }
         success
     }
 
-    private suspend fun buildViews(context: Context, latest: Moment?, scale: Float, width: Int, avatarUrl: String, newCount: Int): RemoteViews {
+    private suspend fun buildViews(context: Context, latest: Moment?, scale: Float, width: Int, avatarUrl: String, newCount: Int): Pair<RemoteViews, Boolean> {
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
         // Keep the photo square inside non-square launcher cells on Android 12+.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -194,7 +228,7 @@ object LocketWidgetUpdater {
             views.setViewVisibility(R.id.widget_image, View.GONE)
             views.setViewVisibility(R.id.widget_footer, View.GONE)
             views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-            return views
+            return views to true
         }
 
         views.setViewVisibility(R.id.widget_image, View.VISIBLE)
@@ -227,7 +261,7 @@ object LocketWidgetUpdater {
         } else {
             views.setImageViewResource(R.id.widget_image, R.drawable.image_loading_skeleton)
         }
-        return views
+        return views to (bitmap != null && (avatarUrl.isBlank() || avatar != null))
     }
 
     private fun buildCountBadge(context: Context, count: Int, scale: Float): Bitmap {
@@ -299,6 +333,8 @@ object LocketWidgetUpdater {
                 .build()
             val result = loader.execute(request)
             (result.drawable as? BitmapDrawable)?.bitmap
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }

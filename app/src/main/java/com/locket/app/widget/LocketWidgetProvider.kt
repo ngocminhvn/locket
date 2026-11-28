@@ -30,7 +30,10 @@ class LocketWidgetProvider : AppWidgetProvider() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         val session = SessionManager(context)
         val owner = session.currentUser.uid
-        appWidgetIds.forEach { session.writeAux(owner, "widget_friend:$it", null) }
+        appWidgetIds.forEach {
+            session.writeAux(owner, "widget_friend:$it", null)
+            session.writeAux(owner, "widget_render:$it", null)
+        }
     }
 
     override fun onDisabled(context: Context) {

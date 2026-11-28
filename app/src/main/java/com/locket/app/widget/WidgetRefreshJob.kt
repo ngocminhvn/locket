@@ -45,7 +45,7 @@ class WidgetRefreshJob : JobService() {
             val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
             val service = ComponentName(context, WidgetRefreshJob::class.java)
             // Remove the old 30-minute job on upgrade. The app-widget provider
-            // requests a daily fallback; the original DEX confirms an 8-minute alarm.
+            // requests a daily fallback; the local alarm uses a one-hour interval.
             scheduler.cancel(PERIODIC)
             if (!WidgetRefreshReceiver.hasWidgets(context)) {
                 cancel(context)
