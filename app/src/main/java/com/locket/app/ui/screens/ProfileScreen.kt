@@ -934,19 +934,17 @@ private fun EditNameDialog(
         title = { Text("Đổi tên hồ sơ", color = Color.White, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+                LocketInputField(
                     value = firstName,
                     onValueChange = { firstName = it },
                     label = { Text("Tên") },
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                LocketInputField(
                     value = lastName,
                     onValueChange = { lastName = it },
                     label = { Text("Họ") },
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
