@@ -1066,7 +1066,7 @@ class LocketApiClient(
                     addProperty("user_uid", targetUid)
                 })
             }
-            confirmDeletion("removeFriend", payload, targetUid, "Lỗi xóa bạn")
+            confirmDeletion("removeFriend", payload, targetUid, "Lỗi xóa bạn", DeleteConfirmation.Policy.REMOVE_FRIEND)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1600,7 +1600,7 @@ class LocketApiClient(
                     addProperty("delete_globally", deleteGlobally)
                 })
             }
-            confirmDeletion("deleteMomentV2", payload, momentUid, "Máy chủ chưa xác nhận xóa khoảnh khắc", requireId = true, expectedOwner = ownerUid)
+            confirmDeletion("deleteMomentV2", payload, momentUid, "Máy chủ chưa xác nhận xóa khoảnh khắc", policy = DeleteConfirmation.Policy.MOMENT_UID, expectedOwner = ownerUid)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2106,7 +2106,7 @@ class LocketApiClient(
                     addProperty("conversation_uid", conversationUid)
                 })
             }
-            confirmDeletion("deleteChatMessage", payload, messageUid, "Lỗi xóa tin nhắn")
+            confirmDeletion("deleteChatMessage", payload, messageUid, "Lỗi xóa tin nhắn", DeleteConfirmation.Policy.STATUS_200)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2419,7 +2419,7 @@ class LocketApiClient(
         payload: JsonObject,
         expectedId: String,
         fallback: String,
-        requireId: Boolean = false,
+        policy: DeleteConfirmation.Policy = DeleteConfirmation.Policy.STATUS_2XX,
         expectedOwner: String? = getUid()
     ): Result<Boolean> {
         check(!expectedOwner.isNullOrBlank() && getUid() == expectedOwner && expectedId.isNotBlank()) { "Phiên đăng nhập hoặc UID không hợp lệ" }
@@ -2428,7 +2428,7 @@ class LocketApiClient(
             propagateFailure = true, cancellable = true, expectedUid = expectedOwner)
             ?: error("Không nhận được phản hồi máy chủ")
         val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonElement::class.java)
-        if (DeleteConfirmation.confirms(root, expectedId, requireId)) return Result.success(true)
+        if (DeleteConfirmation.confirms(root, expectedId, policy)) return Result.success(true)
         var current = root
         var detail: String? = null
         repeat(6) {
@@ -2437,7 +2437,7 @@ class LocketApiClient(
             if (message != null) detail = message
             current = obj.get("result") ?: obj.get("data")
         }
-        android.util.Log.w("LocketApi", "$endpoint did not return a matching deletion acknowledgement")
+        android.util.Log.w("LocketApi", "$endpoint did not return a valid deletion acknowledgement")
         return Result.failure(Exception(detail ?: fallback))
     }
 

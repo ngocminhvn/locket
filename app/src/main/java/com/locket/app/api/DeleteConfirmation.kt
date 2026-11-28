@@ -3,49 +3,53 @@ package com.locket.app.api
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 
-/** Accept only an explicit acknowledgement; an HTTP success alone is insufficient.
- * deleteMomentV2 returns result.data = an array of deleted moment UIDs (live observed).
- * Other deletion endpoints may still use an explicit status or boolean confirmation.
- * A returned ID array is authoritative and must contain the requested ID.
- */
+/** Endpoint-specific acknowledgement rules. Transport must already be HTTP 2xx. */
 internal object DeleteConfirmation {
-    fun confirms(root: JsonElement?, expectedId: String, requireId: Boolean = false): Boolean {
-        if (root == null || expectedId.isBlank()) return false
-        var rejected = false
-        var explicitSuccess = false
-        var sawIds = false
-        var matchedId = false
-        fun visit(node: JsonElement, depth: Int) {
-            if (depth > 6) { rejected = true; return }
-            when {
-                node.isJsonObject -> {
-                    val obj = node.asJsonObject
-                    obj.get("status")?.takeUnless { it.isJsonNull }?.let {
-                        if (runCatching { it.asInt in 200..299 }.getOrDefault(false)) explicitSuccess = true
-                        else rejected = true
-                    }
-                    obj.get("error")?.let { if (!it.isJsonNull) rejected = true }
-                    obj.get("errors")?.let {
-                        if (!it.isJsonNull && (!it.isJsonArray || it.asJsonArray.size() > 0)) rejected = true
-                    }
-                    obj.get("success")?.takeUnless { it.isJsonNull }?.let {
-                        if (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean) explicitSuccess = true
-                        else rejected = true
-                    }
-                    for (key in listOf("result", "data")) obj.get(key)?.let { visit(it, depth + 1) }
-                }
-                node.isJsonArray -> {
-                    sawIds = true
-                    val ids = node.asJsonArray
-                    if (ids.any { !it.isJsonPrimitive || !it.asJsonPrimitive.isString }) rejected = true
-                    if (ids.any { it.isJsonPrimitive && it.asJsonPrimitive.isString && it.asString == expectedId }) matchedId = true
-                }
-                node.isJsonPrimitive && node.asJsonPrimitive.isBoolean -> {
-                    if (node.asBoolean) explicitSuccess = true else rejected = true
-                }
+    enum class Policy {
+        MOMENT_UID, STATUS_200, STATUS_2XX, REMOVE_FRIEND
+    }
+
+    fun confirms(root: JsonElement?, expectedId: String, policy: Policy): Boolean {
+        if (root?.isJsonObject != true || expectedId.isBlank()) return false
+        val envelope = root.asJsonObject
+        val result = envelope.get("result")
+        // Firebase callable wraps its application response in result.
+        // Reject malformed envelopes rather than treating them as a successful mutation.
+        if (result != null && !result.isJsonObject) return false
+        val response = result?.asJsonObject ?: envelope
+        val layers = if (response === envelope) listOf(envelope) else listOf(envelope, response)
+        if (layers.any(::hasError)) return false
+        return when (policy) {
+            Policy.MOMENT_UID -> {
+                val data = response.get("data")
+                data?.isJsonArray == true &&
+                    data.asJsonArray.all { it.isJsonPrimitive && it.asJsonPrimitive.isString } &&
+                    data.asJsonArray.any { it.asString == expectedId }
             }
+            Policy.STATUS_200 -> status(response) == 200
+            Policy.STATUS_2XX -> status(response)?.let { it in 200..299 } == true
+            // Original removeFriend call site checks errors and status 401, not
+            // the contents of data. HTTP failures are already rejected by transport.
+            Policy.REMOVE_FRIEND -> result != null || response.has("status") ||
+                response.has("data") || response.has("success") || response.has("errors")
         }
-        visit(root, 0)
-        return !rejected && if (sawIds || requireId) matchedId else explicitSuccess
+    }
+
+    private fun status(obj: JsonObject): Int? =
+        obj.get("status")?.takeUnless { it.isJsonNull }?.let {
+            runCatching { it.asInt }.getOrNull()
+        }
+
+    private fun hasError(obj: JsonObject): Boolean {
+        val statusField = obj.get("status")
+        if (statusField != null && !statusField.isJsonNull &&
+            status(obj)?.let { it in 200..299 } != true) return true
+        if (obj.get("error")?.let { !it.isJsonNull } == true) return true
+        val errors = obj.get("errors")
+        if (errors != null && !errors.isJsonNull &&
+            (!errors.isJsonArray || errors.asJsonArray.size() > 0)) return true
+        val success = obj.get("success")
+        return success != null && !success.isJsonNull &&
+            (!success.isJsonPrimitive || !success.asJsonPrimitive.isBoolean || !success.asBoolean)
     }
 }
