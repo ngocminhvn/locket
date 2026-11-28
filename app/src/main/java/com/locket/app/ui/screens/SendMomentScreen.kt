@@ -461,8 +461,8 @@ internal fun rememberMomentReviewSlots(
                             }
                         }
                         if (item == CaptionKind.REVIEW) {
-                            Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-                                .clip(RoundedCornerShape(30.dp)).background(Color(0x99000000)),
+                            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+                                .clip(CircleShape).background(Color(0x99000000)),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 ReviewRatingSelector(rating, enabled = !isPosting && !transforming && zoom <= 1f,
                                     onRatingChange = { rating = it })
@@ -719,15 +719,16 @@ private fun InlineCaptionEditor(text: String, onTextChange: (String) -> Unit, mo
     BasicTextField(
         value = text,
         onValueChange = onTextChange,
-        modifier = modifier.clip(RoundedCornerShape(30.dp))
+        modifier = modifier.clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.40f))
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .heightIn(min = CaptionPillHeight)
+            .padding(horizontal = 12.dp, vertical = 5.dp)
             .focusRequester(requester),
         textStyle = style,
         cursorBrush = SolidColor(Color.White),
         maxLines = 4,
         decorationBox = { inner ->
-            Box(contentAlignment = Alignment.Center) {
+            Box(Modifier.heightIn(min = CaptionPillHeight - 10.dp), contentAlignment = Alignment.Center) {
                 if (text.isEmpty()) Text("Thêm một tin nhắn",
                     style = style.copy(color = Color.White.copy(alpha = 0.55f)))
                 inner()
@@ -774,10 +775,10 @@ private fun ReviewRatingSelector(rating: Float, enabled: Boolean, onRatingChange
             update((value.coerceIn(0f, 5f) * 2f).roundToInt() / 2f)
             true
         }
-    }.then(gesture).padding(horizontal = 7.dp, vertical = 5.dp),
+    }.then(gesture).height(CaptionPillHeight).padding(horizontal = 7.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         repeat(5) { index ->
-            OverlayReviewStar((rating - index).coerceIn(0f, 1f), Modifier.size(38.dp))
+            OverlayReviewStar((rating - index).coerceIn(0f, 1f), Modifier.size(CaptionReviewStarSize))
         }
     }
 }
@@ -824,7 +825,7 @@ private fun CaptionChip(
         modifier = Modifier.clip(CircleShape)
             .then(if (gradient != null) Modifier.background(gradient) else Modifier.background(background))
             .clickable(onClick = onClick)
-            .heightIn(min = 42.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            .height(CaptionPillHeight).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {

@@ -4,7 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
@@ -29,6 +29,10 @@ import com.locket.app.model.Moment
 import com.locket.app.ui.components.SkeletonAsyncImage
 import kotlin.math.cos
 import kotlin.math.sin
+
+// Shared by picker chips, inline editing and rendered caption pills.
+internal val CaptionPillHeight = 48.dp
+internal val CaptionReviewStarSize = 38.dp
 
 @Composable
 internal fun OverlayReviewStar(fill: Float, modifier: Modifier = Modifier) {
@@ -71,7 +75,7 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val label = data?.text.orEmpty().ifBlank { fallback }
     val colors = remember(data) { data?.colors?.map { Color(it) }.orEmpty() }
     val foreground = data?.let { Color(it.foreground) } ?: Color.White
-    val shape = RoundedCornerShape(20.dp)
+    val shape = CircleShape
     val review = type == "review"
     val rating = data?.rating ?: 0f
     if (label.isBlank() && !review) return
@@ -80,18 +84,21 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
         else Modifier.background(colors.firstOrNull() ?: Color.Black.copy(alpha = if (review) 0.60f else 0.40f))
     )
     if (review && rating > 0f) {
-        Column(surface.padding(horizontal = 7.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(horizontalArrangement = Arrangement.Center) {
-                repeat(5) { i -> OverlayReviewStar((rating - i).coerceIn(0f, 1f), Modifier.size(25.dp)) }
+        Column(surface.padding(horizontal = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(Modifier.height(CaptionPillHeight), contentAlignment = Alignment.Center) {
+                val starSize = minOf(CaptionReviewStarSize, maxWidth / 5)
+                Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    repeat(5) { i -> OverlayReviewStar((rating - i).coerceIn(0f, 1f), Modifier.size(starSize)) }
+                }
             }
             val comment = data?.comment.orEmpty()
             if (comment.isNotBlank()) Text("“$comment”", color = Color.White, fontSize = 17.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 8.dp))
+                modifier = Modifier.padding(bottom = 8.dp))
         }
         return
     }
-    Row(surface.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(surface.heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val name = data?.iconData.orEmpty()
         val iconColor = data?.let { Color(it.iconColor) } ?: foreground
