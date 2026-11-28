@@ -122,7 +122,7 @@ private fun SpotifyLinkDialog(initial: CaptionMusic?, onDismiss: () -> Unit, onS
                     }) { Text("Mở Spotify") }
                     TextButton(enabled = !loading, onClick = { setLink(clipboard.getText()?.text.orEmpty()) }) { Text("Dán liên kết") }
                 }
-                OutlinedTextField(value = link, onValueChange = ::setLink, label = { Text("Liên kết Spotify") },
+                LocketInputField(value = link, onValueChange = ::setLink, label = { Text("Liên kết Spotify") },
                     enabled = !loading, singleLine = true, modifier = Modifier.fillMaxWidth())
                 FilledTonalButton(enabled = !loading && link.isNotBlank(), onClick = {
                     val requested = link
@@ -146,7 +146,7 @@ private fun SpotifyLinkDialog(initial: CaptionMusic?, onDismiss: () -> Unit, onS
                         current.artwork?.let { SkeletonAsyncImage(it, null, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))) }
                         Text(current.title, fontWeight = FontWeight.Bold)
                     }
-                    OutlinedTextField(value = artist, onValueChange = { artist = it.take(160) }, label = { Text("Nghệ sĩ") },
+                    LocketInputField(value = artist, onValueChange = { artist = it.take(160) }, label = { Text("Nghệ sĩ") },
                         supportingText = { Text("Kiểm tra hoặc nhập tên nghệ sĩ theo Spotify.") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth())
                 }
@@ -241,7 +241,7 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
         Column(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Chọn bài hát", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally))
-            OutlinedTextField(value = query, onValueChange = { query = it.take(100) }, enabled = !isBusy,
+            LocketInputField(value = query, onValueChange = { query = it.take(100) }, enabled = !isBusy,
                 placeholder = { Text("Tìm bài hát, nghệ sĩ…") }, leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }, enabled = !isBusy) { Icon(Icons.Default.Close, "Xóa tìm kiếm") } },
                 shape = RoundedCornerShape(24.dp), singleLine = true, modifier = Modifier.fillMaxWidth())
