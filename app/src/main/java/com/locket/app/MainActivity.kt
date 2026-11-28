@@ -59,11 +59,13 @@ class MainActivity : ComponentActivity() {
     ) { }
 
     private val chatNotificationRequest = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private val widgetHomeRequest = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra("open_chat", false)) chatNotificationRequest.value++
+        else if (intent.getBooleanExtra("open_home", false)) widgetHomeRequest.value++
     }
 
     private fun requestNotificationPermission() {
@@ -134,6 +136,7 @@ class MainActivity : ComponentActivity() {
                 var showFriendsModal by remember { mutableStateOf(false) }
                 var showProfileScreen by remember { mutableStateOf(false) }
                 var selectedGridIndex by remember { mutableStateOf(0) }
+                var widgetHomeGeneration by remember { mutableIntStateOf(0) }
                 var activeChatFriend by remember { mutableStateOf<Friend?>(null) }
                 var homeTabSwipeEnabled by remember { mutableStateOf(true) }
                 val mainTab = when (currentScreen) {
@@ -171,6 +174,23 @@ class MainActivity : ComponentActivity() {
                         activeChatFriend = null
                         viewModel.closeChat()
                         currentScreen = "chat"
+                    }
+                }
+
+                val widgetRequest by widgetHomeRequest.collectAsState()
+                LaunchedEffect(widgetRequest) {
+                    if (widgetRequest > 0 && isLoggedIn) {
+                        showProfileScreen = false
+                        showFriendsModal = false
+                        activeChatFriend = null
+                        selectedGridIndex = 0
+                        homeTabSwipeEnabled = true
+                        viewModel.closeChat()
+                        viewModel.setReplyToFriend(null)
+                        viewModel.selectFriend(null)
+                        currentScreen = "feed"
+                        // Recreate only the home pager for this explicit widget navigation.
+                        widgetHomeGeneration++
                     }
                 }
 
@@ -292,6 +312,7 @@ class MainActivity : ComponentActivity() {
                                         // Only bind the camera when its page is actually being displayed.
                                         // Prefetched but invisible pages must not keep the hardware open.
                                         if (pager.currentPage == 1 || pager.settledPage == 1 || pager.targetPage == 1) {
+                                            key(widgetHomeGeneration) {
                                             HomePagerScreen(
                                                 viewModel = viewModel,
                                                 startOnCamera = currentScreen != "feed",
@@ -318,6 +339,7 @@ class MainActivity : ComponentActivity() {
                                                 tabTransitionProgress = homeChromeProgress,
                                                 onVerticalChromeProgress = { homeVerticalProgress = it }
                                             )
+                                            }
                                         }
                                     }
                                     2 -> tabStateHolder.SaveableStateProvider("chat") {
