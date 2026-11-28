@@ -56,7 +56,7 @@ internal object WidgetCaptionRenderer {
         bitmap.density = context.resources.displayMetrics.densityDpi
         val canvas = Canvas(bitmap)
         canvas.scale(scale, scale)
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3000000.toInt() }
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66000000.toInt() }
         canvas.drawRoundRect(0f, 0f, width, height, height / 2f, height / 2f, bg)
         paint.textAlign = Paint.Align.CENTER
         if (review) {
