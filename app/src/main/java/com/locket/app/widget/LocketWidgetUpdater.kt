@@ -27,6 +27,44 @@ object LocketWidgetUpdater {
 
     private val renderLock = kotlinx.coroutines.sync.Mutex()
 
+    private const val CHECKED_AT = "widget_checked_at_ms"
+
+    /** Opening the app acknowledges the widget's new-post badge for this account. */
+    fun markAppChecked(context: Context) {
+        val session = (context.applicationContext as com.locket.app.LocketApplication).sessionManager
+        val owner = session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty()
+        if (owner.isBlank()) return
+        session.writeAux(owner, CHECKED_AT, System.currentTimeMillis().toString())
+        updateAll(context)
+    }
+
+    private suspend fun countNewMoments(
+        api: com.locket.app.api.LocketApiClient,
+        owner: String,
+        selection: String,
+        checkedAt: Long
+    ): Int {
+        val seen = HashSet<String>()
+        val cursors = HashSet<com.locket.app.api.LocketApiClient.HistoryCursor>()
+        var cursor: com.locket.app.api.LocketApiClient.HistoryCursor? = null
+        do {
+            val page = api.fetchHistoryPage(pageToken = cursor, friendUid = selection.takeIf { it.isNotBlank() }).getOrThrow()
+            for (moment in page.moments) {
+                if (moment.timestampSeconds * 1000.0 > checkedAt.toDouble() &&
+                    moment.userUid.isNotBlank() && moment.userUid != owner &&
+                    (selection.isBlank() || moment.userUid == selection) && moment.id.isNotBlank()) {
+                    seen.add(moment.id)
+                }
+            }
+            // The history query is descending; older pages cannot contain new posts.
+            if (page.moments.any { it.timestampSeconds * 1000.0 <= checkedAt.toDouble() }) break
+            cursor = page.nextPageToken
+            if (cursor != null && !cursors.add(cursor)) error("Repeated widget history cursor")
+        } while (cursor != null)
+        return seen.size
+    }
+
+
     fun updateAll(context: Context): kotlinx.coroutines.Job =
         CoroutineScope(Dispatchers.IO).launch { renderAll(context.applicationContext, false) }
 
@@ -51,6 +89,12 @@ object LocketWidgetUpdater {
         ) else null
         val friends = if (active()) session.getFriends().associateBy { it.uid } else emptyMap()
         val fetched = mutableMapOf<String, Result<Moment?>>()
+        // On upgrade/first configuration, start a baseline instead of counting the entire history.
+        if (active() && session.readAux(owner, CHECKED_AT) == null) {
+            session.writeAux(owner, CHECKED_AT, System.currentTimeMillis().toString())
+        }
+        val checkedAt = session.readAux(owner, CHECKED_AT)?.toLongOrNull() ?: 0L
+        val counts = mutableMapOf<String, Int>()
         var success = true
         for (id in ids) {
             val selection = session.readAux(owner, "widget_friend:$id").orEmpty()
@@ -86,8 +130,28 @@ object LocketWidgetUpdater {
             val side = minOf(width, height)
             val scale = (side / 150f).coerceIn(0.75f, 2.2f)
             val avatarUrl = named?.let { friends[it.userUid]?.avatarUrl.orEmpty().ifBlank { it.userAvatarUrl } }.orEmpty()
-            val views = buildViews(context, named, scale, side, avatarUrl)
+            val countKey = "widget_new_count:$selection"
+            val cachedCount = session.readAux(owner, countKey)
+                ?.takeIf { it.substringBefore(':') == checkedAt.toString() }
+                ?.substringAfter(':')?.toIntOrNull() ?: 0
+            val newCount = if (!active() || checkedAt <= 0L || (selection.isNotEmpty() && friend == null)) 0
+            else if (api != null) counts.getOrPut(selection) {
+                try {
+                    countNewMoments(api, owner, selection, checkedAt).also { count ->
+                        if (active() && session.readAux(owner, CHECKED_AT) == checkedAt.toString()) {
+                            session.writeAux(owner, countKey, "$checkedAt:$count")
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    success = false
+                    cachedCount
+                }
+            } else cachedCount
+            val views = buildViews(context, named, scale, side, avatarUrl, newCount)
             if (session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty() != owner ||
+                (active() && session.readAux(owner, CHECKED_AT) != checkedAt.toString()) ||
                 session.readAux(owner, "widget_friend:$id").orEmpty() != selection ||
                 id !in manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java))) continue
             manager.updateAppWidget(id, views)
@@ -95,7 +159,7 @@ object LocketWidgetUpdater {
         success
     }
 
-    private suspend fun buildViews(context: Context, latest: Moment?, scale: Float, width: Int, avatarUrl: String): RemoteViews {
+    private suspend fun buildViews(context: Context, latest: Moment?, scale: Float, width: Int, avatarUrl: String, newCount: Int): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
         // Keep the photo square inside non-square launcher cells on Android 12+.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -116,6 +180,14 @@ object LocketWidgetUpdater {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+
+        views.setViewVisibility(R.id.widget_new_count, if (latest != null && newCount > 0) View.VISIBLE else View.GONE)
+        if (latest != null && newCount > 0) {
+            views.setImageViewBitmap(R.id.widget_new_count, buildCountBadge(context, newCount, scale))
+            val inset = (8f * scale * context.resources.displayMetrics.density).toInt()
+            views.setViewPadding(R.id.widget_new_count, 0, inset, inset, 0)
+            views.setContentDescription(R.id.widget_new_count, "$newCount bài đăng mới")
+        }
 
         if (latest == null) {
             // Chua co du lieu that: hien trang thai trong that, khong dung anh mau
@@ -154,6 +226,30 @@ object LocketWidgetUpdater {
             views.setImageViewResource(R.id.widget_image, R.drawable.image_loading_skeleton)
         }
         return views
+    }
+
+    private fun buildCountBadge(context: Context, count: Int, scale: Float): Bitmap {
+        val density = context.resources.displayMetrics.density
+        val size = (28f * scale * density).toInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        bitmap.density = context.resources.displayMetrics.densityDpi
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val center = size / 2f
+        paint.color = 0xFFFFD66E.toInt()
+        canvas.drawCircle(center, center, center, paint)
+        paint.color = 0xFFF8C441.toInt()
+        canvas.drawCircle(center, center, center * 0.82f, paint)
+        paint.color = 0xFF322509.toInt()
+        paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        paint.textSize = size * 0.55f
+        val text = count.toString()
+        if (paint.measureText(text) > size * 0.68f) {
+            paint.textSize *= size * 0.68f / paint.measureText(text)
+        }
+        canvas.drawText(text, center, center - (paint.ascent() + paint.descent()) / 2f, paint)
+        return bitmap
     }
 
     private fun buildFooter(context: Context, avatar: Bitmap?, caption: Bitmap?, scale: Float): Bitmap? {
