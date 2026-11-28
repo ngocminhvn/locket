@@ -85,9 +85,10 @@ object LocketWidgetUpdater {
             val options = manager.getAppWidgetOptions(id)
             val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 150).takeIf { it > 0 } ?: 150
             val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 150).takeIf { it > 0 } ?: 150
-            val scale = (minOf(width, height) / 150f).coerceIn(0.75f, 2.2f)
+            val side = minOf(width, height)
+            val scale = (side / 150f).coerceIn(0.75f, 2.2f)
             val avatarUrl = named?.let { friends[it.userUid]?.avatarUrl.orEmpty().ifBlank { it.userAvatarUrl } }.orEmpty()
-            val views = buildViews(context, named, scale, width, avatarUrl)
+            val views = buildViews(context, named, scale, side, avatarUrl)
             if (session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty() != owner ||
                 session.readAux(owner, "widget_friend:$id").orEmpty() != selection ||
                 id !in manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java))) continue
@@ -98,6 +99,11 @@ object LocketWidgetUpdater {
 
     private suspend fun buildViews(context: Context, latest: Moment?, scale: Float, width: Int, avatarUrl: String): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
+        // Keep the photo square inside non-square launcher cells on Android 12+.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            views.setViewLayoutWidth(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutHeight(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+        }
         val frame = com.locket.app.ui.screens.AppearancePrefs.frameResource(context)
         views.setViewVisibility(R.id.widget_custom_frame, if (frame == 0) View.GONE else View.VISIBLE)
         if (frame != 0) views.setImageViewResource(R.id.widget_custom_frame, frame)
@@ -128,7 +134,7 @@ object LocketWidgetUpdater {
         val avatar = loadBitmap(context, avatarUrl, 192)
         val inset = 8f * scale
         val avatarDp = if (avatar != null) 32f * scale else 0f
-        val gapDp = if (avatar != null) 6f * scale else 0f
+        val gapDp = if (avatar != null) 4f * scale else 0f
         val caption = WidgetCaptionRenderer.render(context, latest,
             (width - 2 * inset - avatarDp - gapDp).coerceAtLeast(24f), scale)
         val footer = buildFooter(context, avatar, caption, scale)
@@ -156,7 +162,7 @@ object LocketWidgetUpdater {
         if (avatar == null && caption == null) return null
         val density = context.resources.displayMetrics.density
         val avatarSize = if (avatar != null) (32f * scale * density).toInt().coerceAtLeast(1) else 0
-        val gap = if (avatar != null && caption != null) (6f * scale * density).toInt() else 0
+        val gap = if (avatar != null && caption != null) (4f * scale * density).toInt() else 0
         val width = avatarSize + gap + (caption?.width ?: 0)
         val height = maxOf(avatarSize, caption?.height ?: 0)
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
