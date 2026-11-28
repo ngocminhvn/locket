@@ -364,10 +364,19 @@ fun ProfileScreen(
             SettingsItem(
                 icon = { Icon(Icons.Default.DoneAll, null, tint = Color.White) },
                 title = "Gửi trạng thái đã xem",
-                trailing = { Switch(checked = sendReceipts, onCheckedChange = {
-                    sendReceipts = it
-                    viewModel.setSendsReadReceipts(user.uid, it)
-                }) }
+                trailing = {
+                    Switch(
+                        checked = sendReceipts,
+                        onCheckedChange = {
+                            sendReceipts = it
+                            viewModel.setSendsReadReceipts(user.uid, it)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = LocketYellow
+                        )
+                    )
+                }
             )
             // Danh sach that: doc tu Firestore users/{uid}/blocked_users
             // (xem ApiClient.fetchBlockedUsers), khong phai Toast gia.
