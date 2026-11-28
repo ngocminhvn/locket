@@ -3,6 +3,13 @@ package com.locket.app.ui.screens
 import com.locket.app.ui.theme.*
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -122,6 +129,11 @@ fun HomePagerScreen(
     val feedControlProgress = (2f * feedProgress - 1f).coerceIn(0f, 1f)
     val activeMoment = moments.getOrNull(pagerState.settledPage - 1)
         ?: if (!cameraChrome) moments.firstOrNull() else null
+    LaunchedEffect(activeMoment?.id, tabActive, pagerState.isScrollInProgress, cameraChrome) {
+        if (!tabActive || cameraChrome || pagerState.isScrollInProgress || reactionEvent?.first != activeMoment?.id) {
+            reactionEvent = null
+        }
+    }
     val palette = rememberAmbientPalette(activeMoment?.thumbnailUrl ?: moments.firstOrNull()?.thumbnailUrl, AmbientMode.HOME)
     val context = LocalContext.current
     val cameraColors = AppearancePrefs.cameraColors(AppearancePrefs.cameraTheme(context))
@@ -347,8 +359,6 @@ fun HomePagerScreen(
                 onOpenProfile = onOpenProfile,
                 headerHeight = headerHeight,
                 footerHeight = feedFooterHeight,
-                reactionEvent = reactionEvent,
-                reactionSerial = reactionSerial,
                 isActive = pagerState.settledPage == page && !pagerState.isScrollInProgress,
                 onZoomChange = { if (pagerState.settledPage == page) zoomLocked = it },
                 openActionsRequested = showShare && pagerState.settledPage == page,
@@ -443,6 +453,16 @@ fun HomePagerScreen(
             }
         }
     }
+    // One overlay above the feed chrome, not clipped to the square photo.
+    val burst = reactionEvent
+    if (burst != null && tabActive && !cameraChrome && !pagerState.isScrollInProgress && burst.first == activeMoment?.id) {
+        key(reactionSerial) {
+            val serial = reactionSerial
+            ReactionBurst(burst.second, cameraFooterHeight, Modifier.matchParentSize()) {
+                if (reactionSerial == serial) reactionEvent = null
+            }
+        }
+    }
     if (showFriendFilter && sharedFriendFilterOpen == null) {
         FeedFriendPopup(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = headerHeight + 8.dp),
@@ -454,3 +474,54 @@ fun HomePagerScreen(
     }
     }
 }
+
+
+/** Decorative particles only; the existing reaction API is still called once per tap. */
+@Composable
+private fun ReactionBurst(emoji: String, footer: Dp, modifier: Modifier, onEnd: () -> Unit) {
+    val progress = remember { Animatable(0f) }
+    val latestEnd by rememberUpdatedState(onEnd)
+    val random = remember { kotlin.random.Random.Default }
+    val particles = remember {
+        List(12) { i ->
+            ReactionParticle(
+                lane = (i % 6 + 0.2f + random.nextFloat() * 0.6f) / 6f,
+                drift = (random.nextFloat() - 0.5f) * 0.23f,
+                delay = random.nextFloat() * 0.24f,
+                size = 34f + random.nextFloat() * 18f,
+                tilt = (random.nextFloat() - 0.5f) * 48f
+            )
+        }
+    }
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, tween(1450, easing = LinearEasing))
+        latestEnd()
+    }
+    BoxWithConstraints(modifier.clearAndSetSemantics { }) {
+        val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx() }
+        val heightPx = with(density) { maxHeight.toPx() }
+        val startY = heightPx - with(density) { (footer + 26.dp).toPx() }
+        particles.forEach { particle ->
+            Text(
+                text = emoji,
+                fontSize = particle.size.sp,
+                modifier = Modifier.align(Alignment.TopStart).graphicsLayer {
+                    val t = ((progress.value - particle.delay) / 0.76f).coerceIn(0f, 1f)
+                    val lift = t * (2f - t)
+                    translationX = widthPx * (particle.lane + particle.drift * t) - size.width / 2f
+                    translationY = startY - (startY + size.height) * lift
+                    val scale = 0.72f + 0.28f * (t * 5f).coerceAtMost(1f)
+                    scaleX = scale
+                    scaleY = scale
+                    rotationZ = particle.tilt * t
+                    alpha = (t * 12f).coerceAtMost(1f) * ((1f - t) * 4f).coerceAtMost(1f)
+                }
+            )
+        }
+    }
+}
+
+private data class ReactionParticle(
+    val lane: Float, val drift: Float, val delay: Float, val size: Float, val tilt: Float
+)
