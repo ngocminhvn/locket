@@ -202,6 +202,21 @@ fun LocketBottomBar(
     }
 }
 
+// Keep the glass geometry and center bar fixed while fading the complete side button.
+@Composable
+private fun BottomSideActionSlot(progress: () -> Float, content: @Composable BoxScope.() -> Unit) {
+    Box(
+        modifier = Modifier.size(54.dp).graphicsLayer {
+            val fraction = progress().coerceIn(0f, 1f)
+            alpha = fraction * fraction * (3f - 2f * fraction)
+            shape = CircleShape
+            clip = true
+        },
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
 @Composable
 fun FeedBottomBar(
     onGridClick: () -> Unit,
@@ -225,12 +240,14 @@ fun FeedBottomBar(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (showSideActions) {
-                IconButton(onClick = onGridClick, enabled = sideActionsEnabled,
-                    modifier = Modifier.size(54.dp).locketHeaderTransition(sideTransitionProgress).glassEffect(LocketSideNavigationGlass, CircleShape)) {
-                    Icon(Icons.Outlined.GridView, "Lưới", tint = Color.White, modifier = Modifier.size(28.dp))
+            BottomSideActionSlot(sideTransitionProgress) {
+                if (showSideActions) {
+                    IconButton(onClick = onGridClick, enabled = sideActionsEnabled,
+                        modifier = Modifier.fillMaxSize().glassEffect(LocketSideNavigationGlass, CircleShape)) {
+                        Icon(Icons.Outlined.GridView, "Lưới", tint = Color.White, modifier = Modifier.size(28.dp))
+                    }
                 }
-            } else Spacer(Modifier.size(54.dp))
+            }
             // Same Calm selector/held lens and release-to-select gesture as TKB SV.
             // The upstream bar owns touch dispatch; its items must not add IconButtons.
             val selected = when (currentScreen) { "history" -> 0; "chat" -> 2; else -> 1 }
@@ -259,21 +276,22 @@ fun FeedBottomBar(
                     }
                 }
             // One fixed trailing slot: Share on Home, yellow pen on Chat.
-            when {
-                showSideActions -> IconButton(onClick = onShareClick, enabled = sideActionsEnabled,
-                    modifier = Modifier.size(54.dp).locketHeaderTransition(sideTransitionProgress).glassEffect(LocketSideNavigationGlass, CircleShape)) {
-                    Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White, modifier = Modifier.size(25.dp))
+            BottomSideActionSlot(sideTransitionProgress) {
+                when {
+                    showSideActions -> IconButton(onClick = onShareClick, enabled = sideActionsEnabled,
+                        modifier = Modifier.fillMaxSize().glassEffect(LocketSideNavigationGlass, CircleShape)) {
+                        Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White, modifier = Modifier.size(25.dp))
+                    }
+                    showNewChatAction -> FloatingActionButton(
+                        onClick = { if (sideActionsEnabled) onNewChatClick() },
+                        containerColor = LocketYellow,
+                        contentColor = LocketOnYellow,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Icon(Icons.Default.Edit, "Tin nhắn mới", tint = Color.Black, modifier = Modifier.size(24.dp))
+                    }
                 }
-                showNewChatAction -> FloatingActionButton(
-                    onClick = { if (sideActionsEnabled) onNewChatClick() },
-                    containerColor = LocketYellow,
-                    contentColor = LocketOnYellow,
-                    shape = CircleShape,
-                    modifier = Modifier.size(54.dp).locketHeaderTransition(sideTransitionProgress)
-                ) {
-                    Icon(Icons.Default.Edit, "Tin nhắn mới", tint = Color.Black, modifier = Modifier.size(24.dp))
-                }
-                else -> Spacer(Modifier.size(54.dp))
             }
         }
         return
