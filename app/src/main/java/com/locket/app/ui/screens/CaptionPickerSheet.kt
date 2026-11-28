@@ -10,6 +10,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 
 /** Compact menus wrap their content; search pickers keep room for results. */
@@ -22,7 +23,9 @@ internal fun CaptionPickerSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = if (compact) Modifier else Modifier.fillMaxHeight(0.90f),
+        modifier = if (compact) {
+            Modifier.heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.54f)
+        } else Modifier.fillMaxHeight(0.90f),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = compact),
         containerColor = Color(0xFF242424),
         contentColor = Color.White,
