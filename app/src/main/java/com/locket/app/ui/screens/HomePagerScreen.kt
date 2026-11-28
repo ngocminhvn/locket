@@ -127,8 +127,8 @@ fun HomePagerScreen(
     val verticalChromeProgress = kotlin.math.abs(2f * feedProgress - 1f).coerceIn(0f, 1f)
     val cameraControlProgress = (1f - 2f * feedProgress).coerceIn(0f, 1f)
     val feedControlProgress = (2f * feedProgress - 1f).coerceIn(0f, 1f)
+    // A loading/empty page has no active photo. Never target another moment.
     val activeMoment = moments.getOrNull(pagerState.settledPage - 1)
-        ?: if (!cameraChrome) moments.firstOrNull() else null
     LaunchedEffect(activeMoment?.id, tabActive, pagerState.isScrollInProgress, cameraChrome) {
         if (!tabActive || cameraChrome || pagerState.isScrollInProgress || reactionEvent?.first != activeMoment?.id) {
             reactionEvent = null
@@ -238,8 +238,8 @@ fun HomePagerScreen(
 
     // Prefetch before the last cached image; a dedicated trailing page stays
     // available if the server is still loading or a filtered page has no match.
-    LaunchedEffect(pagerState.currentPage, moments.size, loading, hasMore, error, ownSelected) {
-        if (pagerState.currentPage > 0 && pagerState.currentPage >= (moments.size - 7).coerceAtLeast(1) &&
+    LaunchedEffect(tabActive, pagerState.currentPage, moments.size, loading, hasMore, error, ownSelected) {
+        if (tabActive && pagerState.currentPage > 0 && pagerState.currentPage >= (moments.size - 7).coerceAtLeast(1) &&
             hasMore && !loading && error == null) {
             loadFilteredHistory()
         }
@@ -268,7 +268,9 @@ fun HomePagerScreen(
         state = pagerState,
         beyondViewportPageCount = 1,
         overscrollEffect = null,
-        key = { page -> if (page == 0) "camera" else moments.getOrNull(page - 1)?.id ?: "loading-tail" },
+        // The placeholder belongs to its current position, not the moving end.
+        // When a page arrives, its key disappears and the pager keeps the index.
+        key = { page -> if (page == 0) "camera" else moments.getOrNull(page - 1)?.id ?: "loading-tail-$page" },
         userScrollEnabled = !zoomLocked && !showFriendFilter && (pagerState.settledPage != 0 || cameraSwipeEnabled),
         modifier = Modifier.fillMaxSize().pointerInput(Unit) {
             // Native upward swipe reveals the next page. Also accept pulling
@@ -343,7 +345,8 @@ fun HomePagerScreen(
                         Text(if (moments.isEmpty()) "Đang tải khoảnh khắc..." else "Đang tải ảnh cũ...", color = Color.White)
                     } else Text(error ?: if (hasMore) "Vuốt để tải ảnh cũ" else "Chưa có khoảnh khắc nào", color = Color.White)
                     if (error != null) TextButton(onClick = { if (moments.isEmpty() && !ownSelected) viewModel.refreshFeed() else loadFilteredHistory() }) { Text("Thử lại") }
-                    if (!loading) TextButton(onClick = { scope.launch { pagerState.animateScrollToPage(0) } }) { Text("Về camera") }
+                    if (moments.isNotEmpty()) TextButton(onClick = { scope.launch { pagerState.scrollToPage(1) } }) { Text("Về ảnh mới nhất") }
+                    TextButton(onClick = { scope.launch { pagerState.scrollToPage(0) } }) { Text("Về camera") }
                 }
             }
         } else {
@@ -431,7 +434,7 @@ fun HomePagerScreen(
             )
         }
 
-        if (!cameraChrome) {
+        if (!cameraChrome && activeMoment != null) {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .padding(bottom = cameraFooterHeight)
@@ -439,14 +442,12 @@ fun HomePagerScreen(
                     .onSizeChanged { measuredFeedControls = with(density) { it.height.toDp() } },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (activeMoment != null && activeMoment.userUid == currentUser.uid) {
+                if (activeMoment.userUid == currentUser.uid) {
                     OwnMomentActivityBar(viewModel, activeMoment)
                 } else {
                     MomentReactionBar(viewModel, activeMoment) { emoji ->
-                        activeMoment?.let {
-                            reactionEvent = it.id to emoji
-                            reactionSerial++
-                        }
+                        reactionEvent = activeMoment.id to emoji
+                        reactionSerial++
                     }
                 }
                 Spacer(Modifier.height(28.dp))
