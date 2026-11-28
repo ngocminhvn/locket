@@ -1066,13 +1066,9 @@ class LocketApiClient(
                     addProperty("user_uid", targetUid)
                 })
             }
-            val resp = callEndpoint("removeFriend", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
-                Result.success(true)
-            } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi xóa bạn"
-                Result.failure(Exception(err))
-            }
+            confirmDeletion("removeFriend", payload, targetUid, "Lỗi xóa bạn")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1264,13 +1260,9 @@ class LocketApiClient(
                     addProperty("direction", "incoming")
                 })
             }
-            val resp = callEndpoint("deleteFriendRequest", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
-                Result.success(true)
-            } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi từ chối kết bạn"
-                Result.failure(Exception(err))
-            }
+            confirmDeletion("deleteFriendRequest", payload, userUid, "Lỗi từ chối kết bạn")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1608,46 +1600,7 @@ class LocketApiClient(
                     addProperty("delete_globally", deleteGlobally)
                 })
             }
-            val bytes = callEndpointBytes("deleteMomentV2", payload, propagateFailure = true, cancellable = true)
-                ?: error("Không nhận được phản hồi xóa")
-            val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
-                ?: error("Phản hồi xóa không hợp lệ")
-            val layers = mutableListOf(root)
-            var layer = root
-            repeat(4) {
-                val next = listOf("result", "data").firstNotNullOfOrNull { key ->
-                    layer.get(key)?.takeIf { it.isJsonObject }?.asJsonObject
-                }
-                if (next != null) {
-                    layers.add(next)
-                    layer = next
-                }
-            }
-            fun JsonObject.flag(key: String): Boolean? = get(key)?.takeIf {
-                it.isJsonPrimitive && it.asJsonPrimitive.isBoolean
-            }?.asBoolean
-            val rejected = layers.any { obj ->
-                val status = obj.get("status")?.takeUnless { it.isJsonNull }
-                val invalidStatus = status != null && runCatching { status.asInt !in 200..299 }.getOrDefault(true)
-                val errors = obj.get("errors")
-                invalidStatus || obj.flag("success") == false ||
-                    obj.get("error")?.let { !it.isJsonNull } == true ||
-                    (errors != null && !errors.isJsonNull && (!errors.isJsonArray || errors.asJsonArray.size() > 0))
-            }
-            val confirmed = layers.any { obj ->
-                val status = obj.get("status")
-                runCatching { status != null && status.asInt in 200..299 }.getOrDefault(false) ||
-                    obj.flag("success") == true || obj.flag("result") == true || obj.flag("data") == true
-            }
-            if (!rejected && confirmed) Result.success(true)
-            else {
-                val detail = layers.asReversed().firstNotNullOfOrNull { obj ->
-                    runCatching { callableError(obj, "").takeIf { it.isNotBlank() } }.getOrNull()
-                }
-                android.util.Log.w("LocketApi", "deleteMomentV2 not confirmed; response keys=" +
-                    layers.joinToString("/") { it.keySet().joinToString(",") })
-                Result.failure(Exception(detail ?: "Máy chủ chưa xác nhận xóa khoảnh khắc"))
-            }
+            confirmDeletion("deleteMomentV2", payload, momentUid, "Máy chủ chưa xác nhận xóa khoảnh khắc", requireId = true, expectedOwner = ownerUid)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1722,13 +1675,9 @@ class LocketApiClient(
                     addProperty("user_uid", userUid)
                 })
             }
-            val resp = callEndpoint("unblockUser", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
-                Result.success(true)
-            } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi bỏ chặn người dùng"
-                Result.failure(Exception(err))
-            }
+            confirmDeletion("unblockUser", payload, userUid, "Lỗi bỏ chặn người dùng")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -2133,13 +2082,9 @@ class LocketApiClient(
                     addProperty("emoji", emoji)
                 })
             }
-            val resp = callEndpoint("removeChatMessageReaction", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
-                Result.success(true)
-            } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi gỡ reaction"
-                Result.failure(Exception(err))
-            }
+            confirmDeletion("removeChatMessageReaction", payload, messageId, "Lỗi gỡ reaction")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -2161,13 +2106,9 @@ class LocketApiClient(
                     addProperty("conversation_uid", conversationUid)
                 })
             }
-            val resp = callEndpoint("deleteChatMessage", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
-                Result.success(true)
-            } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi xóa tin nhắn"
-                Result.failure(Exception(err))
-            }
+            confirmDeletion("deleteChatMessage", payload, messageUid, "Lỗi xóa tin nhắn")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -2471,6 +2412,33 @@ class LocketApiClient(
             Result.success(data)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { Result.failure(e) }
+    }
+
+    private suspend fun confirmDeletion(
+        endpoint: String,
+        payload: JsonObject,
+        expectedId: String,
+        fallback: String,
+        requireId: Boolean = false,
+        expectedOwner: String? = getUid()
+    ): Result<Boolean> {
+        check(!expectedOwner.isNullOrBlank() && getUid() == expectedOwner && expectedId.isNotBlank()) { "Phiên đăng nhập hoặc UID không hợp lệ" }
+        check(ensureFreshToken()) { "Chưa đăng nhập" }
+        val bytes = callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8),
+            propagateFailure = true, cancellable = true, expectedUid = expectedOwner)
+            ?: error("Không nhận được phản hồi máy chủ")
+        val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonElement::class.java)
+        if (DeleteConfirmation.confirms(root, expectedId, requireId)) return Result.success(true)
+        var current = root
+        var detail: String? = null
+        repeat(6) {
+            val obj = current?.takeIf { it.isJsonObject }?.asJsonObject ?: return@repeat
+            val message = runCatching { callableError(obj, "").takeIf { it.isNotBlank() } }.getOrNull()
+            if (message != null) detail = message
+            current = obj.get("result") ?: obj.get("data")
+        }
+        android.util.Log.w("LocketApi", "$endpoint did not return a matching deletion acknowledgement")
+        return Result.failure(Exception(detail ?: fallback))
     }
 
     private suspend fun callEndpoint(endpoint: String, payload: JsonObject): JsonObject? {

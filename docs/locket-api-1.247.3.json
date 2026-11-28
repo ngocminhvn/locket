@@ -332,11 +332,11 @@
         "delete_globally"
       ],
       "request_fields_unknown": false,
-      "response_notes": "",
-      "verified": "static",
+      "response_notes": "HTTP 200; result.data is an array of deleted moment UIDs; no status field in the observed response.",
+      "verified": "static + owner-reported live response",
       "function": "Deletes a moment, optionally globally.",
       "success_response": null,
-      "response_note": "Write endpoint — not called during this read-only probe."
+      "response_note": "Original read-only probe did not call this endpoint. Owner reported a later live deletion on 2026-11-29 at 00:37 local time."
     },
     {
       "name": "getLatestMomentV2",

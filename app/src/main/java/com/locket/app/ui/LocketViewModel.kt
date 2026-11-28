@@ -1802,13 +1802,19 @@ class LocketViewModel(
         }
     }
 
-    fun removeFriend(targetUid: String, onDone: () -> Unit) {
+    fun removeFriend(targetUid: String, onError: (String) -> Unit = {}, onDone: () -> Unit) {
+        val account = sessionManager.currentUser.uid
         viewModelScope.launch {
-            apiClient.removeFriend(targetUid)
+            val result = apiClient.removeFriend(targetUid)
+            if (!activeAccount(account)) return@launch
+            if (result.getOrNull() != true) {
+                onError(result.exceptionOrNull()?.message ?: "Lỗi xóa bạn")
+                return@launch
+            }
             val updated = _friends.value.filter { it.uid != targetUid }
             _friends.value = updated
             cache.saveFriends(updated)
-            onDone()
+            if (activeAccount(account)) onDone()
         }
     }
 
@@ -1893,10 +1899,12 @@ class LocketViewModel(
         onDone: () -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
+        val account = sessionManager.currentUser.uid
         viewModelScope.launch {
             val res = apiClient.declineFriendRequest(userUid)
-            if (res.isSuccess) {
-                publishInbox(sessionManager.currentUser.uid, _incomingFriendRequests.value.filter { it.uid != userUid })
+            if (!activeAccount(account)) return@launch
+            if (res.getOrNull() == true) {
+                publishInbox(account, _incomingFriendRequests.value.filter { it.uid != userUid })
                 onDone()
             } else {
                 onError(res.exceptionOrNull()?.message ?: "Lỗi từ chối kết bạn")

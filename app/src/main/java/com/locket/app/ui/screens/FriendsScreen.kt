@@ -607,7 +607,9 @@ fun FriendsScreen(
                         // Remove friend button ('X') calling removeFriend callable
                         IconButton(
                             onClick = {
-                                viewModel.removeFriend(friend.uid) {
+                                viewModel.removeFriend(friend.uid, onError = { error ->
+                                    Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                                }) {
                                     Toast.makeText(context, "Đã xóa ${friend.displayName}", Toast.LENGTH_SHORT).show()
                                 }
                             },

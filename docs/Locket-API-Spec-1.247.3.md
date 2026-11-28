@@ -146,7 +146,7 @@ Tổng 80 endpoint trong bảng tên (module 2558, `decompiled.js` dòng 1025528
 
 | Endpoint | Request fields | Ghi chú |
 |---|---|---|
-| `deleteMomentV2` | `owner_uid`, `moment_uid`, `delete_globally` |  |
+| `deleteMomentV2` | `owner_uid`, `moment_uid`, `delete_globally` | Live response reported by owner: HTTP 200, `{"result":{"data":["<deleted moment UID>"]}}`, no `status`. Require requested UID in returned array before deleting locally. |
 | `getLatestMomentV2` | `should_count_missed_moments`, `last_fetch`, `sync_token`, `include_group_moments` | status 304 = không có moment mới (bỏ qua xử lý); 200 + data[0] = moment mới nhất (canonical_uid, video_url, thumbnail_url, caption, user, date._seconds/_nanoseconds, overlays, md5, group_id). |
 | `postMomentV2` | `thumbnail_url`, `caption`, `recipients`, `overlays`, `md5`, `group.id`, `group.message_client_token`, `video_url` | group chỉ có khi group_id set (group={id, message_client_token}); payload merge thêm getStreakUploadPayload() qua copyDataProperties (field streak không xác định tĩnh được); sau khi post, nếu androidAbusiveContentHandlingEnabled thì assertPostMomentSucceeded. |
 | `getSampledMoments` | `start`, `end`, `count` | Log lỗi 'getSampledMoments failed (status ...' khi thất bại. |
