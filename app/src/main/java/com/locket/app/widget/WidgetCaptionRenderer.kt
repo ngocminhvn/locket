@@ -9,7 +9,7 @@ import android.graphics.Shader
 import android.graphics.RectF
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Typeface
+import com.locket.app.ui.theme.FontStylePrefs
 import android.text.TextPaint
 import android.text.TextUtils
 import com.locket.app.model.Moment
@@ -55,7 +55,7 @@ internal object WidgetCaptionRenderer {
         val scale = context.resources.displayMetrics.density * captionScale
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 14f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = FontStylePrefs.widgetTypeface(context)
             this.color = 0xFFFFFFFF.toInt()
         }
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)

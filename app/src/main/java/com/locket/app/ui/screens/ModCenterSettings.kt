@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.TextFields
+import com.locket.app.widget.LocketWidgetUpdater
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -258,6 +260,45 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
         onClick = { showCameraSettings = true }
     )
     if (showCameraSettings) CameraSettingsDialog { showCameraSettings = false }
+
+    var showFontPicker by remember { mutableStateOf(false) }
+    val fontStyle = LocalLocketFontStyle.current
+    ProfileSettingsRow(
+        icon = { Icon(Icons.Default.TextFields, null, tint = Color(0xFFCCCCCC)) },
+        title = "Kiểu chữ",
+        subtitle = "${fontStyle.label} · ${fontStyle.description}",
+        trailing = { Icon(Icons.Default.ChevronRight, null, tint = LocketTextDim) },
+        onClick = { showFontPicker = true }
+    )
+    if (showFontPicker) {
+        AlertDialog(
+            onDismissRequest = { showFontPicker = false },
+            containerColor = LocketModalBg,
+            title = { Text("Kiểu chữ", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FontStyle.entries.forEach { style ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                FontStylePrefs.set(context, style)
+                                LocketWidgetUpdater.updateAll(context.applicationContext)
+                                showFontPicker = false
+                            }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = style == fontStyle, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(style.label + " · " + style.description, fontFamily = fontFamilyFor(style), fontWeight = FontWeight.SemiBold)
+                                Text("Chào bạn! Khoảnh khắc hôm nay", fontFamily = fontFamilyFor(style), color = LocketTextDim, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showFontPicker = false }) { Text("Đóng") } }
+        )
+    }
 
     StreakRecoverySetting(viewModel)
 

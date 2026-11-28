@@ -243,7 +243,7 @@ object LocketWidgetUpdater {
         paint.color = 0xFFFFBF16.toInt()
         canvas.drawCircle(center, center, center * 0.84f, paint)
         paint.color = 0xFF302309.toInt()
-        paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        paint.typeface = com.locket.app.ui.theme.FontStylePrefs.widgetTypeface(context, bold = true)
         paint.textAlign = android.graphics.Paint.Align.CENTER
         paint.textSize = size * 0.56f
         val text = count.toString()

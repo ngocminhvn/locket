@@ -20,6 +20,7 @@ import com.locket.app.ui.theme.LocketTextDim
 
 // Explicit metrics: changing only fontSize inherits Material3's body line-height
 // and letter spacing, which leaves too much vertical space for profile subtitles.
+@Composable
 internal fun profileTextStyle(size: TextUnit, line: TextUnit, weight: FontWeight) = TextStyle(
     fontFamily = LocketFontFamily,
     fontSize = size,

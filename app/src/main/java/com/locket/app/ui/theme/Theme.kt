@@ -7,6 +7,11 @@ import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,10 +45,20 @@ fun LocketTheme(content: @Composable () -> Unit) {
             if (folder.list()?.isEmpty() == true) folder.delete()
         }
     }
-    CompositionLocalProvider(LocalOverscrollFactory provides null) {
+    var fontStyle by remember(context) { mutableStateOf(FontStylePrefs.get(context)) }
+    DisposableEffect(context) {
+        val prefs = FontStylePrefs.prefs(context)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            fontStyle = FontStylePrefs.get(context)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val typography = remember(fontStyle) { locketTypography(fontFamilyFor(fontStyle)) }
+    CompositionLocalProvider(LocalOverscrollFactory provides null, LocalLocketFontStyle provides fontStyle) {
         MaterialExpressiveTheme(
             colorScheme = DarkColorScheme,
-            typography = LocketTypography,
+            typography = typography,
             content = content
         )
     }
