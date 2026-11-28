@@ -260,7 +260,12 @@ fun ChatDetailScreen(
         }
     }
 
-    fun formatTime(createdAtMs: Long): String = chatRelativeTime(createdAtMs)
+    fun formatTime(createdAtMs: Long): String {
+        if (createdAtMs <= 0L) return ""
+        val date = java.time.Instant.ofEpochMilli(createdAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        return if (date == java.time.LocalDate.now()) "Hôm nay, " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(createdAtMs))
+        else java.text.SimpleDateFormat("HH:mm d 'thg' M", java.util.Locale.getDefault()).format(java.util.Date(createdAtMs))
+    }
 
     Box(
         modifier = Modifier
