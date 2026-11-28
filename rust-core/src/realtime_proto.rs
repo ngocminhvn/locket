@@ -8,13 +8,13 @@ use prost::Message;
 use serde_json::{json, Value as Json};
 use std::collections::HashMap;
 
-#[derive(Message)]
+#[derive(PartialEq, Message)]
 struct Batch {
     #[prost(message, repeated, tag = "1")]
     documents: Vec<Document>,
 }
 
-#[derive(Message)]
+#[derive(PartialEq, Message)]
 struct Document {
     #[prost(string, tag = "1")]
     name: String,
@@ -22,13 +22,13 @@ struct Document {
     fields: HashMap<String, Value>,
 }
 
-#[derive(Message)]
+#[derive(PartialEq, Message)]
 struct Value {
     #[prost(oneof = "Field", tags = "1, 2, 3, 5, 6, 8, 9, 10, 11, 17, 18")]
     kind: Option<Field>,
 }
 
-#[derive(prost::Oneof)]
+#[derive(PartialEq, prost::Oneof)]
 enum Field {
     #[prost(bool, tag = "1")]
     Boolean(bool),
@@ -54,19 +54,19 @@ enum Field {
     Bytes(Vec<u8>),
 }
 
-#[derive(Message)]
+#[derive(PartialEq, Message)]
 struct MapValue {
     #[prost(map = "string, message", tag = "1")]
     fields: HashMap<String, Value>,
 }
 
-#[derive(Message)]
+#[derive(PartialEq, Message)]
 struct ArrayValue {
     #[prost(message, repeated, tag = "1")]
     values: Vec<Value>,
 }
 
-#[derive(Message)]
+#[derive(PartialEq, Message)]
 struct Timestamp {
     #[prost(int64, tag = "1")]
     seconds: i64,
@@ -74,7 +74,7 @@ struct Timestamp {
     nanos: i32,
 }
 
-#[derive(Message)]
+#[derive(PartialEq, Message)]
 struct Geo {
     #[prost(double, tag = "1")]
     latitude: f64,
