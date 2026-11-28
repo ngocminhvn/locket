@@ -33,24 +33,28 @@ import kotlin.math.sin
 // Shared by picker chips, inline editing and rendered caption pills.
 internal val CaptionPillHeight = 36.dp
 internal val CaptionReviewStarSize = 32.dp
+internal val CaptionReviewHorizontalPadding = 8.dp
+internal val CaptionReviewColor = Color(0xFFFFD15B)
+internal val CaptionReviewBackground = Color(0xB3000000)
 
 @Composable
 internal fun OverlayReviewStar(fill: Float, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val tint = Color(0xFFFFC107)
-        val radius = size.minDimension * 0.43f
+        val tint = CaptionReviewColor
+        val radius = size.minDimension * 0.47f
         val star = Path().apply {
             repeat(10) { i ->
                 val angle = -Math.PI / 2 + i * Math.PI / 5
-                val r = radius * if (i % 2 == 0) 1f else 0.48f
+                val r = radius * if (i % 2 == 0) 1f else 0.42f
                 val x = center.x + (cos(angle) * r).toFloat()
                 val y = center.y + (sin(angle) * r).toFloat()
                 if (i == 0) moveTo(x, y) else lineTo(x, y)
             }
             close()
         }
-        drawPath(star, tint.copy(alpha = 0.38f))
-        if (fill > 0f) clipRect(right = size.width * fill.coerceIn(0f, 1f)) { drawPath(star, tint) }
+        drawPath(star, tint.copy(alpha = 0.24f))
+        drawPath(star, tint.copy(alpha = 0.72f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx()))
+        if (fill > 0f) clipRect(right = center.x - radius + 2 * radius * fill.coerceIn(0f, 1f)) { drawPath(star, tint) }
     }
 }
 
@@ -80,11 +84,12 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val rating = data?.rating ?: 0f
     if (label.isBlank() && !review) return
     val surface = modifier.clip(shape).then(
-        if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
+        if (review) Modifier.background(CaptionReviewBackground)
+        else if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
         else Modifier.background(colors.firstOrNull() ?: Color.Black.copy(alpha = if (review) 0.60f else 0.40f))
     )
     if (review && rating > 0f) {
-        Column(surface.padding(horizontal = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(surface.padding(horizontal = CaptionReviewHorizontalPadding), horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(Modifier.height(CaptionPillHeight), contentAlignment = Alignment.Center) {
                 val starSize = minOf(CaptionReviewStarSize, maxWidth / 5)
                 Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {

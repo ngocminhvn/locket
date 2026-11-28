@@ -462,7 +462,7 @@ internal fun rememberMomentReviewSlots(
                         }
                         if (item == CaptionKind.REVIEW) {
                             Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
-                                .clip(CircleShape).background(Color(0x99000000)),
+                                .clip(CircleShape).background(CaptionReviewBackground),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 ReviewRatingSelector(rating, enabled = !isPosting && !transforming && zoom <= 1f,
                                     onRatingChange = { rating = it })
@@ -517,7 +517,7 @@ internal fun rememberMomentReviewSlots(
                 IconButton(onClick = onCancel, enabled = !isPosting && !saving, modifier = Modifier.size(56.dp)) {
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
-                val canSend = !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (sendAll || selected.isNotEmpty())
+                val canSend = !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (kind != CaptionKind.REVIEW || rating > 0f) && (sendAll || selected.isNotEmpty())
                 Box(Modifier.size(98.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
                     .clickable(enabled = canSend) { onSend(if (kind == CaptionKind.TEXT) text.trim() else "", if (sendAll) emptyList() else selected.toList(), com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString()) },
@@ -752,7 +752,7 @@ private fun ReviewRatingSelector(rating: Float, enabled: Boolean, onRatingChange
         awaitEachGesture {
             val down = awaitFirstDown()
             fun updateAt(x: Float) {
-                val inset = 7.dp.toPx()
+                val inset = CaptionReviewHorizontalPadding.toPx()
                 val fraction = ((x - inset) / (size.width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f)
                 update((fraction * 10f).roundToInt() / 2f)
             }
@@ -775,7 +775,7 @@ private fun ReviewRatingSelector(rating: Float, enabled: Boolean, onRatingChange
             update((value.coerceIn(0f, 5f) * 2f).roundToInt() / 2f)
             true
         }
-    }.then(gesture).height(CaptionPillHeight).padding(horizontal = 7.dp),
+    }.then(gesture).height(CaptionPillHeight).padding(horizontal = CaptionReviewHorizontalPadding),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         repeat(5) { index ->
             OverlayReviewStar((rating - index).coerceIn(0f, 1f), Modifier.size(CaptionReviewStarSize))

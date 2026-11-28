@@ -1,2 +1,2 @@
-Build requested: Dev APK with duplicate moment reply prevention and keyboard Send action.
-Source parent: 41265cfb4f1afa2f0da139e7411915ce380bfa6b
+Build requested: Dev APK after equal Profile cards and redesigned review stars.
+Source parent: 91801ae4a766d58ab14e9fd75501010973ebc456

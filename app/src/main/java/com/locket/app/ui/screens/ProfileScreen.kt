@@ -232,15 +232,17 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
                         .background(LocketSheetSurface)
-                        .heightIn(min = 100.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                        .heightIn(min = 84.dp).padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // No Rollcall thumbnail or participant count is available in the current data model.
-                    Icon(Icons.Outlined.Campaign, null, tint = Color.White, modifier = Modifier.size(32.dp))
-                    Spacer(Modifier.width(16.dp))
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Campaign, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Rollcall", color = Color.White, style = profileTextStyle(17.sp, 21.sp, FontWeight.Bold))
-                        Text("Chia sẻ ảnh với bạn bè", color = LocketTextDim, style = profileTextStyle(16.sp, 21.sp, FontWeight.Medium))
+                        Text("Rollcall", color = Color.White, style = profileTextStyle(16.sp, 20.sp, FontWeight.Bold))
+                        Text("Chia sẻ ảnh với bạn bè", color = LocketTextDim, style = profileTextStyle(15.sp, 19.sp, FontWeight.Medium))
                     }
                     Spacer(Modifier.width(8.dp))
                     Box(
@@ -254,7 +256,7 @@ fun ProfileScreen(
                                 )
                             }
                             .clickable { rollcallOpen = true }
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                            .size(width = 56.dp, height = 40.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text("XEM", color = LocketYellow, style = profileTextStyle(14.sp, 18.sp, FontWeight.Bold))
