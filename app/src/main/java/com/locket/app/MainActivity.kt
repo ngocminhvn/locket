@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        com.locket.app.widget.LocketWidgetUpdater.markAppChecked(applicationContext)
         SpotifyNowPlaying.start(this)
     }
 
