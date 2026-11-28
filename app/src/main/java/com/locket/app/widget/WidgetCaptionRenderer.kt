@@ -54,14 +54,14 @@ internal object WidgetCaptionRenderer {
         }
         val limit = (maxWidth / widgetScale).coerceAtLeast(12f)
         val clipped = TextUtils.ellipsize(label, paint, (limit - 16f).coerceAtLeast(1f), TextUtils.TruncateAt.END).toString()
-        val width = (if (review) maxOf(114f, paint.measureText(clipped) + 16f) else paint.measureText(clipped) + 16f).coerceIn(12f, limit)
+        val width = (if (review) maxOf(100f, paint.measureText(clipped) + 16f) else paint.measureText(clipped) + 16f).coerceIn(12f, limit)
         val height = if (review && comment.isNotBlank()) 38f else 24f
         val bitmap = Bitmap.createBitmap((width * scale).toInt(), (height * scale).toInt(), Bitmap.Config.ARGB_8888)
         bitmap.density = context.resources.displayMetrics.densityDpi
         val canvas = Canvas(bitmap)
         canvas.scale(scale, scale)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x66000000.toInt()
+            color = if (review) 0xB3000000.toInt() else 0x66000000.toInt()
             if (type == "weather" && data != null && data.colors.size >= 2) {
                 shader = LinearGradient(0f, 0f, 0f, height, data.colors.toIntArray(), null, Shader.TileMode.CLAMP)
             } else if (type == "weather" && data != null && data.colors.isNotEmpty()) color = data.colors.first()
@@ -92,23 +92,30 @@ internal object WidgetCaptionRenderer {
         if (review) {
             val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.color = 0xFFFFC107.toInt()
-                strokeWidth = 1.2f
-                strokeJoin = Paint.Join.ROUND
             }
             repeat(5) { i ->
-                val spacing = minOf(21.3f, (width - 10f) / 5f)
-                val radiusOuter = spacing * 0.47f
+                val spacing = minOf(26f * 24f / 36f, (width - 13.33f).coerceAtLeast(1f) / 5f)
+                val radiusOuter = spacing * 0.37f
                 val cx = width / 2f + (i - 2) * spacing
-                val cy = if (comment.isBlank()) height / 2f else 10f
-                val path = Path()
-                repeat(10) { j ->
+                val cy = if (comment.isBlank()) height / 2f else 12f
+                val points = List(10) { j ->
                     val angle = -Math.PI / 2 + j * Math.PI / 5
-                    val radius = radiusOuter * if (j % 2 == 0) 1f else 0.42f
-                    val x = cx + (cos(angle) * radius).toFloat()
-                    val y = cy + (sin(angle) * radius).toFloat()
-                    if (j == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    val radius = radiusOuter * if (j % 2 == 0) 1f else 0.49f
+                    android.graphics.PointF(cx + (cos(angle) * radius).toFloat(), cy + (sin(angle) * radius).toFloat())
                 }
-                path.close()
+                val path = Path().apply {
+                    points.forEachIndexed { j, point ->
+                        val previous = points[(j + 9) % 10]
+                        val next = points[(j + 1) % 10]
+                        val beforeX = point.x + (previous.x - point.x) * 0.20f
+                        val beforeY = point.y + (previous.y - point.y) * 0.20f
+                        val afterX = point.x + (next.x - point.x) * 0.20f
+                        val afterY = point.y + (next.y - point.y) * 0.20f
+                        if (j == 0) moveTo(beforeX, beforeY) else lineTo(beforeX, beforeY)
+                        quadTo(point.x, point.y, afterX, afterY)
+                    }
+                    close()
+                }
                 val filled = (rating - i).coerceIn(0f, 1f)
                 starPaint.style = Paint.Style.FILL
                 starPaint.alpha = 97
