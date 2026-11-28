@@ -1,2 +1,2 @@
-Build requested: Dev APK with shape-only rating correction and aligned profile cards.
-Source parent: 36055eb803711e832a5cd60e981fd0ed65ab1206
+Build requested: Dev APK with hourly widget background refresh and incremental counting.
+Source parent: 9e728c18847daa354865e7c5f09149a5d073c936
