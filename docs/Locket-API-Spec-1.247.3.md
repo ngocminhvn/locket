@@ -370,7 +370,7 @@ Bảng default đầy đủ ~90 keys (kèm `feature_gates`, `paywall_config`, `o
 - Giá trị return của `finalizeTemporaryUser` khi status ≠ 200.
 - Tổng số callable chính xác (một số slot r-number trống chưa đếm lại).
 - `fetch_streak`/`excluded_users` mà Wan 1.1.9 gửi trong `getLatestMomentV2` là field cũ đã bỏ ở 1.247.3 hay Wan tự thêm.
-- `sent_to_all`/`sent_to_self_only` của Wan là quy ước riêng của Wan — gốc không có 2 field này (0 hit toàn bundle).
+- `sent_to_all`/`sent_to_self_only`: không tìm thấy trong bundle Android 1.247.3 (0 hit). Theo thông tin tích hợp do chủ repo cung cấp, `postMomentV2` cho bài riêng tư dùng `recipients: []` và `sent_to_self_only: true`, cùng luồng upload bình thường. Chưa kiểm chứng độc lập bằng response live hoặc kiểm tra từ tài khoản bạn bè.
 
 ## Nguồn
 

@@ -5,11 +5,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MomentAudienceTest {
-    @Test fun privateAudienceSendsOnlyOwnerAndFlag() {
+    @Test fun privateAudienceSendsEmptyRecipientsAndFlag() {
         val payload = JsonObject()
-        MomentAudience.write(payload, "self", listOf("self"), true)
+        MomentAudience.write(payload, "self", emptyList(), true)
         assertTrue(payload.get("sent_to_self_only").asBoolean)
-        assertEquals(listOf("self"), payload.getAsJsonArray("recipients").map { it.asString })
+        assertTrue(payload.getAsJsonArray("recipients").size() == 0)
     }
 
     @Test fun normalAudienceHasNoPrivateFlag() {
@@ -21,8 +21,8 @@ class MomentAudienceTest {
         }
     }
 
-    @Test fun rejectsPrivateBroadcastOrMixedRecipients() {
-        for (recipients in listOf(emptyList(), listOf("friend"), listOf("self", "friend"))) {
+    @Test fun rejectsNonemptyPrivateRecipients() {
+        for (recipients in listOf(listOf("self"), listOf("friend"), listOf("self", "friend"))) {
             assertTrue(runCatching { MomentAudience.write(JsonObject(), "self", recipients, true) }.isFailure)
         }
         assertTrue(runCatching { MomentAudience.validate("self", listOf("self"), false) }.isFailure)

@@ -525,7 +525,7 @@ internal fun rememberMomentReviewSlots(
                     .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
                     .clickable(enabled = canSend) {
                         val recipients = when {
-                            selfOnly -> listOf(selfUid)
+                            selfOnly -> emptyList()
                             sendAll -> emptyList()
                             else -> selected.toList()
                         }

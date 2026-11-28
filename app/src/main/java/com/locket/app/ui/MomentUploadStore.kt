@@ -106,14 +106,18 @@ internal class MomentUploadStore(private val filesDir: File) {
                     return@mapNotNull null
                 }
                 val recipients = json.getJSONArray("recipients")
+                val selfOnly = if (json.has("sent_to_self_only")) json.getBoolean("sent_to_self_only") else false
+                val storedRecipients = List(recipients.length()) { recipients.getString(it) }
+                // Migrate only the previous self-only representation, never a public job.
+                val actualRecipients = if (selfOnly && storedRecipients == listOf(owner)) emptyList() else storedRecipients
                 val item = StoredMomentUpload(id, owner, dir, json.getString("caption"),
-                    List(recipients.length()) { recipients.getString(it) }, json.getBoolean("video"),
+                    actualRecipients, json.getBoolean("video"),
                     optional(json, "thumbnailUrl"), optional(json, "md5"), optional(json, "videoUrl"),
                     json.optBoolean("attemptedPost"), false, optional(json, "failure"),
                     json.optJSONArray("overlays")?.toString() ?: "[]",
                     if (json.isNull("restoreDate")) null else json.getInt("restoreDate"),
                     optional(json, "mediaObjectId"),
-                    if (json.has("sent_to_self_only")) json.getBoolean("sent_to_self_only") else false)
+                    selfOnly)
                 com.locket.app.api.MomentAudience.validate(owner, item.recipients, item.selfOnly)
                 if (!item.thumbnail.isFile || item.thumbnail.length() == 0L ||
                     (item.hasVideo && item.video?.let { it.isFile && it.length() in 1L..com.locket.app.model.MomentVideoLimits.MAX_BYTES } != true)) {
