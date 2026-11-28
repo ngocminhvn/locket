@@ -74,8 +74,6 @@ fun HomeMomentScreen(
     onOpenProfile: () -> Unit,
     headerHeight: Dp,
     footerHeight: Dp,
-    reactionEvent: Pair<String, String>?,
-    reactionSerial: Int,
     isActive: Boolean = true,
     onZoomChange: (Boolean) -> Unit = {},
     openActionsRequested: Boolean = false,
@@ -85,12 +83,6 @@ fun HomeMomentScreen(
     val friends by viewModel.friends.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     val momentViewCounts by viewModel.momentViewCounts.collectAsState()
-    var floatingReaction by remember(currentMoment?.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(reactionSerial) {
-        if (reactionSerial > 0 && currentMoment?.id == reactionEvent?.first) {
-            floatingReaction = reactionEvent?.second
-        }
-    }
 
     // Luot xem (Batch 7a): chi tai cho moment CUA MINH (server 401 cho
     // moment cua ban). Loi -> khong co so lieu -> an chip.
@@ -234,16 +226,6 @@ fun HomeMomentScreen(
                     }
                 }
 
-                // Floating reaction animation
-                floatingReaction?.let { emoji ->
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .animateFloatingReaction { floatingReaction = null }
-                    ) {
-                        Text(text = emoji, fontSize = 72.sp)
-                    }
-                }
 
 
             }
@@ -452,20 +434,6 @@ fun HomeMomentScreen(
             )
         }
     }
-}
-
-@Composable
-private fun Modifier.animateFloatingReaction(onEnd: () -> Unit): Modifier {
-    var animVal by remember { mutableStateOf(0f) }
-    LaunchedEffect(Unit) {
-        animate(0f, 1f, animationSpec = tween(700, easing = FastOutSlowInEasing)) { value, _ ->
-            animVal = value
-        }
-        onEnd()
-    }
-    return this
-        .offset(y = (-100 * animVal).dp)
-        .scale(1f + 0.4f * (1f - animVal))
 }
 
 private fun momentAge(timestamp: Long): String {
