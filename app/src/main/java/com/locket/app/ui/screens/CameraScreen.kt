@@ -732,7 +732,11 @@ fun CameraScreen(
                                 retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                             } finally { retriever.release() }
                         } else {
-                            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                            val motion = if (mime == "image/jpeg" || mime == "image/jpg") com.locket.app.ui.MotionPhotoImport.extract(context, uri) else null
+                            if (motion != null) {
+                                imported = motion.video
+                                motion.still
+                            } else context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
                         }
                     } ?: error("Không đọc được ảnh hoặc video")
                     if (screenActive) {

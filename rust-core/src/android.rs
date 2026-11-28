@@ -278,3 +278,13 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_weatherStyleNativ
     let (symbol, first, second) = crate::weather::style(&condition, daylight != 0, &twilight);
     env.new_string(format!("{symbol}|{first}|{second}")).map(JString::into_raw).unwrap_or(std::ptr::null_mut())
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_motionVideoOffsetNative(
+    mut env: JNIEnv<'_>, _this: JObject<'_>, path: JString<'_>, length: i64,
+) -> i64 {
+    let Ok(path) = java_string(&mut env, &path) else { return -1; };
+    if length <= 0 { return -1; }
+    crate::motion_photo::video_offset(&path, length as u64)
+        .map(|offset| offset as i64).unwrap_or(-1)
+}

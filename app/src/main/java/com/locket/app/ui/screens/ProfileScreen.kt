@@ -356,6 +356,15 @@ fun ProfileScreen(
 
             // Section: Riêng tư & bảo mật
             SectionTitle("Riêng tư & bảo mật")
+            var sendReceipts by remember(user.uid) { mutableStateOf(viewModel.sendsReadReceipts(user.uid)) }
+            SettingsItem(
+                icon = { Icon(Icons.Default.DoneAll, null, tint = Color.White) },
+                title = "Gửi trạng thái đã xem",
+                trailing = { Switch(checked = sendReceipts, onCheckedChange = {
+                    sendReceipts = it
+                    viewModel.setSendsReadReceipts(user.uid, it)
+                }) }
+            )
             // Danh sach that: doc tu Firestore users/{uid}/blocked_users
             // (xem ApiClient.fetchBlockedUsers), khong phai Toast gia.
             SettingsItem(

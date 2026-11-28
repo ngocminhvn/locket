@@ -15,3 +15,5 @@ pub use api::{parse_chat_response, parse_feed_response, parse_history_response, 
 mod receipt;
 
 mod weather;
+
+mod motion_photo;

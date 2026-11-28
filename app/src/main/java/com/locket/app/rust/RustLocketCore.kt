@@ -14,6 +14,12 @@ import java.io.DataInputStream
 object RustLocketCore {
     val isAvailable: Boolean = runCatching { System.loadLibrary("locket_core") }.isSuccess
 
+    private external fun motionVideoOffsetNative(path: String, length: Long): Long
+    internal fun motionVideoOffset(path: String, length: Long): Long? {
+        if (!isAvailable) return null
+        return try { motionVideoOffsetNative(path, length) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
     private external fun weatherStyleNative(condition: String, daylight: Boolean, twilight: String): String
     internal fun weatherStyle(condition: String, daylight: Boolean, twilight: String): List<String>? {
         if (!isAvailable) return null

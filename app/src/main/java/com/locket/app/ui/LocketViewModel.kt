@@ -127,6 +127,10 @@ class LocketViewModel(
     private val chatRefreshedAt = mutableMapOf<String, Long>()
     private val chatPagination = mutableMapOf<String, String?>()
     private val chatMarkedThrough = mutableMapOf<String, String>()
+    fun sendsReadReceipts(owner: String): Boolean = sessionManager.readAux(owner, "read-receipts-disabled") != "true"
+    fun setSendsReadReceipts(owner: String, enabled: Boolean) {
+        sessionManager.writeAux(owner, "read-receipts-disabled", if (enabled) null else "true")
+    }
     private fun now() = android.os.SystemClock.elapsedRealtime()
     private fun activeAccount(uid: String) = _isLoggedIn.value && uid == sessionManager.currentUser.uid
 
@@ -707,7 +711,7 @@ class LocketViewModel(
                         }
                         if (delta.ready) { retry = 1_000L; _chatRealtime.value = true }
                         val newest = delta.upserts.maxByOrNull { it.createdAtMs }?.id
-                        if (newest != null && chatMarkedThrough[convId] != newest) {
+                        if (sendsReadReceipts(account) && newest != null && chatMarkedThrough[convId] != newest) {
                             apiClient.markConversationAsRead(convId).onSuccess { chatMarkedThrough[convId] = newest }
                         }
                     }
@@ -1081,7 +1085,7 @@ class LocketViewModel(
             chatRefreshedAt[convId] = now()
             val latest = page.messages.lastOrNull()?.id
             val unread = _conversations.value.any { it.id == convId && it.unreadCount > 0 }
-            if ((latest != null && chatMarkedThrough[convId] != latest) || unread) {
+            if (sendsReadReceipts(account) && ((latest != null && chatMarkedThrough[convId] != latest) || unread)) {
                 apiClient.markConversationAsRead(convId).onSuccess {
                     if (!activeAccount(account) || _activeConversationId.value != convId) return@onSuccess
                     if (latest != null) chatMarkedThrough[convId] = latest
