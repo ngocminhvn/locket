@@ -1143,19 +1143,44 @@ class LocketViewModel(
         }
     }
 
+    private val _restoredStreakDate = MutableStateFlow<Int?>(null)
+    val restoredStreakDate = _restoredStreakDate.asStateFlow()
+
+    internal fun recoveryCandidate(owner: String, moments: List<Moment>): Int? {
+        if (owner.isBlank() || !activeAccount(owner)) return null
+        val zone = java.time.ZoneId.systemDefault()
+        val now = java.time.Instant.now()
+        val yesterday = now.atZone(zone).toLocalDate().minusDays(1)
+        val previous = yesterday.minusDays(1)
+        // Only infer missing days after a server history page covers the interval.
+        if (_ownHistoryHasMore.value && (_ownHistoryCoveredThrough.value ?: Long.MAX_VALUE) > previous.atStartOfDay(zone).toEpochSecond()) return null
+        val timestamps = moments.filter { it.userUid == owner && !it.isLocal }.map { it.timestampSeconds }.toLongArray()
+        val native = RustLocketCore.recoveryDate(timestamps, now.toEpochMilli(), zone.id)
+        val candidate = native ?: run {
+            val days = timestamps.map { java.time.Instant.ofEpochSecond(it).atZone(zone).toLocalDate() }.toSet()
+            if (yesterday in days || previous !in days) 0 else yesterday.year * 10000 + yesterday.monthValue * 100 + yesterday.dayOfMonth
+        }
+        return candidate.takeIf { it > 0 && sessionManager.readAux(owner, "restored-streak-date:$it") != "true" }
+    }
+
     internal suspend fun enqueueMoment(
         bitmap: Bitmap,
         caption: String,
         recipients: List<String>,
         videoFile: File?,
         preparedThumbnail: Deferred<ByteArray>?,
-        overlaysJson: String = "[]"
+        overlaysJson: String = "[]",
+        restoreDate: Int? = null
     ): Boolean = uploadRestoreLock.withLock {
         val owner = sessionManager.currentUser.uid
         if (owner.isBlank() || !activeAccount(owner)) return@withLock false
         restoreUploadsLocked(owner)
         if (!activeAccount(owner) ||
             pendingUploads.size + failedUploads.size + (if (activeUpload != null) 1 else 0) >= 8) return@withLock false
+        if (restoreDate != null) {
+            check(videoFile == null && restoreDate == recoveryCandidate(owner, _moments.value)) { "Ngày khôi phục không còn phù hợp" }
+            check(activeUpload?.restoreDate != restoreDate && pendingUploads.none { it.restoreDate == restoreDate } && failedUploads.values.none { it.restoreDate == restoreDate }) { "Ảnh khôi phục ngày này đã có trong hàng đợi" }
+        }
         UploadCaption.validate(caption, overlaysJson)
         if (videoFile != null) check(videoFile.length() in 1L..com.locket.app.model.MomentVideoLimits.MAX_BYTES) { "Video không hợp lệ hoặc vượt quá 100 MB" }
         val bytes = if (videoFile == null) {
@@ -1175,7 +1200,7 @@ class LocketViewModel(
         // composable is disposed. An accepted job must not get stranded.
         withContext(kotlinx.coroutines.NonCancellable) {
             val item = withContext(Dispatchers.IO) {
-                uploadStore.create(id, owner, bytes, videoFile, caption, recipients.toList(), overlaysJson)
+                uploadStore.create(id, owner, bytes, videoFile, caption, recipients.toList(), overlaysJson, restoreDate)
             }
             if (!activeAccount(owner)) {
                 withContext(Dispatchers.IO) { uploadStore.remove(item) }
@@ -1283,7 +1308,7 @@ class LocketViewModel(
         }
         check(activeAccount(item.owner)) { "Phiên đăng nhập đã thay đổi" }
         val today = todayYyyymmdd()
-        val streak = today.takeIf { sessionManager.streakLastUpdatedYyyymmdd != it }
+        val streak = today.takeIf { item.restoreDate == null && sessionManager.streakLastUpdatedYyyymmdd != it }
         item.attemptedPost = true
         // Write-ahead marker: never blindly retry an ambiguous post after restart.
         withContext(Dispatchers.IO) { uploadStore.save(item) }
@@ -1295,10 +1320,17 @@ class LocketViewModel(
             md5 = checkNotNull(item.md5),
             videoUrl = item.videoUrl,
             updateStreakForYyyymmdd = streak,
-            expectedUid = item.owner
+            expectedUid = item.owner,
+            restoreStreakForYyyymmdd = item.restoreDate
         )
         check(post.success) { post.errorMessage ?: "Lỗi đăng khoảnh khắc" }
-        if (streak != null && activeAccount(item.owner)) sessionManager.streakLastUpdatedYyyymmdd = streak
+        if (activeAccount(item.owner)) {
+            if (streak != null) sessionManager.streakLastUpdatedYyyymmdd = streak
+            item.restoreDate?.let { date ->
+                sessionManager.writeAux(item.owner, "restored-streak-date:$date", "true")
+                _restoredStreakDate.value = date
+            }
+        }
     }
 
     private fun clearMomentUploads() {

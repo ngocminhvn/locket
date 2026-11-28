@@ -259,6 +259,8 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
     )
     if (showCameraSettings) CameraSettingsDialog { showCameraSettings = false }
 
+    StreakRecoverySetting(viewModel)
+
     // Nut tat "Hien luot xem" (chip luot xem tren moment cua minh,
     // Batch 7a). Mac dinh bat; tat thi an chip.
     val showViewCount by viewModel.showViewCount.collectAsState()

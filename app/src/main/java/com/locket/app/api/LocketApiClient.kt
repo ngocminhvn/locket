@@ -2340,7 +2340,8 @@ class LocketApiClient(
         // {update_streak_for_yyyymmdd: today}, nguoc lai khong co field).
         // null = hom nay da ghi nhan roi, khong gui field.
         updateStreakForYyyymmdd: String? = null,
-        expectedUid: String
+        expectedUid: String,
+        restoreStreakForYyyymmdd: Int? = null
     ): PostResult = withContext(Dispatchers.IO) {
         val token = getToken()
         if (getUid() != expectedUid)
@@ -2361,8 +2362,11 @@ class LocketApiClient(
                 if (caption.overlays.size() > 0) add("overlays", caption.overlays)
                 addProperty("md5", md5)
                 if (!videoUrl.isNullOrBlank()) addProperty("video_url", videoUrl)
-                if (!updateStreakForYyyymmdd.isNullOrBlank()) {
-                    addProperty("update_streak_for_yyyymmdd", updateStreakForYyyymmdd)
+                if (restoreStreakForYyyymmdd != null) {
+                    require(updateStreakForYyyymmdd == null && videoUrl == null)
+                    addProperty("restore_streak_for_yyyymmdd", restoreStreakForYyyymmdd)
+                } else if (!updateStreakForYyyymmdd.isNullOrBlank()) {
+                    addProperty("update_streak_for_yyyymmdd", updateStreakForYyyymmdd.toInt())
                 }
             }
             val payload = JsonObject().apply {

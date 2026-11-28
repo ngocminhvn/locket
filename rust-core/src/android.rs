@@ -308,3 +308,12 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseSocialNative
         .and_then(|bytes| crate::social::parse(&bytes, kind));
     return_bytes(&mut env, result)
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_recoveryDateNative(
+    mut env: JNIEnv<'_>, _this: JObject<'_>, timestamps: JLongArray<'_>, now: i64, timezone: JString<'_>,
+) -> jni::sys::jint {
+    let Ok(values) = long_array(&env, &timestamps) else { return 0; };
+    let Ok(zone) = java_string(&mut env, &timezone) else { return 0; };
+    crate::streak::recovery_date(&values, now, &zone).unwrap_or(0)
+}

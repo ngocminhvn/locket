@@ -53,6 +53,11 @@ object RustLocketCore {
     private external fun parseChatNative(responseBody: ByteArray): ByteArray
     private external fun buildSendChatMessagePayloadNative(receiverUid: String, message: String, momentUid: String, clientToken: String): ByteArray
     private external fun mergeMomentOrderNative(ids: Array<String>, owners: Array<String>, timestamps: LongArray, deleted: Array<String>, hidden: Array<String>): IntArray
+    private external fun recoveryDateNative(timestamps: LongArray, now: Long, timezone: String): Int
+    internal fun recoveryDate(timestamps: LongArray, now: Long, timezone: String): Int? {
+        if (!isAvailable) return null
+        return try { recoveryDateNative(timestamps, now, timezone) } catch (_: UnsatisfiedLinkError) { null }
+    }
     private external fun calculateStreakNative(timestamps: LongArray, nowMillis: Long, timezone: String): Int
     private external fun tokenActionNative(hasToken: Boolean, stale: Boolean, hasRefresh: Boolean): Int
     private external fun needsFullChatRefreshNative(incremental: Boolean, newestCached: String, received: Array<String>): Boolean
