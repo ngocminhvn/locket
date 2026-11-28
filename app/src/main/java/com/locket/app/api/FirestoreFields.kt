@@ -26,9 +26,11 @@ internal class ProtoFields(private val fields: Map<String, Value>) : FirestoreFi
     override fun timestamp(name: String): Instant? {
         val value = fields[name] ?: return null
         return when (value.valueTypeCase) {
-            ValueTypeCase.TIMESTAMP_VALUE -> value.timestampValue.let { Instant.ofEpochSecond(it.seconds, it.nanos.toLong()) }
+            ValueTypeCase.TIMESTAMP_VALUE -> value.timestampValue.let {
+                if (it.nanos !in 0..999_999_999) null else epochSeconds(it.seconds, it.nanos.toLong())
+            }
             ValueTypeCase.MAP_VALUE -> value.mapValue.fieldsMap["seconds"]
-                ?.takeIf { it.valueTypeCase == ValueTypeCase.INTEGER_VALUE }?.let { Instant.ofEpochSecond(it.integerValue) }
+                ?.takeIf { it.valueTypeCase == ValueTypeCase.INTEGER_VALUE }?.let { epochSeconds(it.integerValue) }
             else -> null
         }
     }
@@ -40,10 +42,13 @@ internal class ProtoFields(private val fields: Map<String, Value>) : FirestoreFi
     override fun maps(name: String) = fields[name]?.arrayValue?.valuesList.orEmpty().mapNotNull {
         it.takeIf { value -> value.valueTypeCase == ValueTypeCase.MAP_VALUE }?.let { value -> ProtoFields(value.mapValue.fieldsMap) }
     }
-    override fun hasValue(name: String) = fields[name]?.valueTypeCase?.let { it != ValueTypeCase.NULL_VALUE } == true
+    override fun hasValue(name: String) = fields[name]?.valueTypeCase?.let { it != ValueTypeCase.NULL_VALUE && it != ValueTypeCase.VALUETYPE_NOT_SET } == true
 
-    fun overlays(): JsonArray? = fields["overlays"]?.takeIf { it.valueTypeCase == ValueTypeCase.ARRAY_VALUE }
-        ?.let { plainValue(it, 0).asJsonArray }
+    fun overlays(): JsonArray? {
+        val values = fields["overlays"]?.arrayValue?.valuesList.orEmpty()
+        if (values.isEmpty()) return null
+        return JsonArray(values.size).apply { values.forEach { add(plainValue(it, 1)) } }
+    }
 
     private fun plainValue(value: Value, depth: Int): JsonElement {
         require(depth <= 64) { "Firestore overlay nesting exceeds limit" }
@@ -78,10 +83,10 @@ internal class RestFields(private val fields: JsonObject?) : FirestoreFields {
     override fun text(name: String): String = primitive(field(name), "stringValue")?.asString.orEmpty()
     override fun timestamp(name: String): Instant? {
         val value = field(name)
-        primitive(value, "timestampValue")?.asString?.let { return runCatching { Instant.parse(it) }.getOrNull() }
+        primitive(value, "timestampValue")?.asString?.let { return runCatching { Instant.parse(it) }.getOrNull()?.takeIf { parsed -> epochSeconds(parsed.epochSecond) != null } }
         val seconds = primitive(objectField(objectField(objectField(value, "mapValue"), "fields"), "seconds"), "integerValue")
             ?.asString?.toLongOrNull() ?: return null
-        return runCatching { Instant.ofEpochSecond(seconds) }.getOrNull()
+        return epochSeconds(seconds)
     }
     override fun boolean(name: String): Boolean? = primitive(field(name), "booleanValue")?.asBoolean
     override fun strings(name: String): List<String> = array(name).mapNotNull {
@@ -100,3 +105,7 @@ internal class RestFields(private val fields: JsonObject?) : FirestoreFields {
     private fun objectField(obj: JsonObject?, name: String) = obj?.get(name)?.takeIf { it.isJsonObject }?.asJsonObject
     private fun primitive(obj: JsonObject?, name: String) = obj?.get(name)?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive
 }
+
+// Restrict to the Firestore Timestamp contract before converting to epoch milliseconds.
+private fun epochSeconds(seconds: Long, nanos: Long = 0): Instant? =
+    if (seconds in -62_135_596_800L..253_402_300_799L) Instant.ofEpochSecond(seconds, nanos) else null

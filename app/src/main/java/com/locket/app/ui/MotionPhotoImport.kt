@@ -11,6 +11,7 @@ import com.locket.app.rust.RustLocketCore
 import java.io.DataInputStream
 import java.io.File
 import java.io.RandomAccessFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.xmlpull.v1.XmlPullParser
@@ -52,30 +53,48 @@ internal object MotionPhotoImport {
         return last.length.takeIf { last.semantic == "MotionPhoto" && last.mime == "video/mp4" && it >= 16 }
     }
 
-    private fun readLength(context: Context, uri: Uri): Long? = runCatching {
+    private suspend fun readLength(context: Context, uri: Uri): Long? = try {
         context.contentResolver.openInputStream(uri)?.use { raw ->
             val input = DataInputStream(raw.buffered())
             if (input.readUnsignedShort() != 0xffd8) return@use null
             var scanned = 2L
+            val prefix = ByteArray(XMP.size)
             while (scanned < 4_000_000L) {
+                currentCoroutineContext().ensureActive()
                 if (input.readUnsignedByte() != 0xff) break
                 var marker = input.readUnsignedByte()
-                while (marker == 0xff) marker = input.readUnsignedByte()
+                while (marker == 0xff) {
+                    scanned++
+                    if (scanned >= 4_000_000L) return@use null
+                    marker = input.readUnsignedByte()
+                }
                 if (marker == 0xda || marker == 0xd9) break
-                if (marker == 0x01 || marker in 0xd0..0xd7) continue
+                if (marker == 0x01 || marker in 0xd0..0xd7) {
+                    scanned += 2
+                    continue
+                }
                 val length = input.readUnsignedShort() - 2
                 if (length < 0) break
-                val segment = ByteArray(length)
-                input.readFully(segment)
                 scanned += length + 4L
-                if (marker == 0xe1 && segment.size > XMP.size &&
-                    segment.copyOfRange(0, XMP.size).contentEquals(XMP)) {
-                    xmpLength(String(segment, XMP.size, segment.size - XMP.size, Charsets.UTF_8))?.let { return@use it }
+                var remaining = length
+                if (marker == 0xe1 && length > prefix.size) {
+                    input.readFully(prefix)
+                    remaining -= prefix.size
+                    if (prefix.contentEquals(XMP)) {
+                        val xml = ByteArray(remaining).also { input.readFully(it) }
+                        xmpLength(xml.toString(Charsets.UTF_8))?.let { return@use it }
+                        remaining = 0
+                    }
                 }
+                if (input.skipBytes(remaining) != remaining) return@use null
             }
             null
         }
-    }.getOrNull()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
     private fun fallbackOffset(source: File, length: Long): Long {
         val start = source.length() - length
@@ -93,10 +112,10 @@ internal object MotionPhotoImport {
         check(length <= MomentVideoLimits.MAX_BYTES) { "Video Motion Photo vượt 100 MB" }
         val source = File.createTempFile("motion-source-", ".jpg", context.cacheDir)
         var video: File? = null
+        val buffer = ByteArray(64 * 1024)
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 source.outputStream().use { out ->
-                    val buffer = ByteArray(64 * 1024)
                     var total = 0L
                     while (true) {
                         currentCoroutineContext().ensureActive()
@@ -115,7 +134,6 @@ internal object MotionPhotoImport {
             RandomAccessFile(source, "r").use { input ->
                 input.seek(offset)
                 output.outputStream().use { out ->
-                    val buffer = ByteArray(64 * 1024)
                     var remaining = length
                     while (remaining > 0) {
                         currentCoroutineContext().ensureActive()

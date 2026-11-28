@@ -45,6 +45,13 @@ class LocketApplication : Application(), ImageLoaderFactory {
                     db.execSQL("ALTER TABLE moments ADD COLUMN overlaysJson TEXT NOT NULL DEFAULT '[]'")
                 }
             })
+            .addMigrations(object : Migration(4, 5) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE INDEX index_moments_timestampSeconds_id ON moments(timestampSeconds, id)")
+                    db.execSQL("CREATE INDEX index_moments_userUid_timestampSeconds_id ON moments(userUid, timestampSeconds, id)")
+                    db.execSQL("CREATE INDEX index_chat_messages_conversationId_createdAtMs_id ON chat_messages(conversationId, createdAtMs, id)")
+                }
+            })
             .fallbackToDestructiveMigration()
             .build()
         cache = LocketCache(database, sessionManager)

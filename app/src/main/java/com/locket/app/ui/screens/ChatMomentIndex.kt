@@ -35,11 +35,17 @@ internal data class ChatMomentAttachment(val ownerUid: String?, val moment: Mome
  * Never assume that a reply targets the other party (or the sender).
  */
 internal class ChatMomentIndex(moments: List<Moment>) {
-    private val byId = moments.associateBy { it.id }
-    private val byUrl = moments.filter { it.thumbnailUrl.isNotBlank() }.associateBy { it.thumbnailUrl }
-    private val byObject = moments.mapNotNull { moment ->
-        chatThumbnailKey(moment.thumbnailUrl)?.let { it to moment }
-    }.toMap()
+    private val byId by lazy { moments.associateBy { it.id } }
+    private val byUrl by lazy {
+        buildMap {
+            for (moment in moments) if (moment.thumbnailUrl.isNotBlank()) put(moment.thumbnailUrl, moment)
+        }
+    }
+    private val byObject by lazy {
+        buildMap {
+            for (moment in moments) chatThumbnailKey(moment.thumbnailUrl)?.let { put(it, moment) }
+        }
+    }
 
     fun resolve(replyMomentUid: String?, thumbnailUrl: String?): ChatMomentAttachment {
         val key = chatThumbnailKey(thumbnailUrl)

@@ -8,7 +8,6 @@ import coil.request.ImageRequest
 import com.locket.app.LocketApplication
 import com.locket.app.api.LocketApiClient
 import com.locket.app.model.UploadCaption
-import com.locket.app.model.reconcileFields
 import com.locket.app.model.BlockedUser
 import com.locket.app.model.ChatMessage
 import com.locket.app.model.Conversation
@@ -33,7 +32,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -81,7 +79,8 @@ class LocketViewModel(
     private val hiddenFriendUids = mutableSetOf<String>()
 
     private val _moments = MutableStateFlow<List<Moment>>(
-        if (sessionManager.hasWidgetMoment(sessionManager.currentUser.uid)) emptyList() else sessionManager.getSavedMoments()
+        if (sessionManager.hasWidgetMoment(sessionManager.currentUser.uid)) emptyList()
+        else sessionManager.getSavedMoments().distinctBy { it.id }.sortedWith(momentOrder)
     )
     val moments: StateFlow<List<Moment>> = _moments.asStateFlow()
 
@@ -89,9 +88,12 @@ class LocketViewModel(
     private var cacheClearJob: Job? = null
     private var historyCursor: LocketApiClient.HistoryCursor? = null
     private val feedSyncLock = Mutex()
+    private val historyReads = MomentReadFence()
+    private var feedRefreshJob: Job? = null
     private var lastFeedRefreshAt = 0L
     private val conversationSyncLock = Mutex()
     private val chatSyncLock = Mutex()
+    private var chatSends = kotlinx.coroutines.SupervisorJob(viewModelScope.coroutineContext[Job])
     private var syncJob: Job? = null
     private var feedListenJob: Job? = null
     private var chatListenJob: Job? = null
@@ -102,6 +104,7 @@ class LocketViewModel(
         android.util.Log.e("LocketListen", "Realtime transport unavailable; using REST fallback", error)
     }
     private var cacheHydrated = false
+    private val cacheReady = kotlinx.coroutines.CompletableDeferred<Unit>()
     private var friendsListenJob: Job? = null
     private var conversationsListenJob: Job? = null
     private var inboxListenJob: Job? = null
@@ -155,19 +158,24 @@ class LocketViewModel(
         val account = sessionManager.currentUser.uid
         ownHistoryJob = viewModelScope.launch {
             try {
-                val page = apiClient.fetchHistoryPage(ownHistoryCursor, ownOnly = true).getOrThrow()
-                if (!_isLoggedIn.value || account != sessionManager.currentUser.uid) return@launch
-                val own = page.moments.filter { it.userUid == account }.map {
-                    it.copy(userName = _currentUser.value.displayName.ifBlank { "Bạn" },
-                        userAvatarUrl = _currentUser.value.profilePictureUrl)
+                cacheReady.await()
+                if (!activeAccount(account)) return@launch
+                historyReads.track { outdated ->
+                    val page = apiClient.fetchHistoryPage(ownHistoryCursor, ownOnly = true).getOrThrow()
+                    if (!_isLoggedIn.value || account != sessionManager.currentUser.uid) return@track
+                    val own = page.moments.filter { it.userUid == account }.map {
+                        it.copy(userName = _currentUser.value.displayName.ifBlank { "Bạn" },
+                            userAvatarUrl = _currentUser.value.profilePictureUrl)
+                    }
+                    mergeMoments(account, own, outdated = outdated)
+                    if (!activeAccount(account)) return@track
+                    prefetchThumbnails(own.take(8).map { it.thumbnailUrl })
+                    val next = page.nextPageToken
+                    if (next != null && next == ownHistoryCursor) error("Máy chủ trả lại cùng con trỏ")
+                    ownHistoryCursor = next
+                    _ownHistoryCoveredThrough.value = next?.let { java.time.Instant.parse(it.date).epochSecond }
+                    _ownHistoryHasMore.value = next != null
                 }
-                mergeMoments(account, own)
-                prefetchThumbnails(own.take(8).map { it.thumbnailUrl })
-                val next = page.nextPageToken
-                if (next != null && next == ownHistoryCursor) error("Máy chủ trả lại cùng con trỏ")
-                ownHistoryCursor = next
-                _ownHistoryCoveredThrough.value = next?.let { java.time.Instant.parse(it.date).epochSecond }
-                _ownHistoryHasMore.value = next != null
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -413,38 +421,38 @@ class LocketViewModel(
         if (widgetChanged || changed) LocketWidgetUpdater.updateAll(LocketApplication.instance)
     }
 
-    private suspend fun mergeMoments(account: String, incoming: List<Moment>, tombstones: Set<String> = emptySet()) {
+    private suspend fun mergeMoments(
+        account: String,
+        incoming: List<Moment>,
+        tombstones: Set<String> = emptySet(),
+        outdated: Set<String> = emptySet(),
+        live: Boolean = false
+    ) {
+        cacheReady.await()
         cacheClearJob?.join()
         momentWriteLock.withLock {
             if (!activeAccount(account)) return
             deletedMomentIds.addAll(tombstones)
+            if (live) historyReads.invalidate(incoming, tombstones)
+            val accepted = if (outdated.isEmpty()) incoming else incoming.filter { it.id !in outdated }
             val current = _moments.value
             val deleted = deletedMomentIds.toSet()
             val hidden = hiddenFriendUids.toSet()
-            val merged = withContext(Dispatchers.Default) {
-                val previousById = if (incoming.size > 1) current.associateByTo(HashMap()) { it.id } else null
-                val patches = incoming.map { next ->
-                    val old = if (previousById == null) current.firstOrNull { it.id == next.id } else previousById[next.id]
-                    next.reconcileFields(old).also { previousById?.put(it.id, it) }
-                }
-                val only = patches.singleOrNull()
-                if (only != null && tombstones.isEmpty() && only.id !in deleted && only.userUid !in hidden) {
-                    val index = current.indexOfFirst { it.id == only.id }
-                    if (index >= 0 && current[index].timestampSeconds == only.timestampSeconds) {
-                        if (current[index] == only) return@withContext current
-                        return@withContext current.toMutableList().apply { this[index] = only }
-                    }
-                }
-                if (RustLocketCore.isAvailable) {
-                    RustLocketCore.mergeMoments(current, patches, deleted, hidden)
-                } else {
-                    (current + patches)
-                        .filter { it.id !in deleted && it.userUid !in hidden }
-                        .associateBy { it.id }.values
-                        .sortedByDescending { it.timestampSeconds }
+            val delta = withContext(Dispatchers.Default) {
+                mergeMomentDelta(current, accepted, tombstones, deleted, hidden)
+            }
+            if (!activeAccount(account)) return
+            val changed = delta.moments !== current
+            val widgetChanged = current.firstOrNull() != delta.moments.firstOrNull() ||
+                !sessionManager.hasWidgetMoment(account)
+            if (!changed && delta.deleted.isEmpty() && !widgetChanged) return
+            withContext(kotlinx.coroutines.NonCancellable) {
+                cache.applyMomentChanges(account, delta.upserts, delta.deleted, delta.moments.firstOrNull(), widgetChanged)
+                if (activeAccount(account)) {
+                    if (changed) _moments.value = delta.moments
+                    if (changed || widgetChanged) LocketWidgetUpdater.updateAll(LocketApplication.instance)
                 }
             }
-            if (activeAccount(account)) persistMoments(account, merged, tombstones)
         }
     }
 
@@ -452,8 +460,15 @@ class LocketViewModel(
         account: String,
         tombstones: Set<String> = emptySet(),
         predicate: (Moment) -> Boolean
-    ) = momentWriteLock.withLock {
-        if (activeAccount(account)) persistMoments(account, _moments.value.filterNot(predicate), tombstones)
+    ) {
+        cacheReady.await()
+        cacheClearJob?.join()
+        momentWriteLock.withLock {
+            if (activeAccount(account)) {
+                val updated = withContext(Dispatchers.Default) { _moments.value.filterNot(predicate) }
+                if (activeAccount(account)) persistMoments(account, updated, tombstones)
+            }
+        }
     }
 
     fun loadOlderMoments() {
@@ -463,31 +478,36 @@ class LocketViewModel(
         val account = sessionManager.currentUser.uid
         historyJob = viewModelScope.launch {
             try {
-                val page = apiClient.fetchHistoryPage(historyCursor).getOrThrow()
-                if (!_isLoggedIn.value || account != sessionManager.currentUser.uid) return@launch
-                val friends = _friends.value.associateBy { it.uid }
-                val incoming = page.moments.map { m ->
-                    val friend = friends[m.userUid]
-                    when {
-                        m.userUid == account -> m.copy(userName = _currentUser.value.displayName.ifBlank { "Bạn" },
-                            userAvatarUrl = _currentUser.value.profilePictureUrl)
-                        friend != null -> m.copy(userName = friend.displayName.ifBlank { m.userName }, userAvatarUrl = friend.avatarUrl.ifBlank { m.userAvatarUrl })
-                        else -> m
+                cacheReady.await()
+                if (!activeAccount(account)) return@launch
+                historyReads.track { outdated ->
+                    val page = apiClient.fetchHistoryPage(historyCursor).getOrThrow()
+                    if (!_isLoggedIn.value || account != sessionManager.currentUser.uid) return@track
+                    val friends = _friends.value.associateBy { it.uid }
+                    val incoming = page.moments.map { m ->
+                        val friend = friends[m.userUid]
+                        when {
+                            m.userUid == account -> m.copy(userName = _currentUser.value.displayName.ifBlank { "Bạn" },
+                                userAvatarUrl = _currentUser.value.profilePictureUrl)
+                            friend != null -> m.copy(userName = friend.displayName.ifBlank { m.userName }, userAvatarUrl = friend.avatarUrl.ifBlank { m.userAvatarUrl })
+                            else -> m
+                        }
                     }
-                }
-                val resolved = knownMomentNames(incoming)
-                mergeMoments(account, resolved)
-                enrichMomentNames(account, resolved)
-                // Dot anh cu vua ve chinh la cac trang ke tiep user sap vuot
-                // toi (dang gan cuoi danh sach) -> prefetch thumbnail ngay de
-                // anh kip vao cache truoc khi user vuot toi.
-                prefetchThumbnails(incoming.take(5).map { it.thumbnailUrl })
-                val next = page.nextPageToken
-                if (next != null && next == historyCursor) {
-                    _historyError.value = "Máy chủ trả lại cùng con trỏ lịch sử"
-                } else {
-                    historyCursor = next
-                    _historyHasMore.value = next != null
+                    val resolved = knownMomentNames(incoming)
+                    mergeMoments(account, resolved, outdated = outdated)
+                    if (!activeAccount(account)) return@track
+                    enrichMomentNames(account, resolved)
+                    // Dot anh cu vua ve chinh la cac trang ke tiep user sap vuot
+                    // toi (dang gan cuoi danh sach) -> prefetch thumbnail ngay de
+                    // anh kip vao cache truoc khi user vuot toi.
+                    prefetchThumbnails(incoming.take(5).map { it.thumbnailUrl })
+                    val next = page.nextPageToken
+                    if (next != null && next == historyCursor) {
+                        _historyError.value = "Máy chủ trả lại cùng con trỏ lịch sử"
+                    } else {
+                        historyCursor = next
+                        _historyHasMore.value = next != null
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -527,9 +547,9 @@ class LocketViewModel(
         }
     }
 
-    private fun reconcilePending(messages: List<ChatMessage>) {
-        val tokens = messages.mapNotNull { it.clientToken }.toSet()
-        if (tokens.isNotEmpty()) _pendingChat.update { rows -> rows.filterNot { it.token in tokens } }
+    private fun reconcilePending(friendUid: String, messages: List<ChatMessage>) {
+        if (_pendingChat.value.isEmpty()) return
+        _pendingChat.update { rows -> reconcilePendingChat(rows, friendUid, messages) }
     }
 
     private val _activeConversationId = MutableStateFlow<String?>(null)
@@ -539,6 +559,32 @@ class LocketViewModel(
     val isChatLoading: StateFlow<Boolean> = _isChatLoading.asStateFlow()
 
     private var chatMessagesJob: Job? = null
+    private val chatStart = MutableStateFlow(LocketCache.ChatCursor(Long.MIN_VALUE, ""))
+    private var chatHasOlderCache = false
+    private val chatTombstones = mutableMapOf<String, MutableSet<String>>()
+
+    private fun publishChatPagination(conversationId: String) {
+        _chatHasMoreOlder.value = chatHasOlderCache ||
+            !chatPagination.containsKey(conversationId) || chatNextPageToken != null
+    }
+
+    private suspend fun applyChatDelta(account: String, conversationId: String, messages: List<ChatMessage>, deleted: Set<String> = emptySet()) {
+        val excluded = chatTombstones.getOrPut(conversationId) { mutableSetOf() }
+        excluded.addAll(deleted)
+        val accepted = if (excluded.isEmpty()) messages else messages.filter { it.id !in excluded }
+        withContext(kotlinx.coroutines.NonCancellable) {
+            cache.applyChatChanges(account, conversationId, accepted, deleted)
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun observeOpenChat(account: String, conversationId: String) =
+        chatStart.flatMapLatest { cache.observeChatMessages(conversationId, it) }
+            .onEach { if (activeAccount(account) && _activeConversationId.value == conversationId) {
+                _chatMessages.value = it
+                activeFriendUid?.let { friend -> reconcilePending(friend, it) }
+                if (it.isNotEmpty()) _isChatLoading.value = false
+            } }
 
     // Phan trang tin cu trong chat dang mo: token trang ke tiep cua
     // Firestore REST list (nextPageToken, null = het tin cu). Chi dat lai
@@ -625,10 +671,16 @@ class LocketViewModel(
         }
     }
 
-    private suspend fun applyFeed(account: String, records: List<Moment>, tombstones: Set<String> = emptySet()) {
+    private suspend fun applyFeed(
+        account: String,
+        records: List<Moment>,
+        tombstones: Set<String> = emptySet(),
+        outdated: Set<String> = emptySet(),
+        live: Boolean = false
+    ) {
         if (!activeAccount(account) || (records.isEmpty() && tombstones.isEmpty())) return
         val resolved = if (records.isEmpty()) emptyList() else knownMomentNames(records)
-        mergeMoments(account, resolved, tombstones)
+        mergeMoments(account, resolved, tombstones, outdated, live)
         if (!activeAccount(account)) return
         prefetchThumbnails(resolved.take(8).map { it.thumbnailUrl })
         enrichMomentNames(account, resolved)
@@ -641,15 +693,18 @@ class LocketViewModel(
         _feedError.value = null
         try {
             // Read the same history collection as Listen, not the widget endpoint.
-            val page = apiClient.fetchHistoryPage().getOrThrow()
-            if (activeAccount(account)) {
-                applyFeed(account, page.moments)
-                lastFeedRefreshAt = now()
-                // Initialize pagination once from the same query; don't fetch page 1 twice.
-                if (historyCursor == null && _historyHasMore.value && historyJob?.isActive != true) {
-                    historyCursor = page.nextPageToken
-                    _historyHasMore.value = page.nextPageToken != null
-                    _historyError.value = null
+            historyReads.track { outdated ->
+                val page = apiClient.fetchHistoryPage().getOrThrow()
+                if (activeAccount(account)) {
+                    applyFeed(account, page.moments, outdated = outdated)
+                    if (!activeAccount(account)) return@track
+                    lastFeedRefreshAt = now()
+                    // Initialize pagination once from the same query; don't fetch page 1 twice.
+                    if (historyCursor == null && _historyHasMore.value && historyJob?.isActive != true) {
+                        historyCursor = page.nextPageToken
+                        _historyHasMore.value = page.nextPageToken != null
+                        _historyError.value = null
+                    }
                 }
             }
         } catch (e: CancellationException) { throw e }
@@ -659,7 +714,9 @@ class LocketViewModel(
 
     fun refreshFeed() {
         val account = sessionManager.currentUser.uid
-        if (account.isNotBlank() && activeAccount(account)) viewModelScope.launch { refreshFeedNow(account, force = true) }
+        if (account.isNotBlank() && activeAccount(account) && feedRefreshJob?.isActive != true) {
+            feedRefreshJob = viewModelScope.launch { refreshFeedNow(account, force = true) }
+        }
     }
 
     private fun startFeedListener() {
@@ -672,7 +729,7 @@ class LocketViewModel(
                     if (realtimeUnavailable) throw IllegalStateException("Realtime transport unavailable")
                     apiClient.listenFeed(account).collect { delta ->
                         if (!activeAccount(account)) return@collect
-                        applyFeed(account, delta.upserts, delta.deletedIds)
+                        applyFeed(account, delta.upserts, delta.deletedIds, live = true)
                         if (delta.ready) {
                             retry = 1_000L
                             _feedRealtime.value = true
@@ -706,13 +763,14 @@ class LocketViewModel(
                         if (!activeAccount(account) || _activeConversationId.value != convId) return@collect
                         chatSyncLock.withLock {
                             if (!activeAccount(account) || _activeConversationId.value != convId) return@withLock
-                            delta.deletedIds.forEach { cache.deleteChatMessage(it) }
-                            if (delta.upserts.isNotEmpty()) cache.saveChatMessages(delta.upserts)
+                            applyChatDelta(account, convId, delta.upserts, delta.deletedIds)
                         }
                         if (delta.ready) { retry = 1_000L; _chatRealtime.value = true }
                         val newest = delta.upserts.maxByOrNull { it.createdAtMs }?.id
                         if (sendsReadReceipts(account) && newest != null && chatMarkedThrough[convId] != newest) {
-                            apiClient.markConversationAsRead(convId).onSuccess { chatMarkedThrough[convId] = newest }
+                            apiClient.markConversationAsRead(convId).onSuccess {
+                                if (activeAccount(account) && _activeConversationId.value == convId) chatMarkedThrough[convId] = newest
+                            }
                         }
                     }
                 } catch (e: CancellationException) { throw e }
@@ -890,6 +948,7 @@ class LocketViewModel(
         syncJob = viewModelScope.launch {
             _isSyncing.value = true
             try {
+                cacheReady.await()
                 cacheClearJob?.join()
                 if (!apiClient.ensureFreshToken() || !activeAccount(account)) return@launch
                 apiClient.seedUserNames(_friends.value)
@@ -1006,6 +1065,7 @@ class LocketViewModel(
         activeFriendUid = null
         _activeConversationId.value = null
         _chatMessages.value = emptyList()
+        chatHasOlderCache = false
         _isChatLoading.value = false
         _isLoadingOlderChat.value = false
     }
@@ -1017,6 +1077,9 @@ class LocketViewModel(
         _isChatLoading.value = true
         chatOpenJob = viewModelScope.launch {
             try {
+                cacheReady.await()
+                cacheClearJob?.join()
+                if (!activeAccount(account) || activeFriendUid != friendUid) return@launch
                 var convId = _conversations.value.firstOrNull { it.friend.uid == friendUid }?.id
                 if (convId == null) {
                     val local = cache.observeConversations().first()
@@ -1029,24 +1092,34 @@ class LocketViewModel(
                 val id = convId ?: return@launch
                 if (!activeAccount(account) || activeFriendUid != friendUid) return@launch
                 _activeConversationId.value = id
+                val window = cache.chatWindow(id)
+                if (!activeAccount(account) || activeFriendUid != friendUid) return@launch
                 val initialized = chatPagination.containsKey(id)
                 chatNextPageToken = chatPagination[id]
-                _chatHasMoreOlder.value = !initialized || chatNextPageToken != null
-                _isLoadingOlderChat.value = false
-                val saved = cache.observeChatMessages(id).first()
-                if (!activeAccount(account) || activeFriendUid != friendUid) return@launch
-                _chatMessages.value = saved
+                chatHasOlderCache = window?.hasOlder == true
+                publishChatPagination(id)
+                chatStart.value = window?.first ?: LocketCache.ChatCursor(Long.MIN_VALUE, "")
+                val first = kotlinx.coroutines.CompletableDeferred<List<ChatMessage>>()
                 chatMessagesJob = viewModelScope.launch {
-                    cache.observeChatMessages(id).collect { if (_activeConversationId.value == id) { _chatMessages.value = it; reconcilePending(it) } }
+                    try {
+                        observeOpenChat(account, id).collect { first.complete(it) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("LocketChat", "Cache observation failed: " + e.javaClass.simpleName)
+                    } finally { first.cancel() }
                 }
-                // Cache is displayed before any network response.
-                if (_chatMessages.value.isNotEmpty()) _isChatLoading.value = false
+                val saved = first.await()
                 val recentlyRefreshed = chatRefreshedAt[id]?.let { now() - it < 15_000L } == true
                 val unread = _conversations.value.any { it.id == id && it.unreadCount > 0 }
                 if (activeAccount(account) && activeFriendUid == friendUid) startChatListener(id)
                 if (!initialized || !recentlyRefreshed || unread || saved.isEmpty()) {
                     fetchChatMessagesAndMarkRead(id, resetPagination = !initialized, incremental = initialized)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("LocketChat", "Unable to open conversation: " + e.javaClass.simpleName)
             } finally {
                 if (activeFriendUid == friendUid) _isChatLoading.value = false
             }
@@ -1069,18 +1142,17 @@ class LocketViewModel(
             // the cached newest message, fall back to the original page size.
             val recent = incremental && old.isNotEmpty()
             var page = apiClient.fetchChatMessages(convId, pageSize = if (recent) 24 else 100).getOrNull() ?: return@withLock
-            val needsFullRefresh = if (RustLocketCore.isAvailable) {
-                RustLocketCore.needsFullChatRefresh(recent, old.lastOrNull()?.id, page.messages)
-            } else recent && old.last().id !in page.messages.map { it.id }
+            val needsFullRefresh = recent && page.messages.none { it.id == old.last().id }
             if (needsFullRefresh) {
                 page = apiClient.fetchChatMessages(convId).getOrNull() ?: return@withLock
             }
             if (!activeAccount(account) || _activeConversationId.value != convId) return@withLock
-            cache.saveChatMessages(page.messages)
+            applyChatDelta(account, convId, page.messages)
+            if (!activeAccount(account) || _activeConversationId.value != convId) return@withLock
             if (resetPagination) {
                 chatNextPageToken = page.nextPageToken
                 chatPagination[convId] = page.nextPageToken
-                _chatHasMoreOlder.value = page.nextPageToken != null
+                publishChatPagination(convId)
             }
             chatRefreshedAt[convId] = now()
             val latest = page.messages.lastOrNull()?.id
@@ -1184,15 +1256,10 @@ class LocketViewModel(
         UploadCaption.validate(caption, overlaysJson)
         if (videoFile != null) check(videoFile.length() in 1L..com.locket.app.model.MomentVideoLimits.MAX_BYTES) { "Video không hợp lệ hoặc vượt quá 100 MB" }
         val bytes = if (videoFile == null) {
-            try { preparedThumbnail?.await() ?: withContext(Dispatchers.Default) { encodeMomentThumbnail(bitmap) } }
+            try { preparedThumbnail?.await() }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { withContext(Dispatchers.Default) { encodeMomentThumbnail(bitmap) } }
-        } else withContext(Dispatchers.Default) {
-            ByteArrayOutputStream().use { stream ->
-                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream))
-                stream.toByteArray()
-            }
-        }
+            catch (_: Exception) { null }
+        } else null
         if (!activeAccount(owner)) return@withLock false
         uploadSequence = maxOf(uploadSequence + 1, System.currentTimeMillis())
         val id = uploadSequence
@@ -1200,7 +1267,13 @@ class LocketViewModel(
         // composable is disposed. An accepted job must not get stranded.
         withContext(kotlinx.coroutines.NonCancellable) {
             val item = withContext(Dispatchers.IO) {
-                uploadStore.create(id, owner, bytes, videoFile, caption, recipients.toList(), overlaysJson, restoreDate)
+                uploadStore.create(id, owner, videoFile, caption, recipients.toList(), overlaysJson, restoreDate) { output ->
+                    when {
+                        bytes != null -> output.write(bytes)
+                        videoFile == null -> encodeMomentThumbnail(bitmap, output)
+                        else -> check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output))
+                    }
+                }
             }
             if (!activeAccount(owner)) {
                 withContext(Dispatchers.IO) { uploadStore.remove(item) }
@@ -1291,12 +1364,12 @@ class LocketViewModel(
     private suspend fun uploadQueuedMoment(item: StoredMomentUpload) {
         val webp = item.video == null
         val caption = UploadCaption.validate(item.caption, item.overlaysJson)
-        check(activeAccount(item.owner)) { "Phiên đăng nhập đã thay đổi" }
-        if (item.thumbnailUrl == null) {
+        check(activeAccount(item.owner) && apiClient.ensureFreshToken() && activeAccount(item.owner)) { "Phiên đăng nhập không hợp lệ" }
+        if (item.thumbnailUrl == null || item.md5 == null) {
             val upload = apiClient.uploadMomentThumbnail(item.thumbnail, webp = webp, expectedUid = item.owner)
             check(upload.success && !upload.downloadUrl.isNullOrBlank()) { upload.errorMessage ?: "Lỗi tải ảnh" }
-            item.thumbnailUrl = upload.downloadUrl
             item.md5 = checkNotNull(upload.md5)
+            item.thumbnailUrl = upload.downloadUrl
             withContext(Dispatchers.IO) { uploadStore.save(item) }
         }
         if (item.video != null && item.videoUrl == null) {
@@ -1309,6 +1382,7 @@ class LocketViewModel(
         check(activeAccount(item.owner)) { "Phiên đăng nhập đã thay đổi" }
         val today = todayYyyymmdd()
         val streak = today.takeIf { item.restoreDate == null && sessionManager.streakLastUpdatedYyyymmdd != it }
+        check(apiClient.ensureFreshToken() && activeAccount(item.owner)) { "Phiên đăng nhập không hợp lệ" }
         item.attemptedPost = true
         // Write-ahead marker: never blindly retry an ambiguous post after restart.
         withContext(Dispatchers.IO) { uploadStore.save(item) }
@@ -1405,9 +1479,9 @@ class LocketViewModel(
     ) {
         val token = pending.token
         val receiverUid = pending.receiver
-        viewModelScope.launch {
+        viewModelScope.launch(chatSends) {
             try {
-                val res = apiClient.sendChatMessage(receiverUid, pending.text, momentUid, token)
+                val res = apiClient.sendChatMessage(receiverUid, pending.text, momentUid, token, account)
                 if (!activeAccount(account)) return@launch
                 if (res.isSuccess) {
                     _pendingChat.update { rows -> rows.map { if (it.token == token) it.copy(acknowledged = true, failed = false) else it } }
@@ -1444,36 +1518,48 @@ class LocketViewModel(
      * se day tin dang xem xuong). Het tin cu khi server het tra token.
      */
     fun loadOlderChatMessages(conversationId: String, onLoaded: suspend (Int) -> Unit = {}) {
-        val token = chatNextPageToken
-        if (!_isLoggedIn.value || _isLoadingOlderChat.value || !_chatHasMoreOlder.value) return
-        if (token.isNullOrBlank() || conversationId != _activeConversationId.value) return
+        if (!_isLoggedIn.value || _isLoadingOlderChat.value || !_chatHasMoreOlder.value ||
+            conversationId != _activeConversationId.value) return
+        val account = sessionManager.currentUser.uid
+        val anchor = _chatMessages.value.firstOrNull()?.let { LocketCache.ChatCursor(it.createdAtMs, it.id) } ?: return
         _isLoadingOlderChat.value = true
         chatOlderJob = viewModelScope.launch {
             try {
-                val beforeIds = _chatMessages.value.map { it.id }.toSet()
-                val page = apiClient.fetchChatMessages(conversationId, token).getOrThrow()
-                if (conversationId != _activeConversationId.value) return@launch
-                val fresh = page.messages.filter { it.id !in beforeIds }
-                if (fresh.isNotEmpty()) {
-                    cache.saveChatMessages(fresh)
-                    // Doi Room flow day danh sach moi len _chatMessages roi
-                    // moi bao xong, de man hinh scrollToItem(anchor + them)
-                    // khong vuot qua so item hien co.
-                    withTimeoutOrNull(2000) {
-                        cache.observeChatMessages(conversationId)
-                            .first { list -> fresh.all { f -> list.any { it.id == f.id } } }
-                    }
+                var window = cache.chatWindow(conversationId, anchor)
+                val seen = mutableSetOf<String>()
+                if (window == null && activeAccount(account) && conversationId == _activeConversationId.value) {
+                    chatHasOlderCache = false
                 }
-                chatNextPageToken = page.nextPageToken
-                chatPagination[conversationId] = page.nextPageToken
-                _chatHasMoreOlder.value = page.nextPageToken != null
-                onLoaded(fresh.size)
-            } catch (e: kotlinx.coroutines.CancellationException) {
+                while (window == null) {
+                    val token = chatNextPageToken ?: return@launch
+                    check(seen.add(token)) { "Máy chủ trả lại cùng con trỏ tin nhắn" }
+                    val page = apiClient.fetchChatMessages(conversationId, token).getOrThrow()
+                    chatSyncLock.withLock {
+                        if (!activeAccount(account) || conversationId != _activeConversationId.value) return@launch
+                        val excluded = chatTombstones[conversationId].orEmpty()
+                        cache.insertOlderChatMessages(account, page.messages.filter { it.id !in excluded })
+                        if (!activeAccount(account) || conversationId != _activeConversationId.value) return@launch
+                        chatNextPageToken = page.nextPageToken
+                        chatPagination[conversationId] = page.nextPageToken
+                    }
+                    window = cache.chatWindow(conversationId, anchor)
+                }
+                if (!activeAccount(account) || conversationId != _activeConversationId.value) return@launch
+                chatStart.value = window.first
+                chatHasOlderCache = window.hasOlder
+                val before = _chatMessages.value.size
+                val first = window.first.id
+                val expanded = withTimeoutOrNull(2000) { _chatMessages.first { rows -> rows.any { it.id == first } } }
+                onLoaded(((expanded?.size ?: before) - before).coerceAtLeast(0))
+            } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                // Loi mang: giu nguyen token + hasMore de user cuon lai thu.
+            } catch (_: Exception) {
+                // Keep the last committed cursor when a request fails.
             } finally {
-                _isLoadingOlderChat.value = false
+                if (activeAccount(account) && conversationId == _activeConversationId.value) {
+                    publishChatPagination(conversationId)
+                    _isLoadingOlderChat.value = false
+                }
             }
         }
     }
@@ -1542,10 +1628,16 @@ class LocketViewModel(
         onSuccess: () -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
+        val account = sessionManager.currentUser.uid
         viewModelScope.launch {
             val res = apiClient.deleteChatMessage(messageId, conversationId)
+            if (!activeAccount(account)) return@launch
             if (res.isSuccess) {
-                cache.deleteChatMessage(messageId)
+                chatSyncLock.withLock {
+                    if (!activeAccount(account)) return@launch
+                    applyChatDelta(account, conversationId, emptyList(), setOf(messageId))
+                }
+                if (!activeAccount(account)) return@launch
                 refreshConversations()
                 onSuccess()
             } else {
@@ -2016,6 +2108,8 @@ class LocketViewModel(
         }
         syncAgain = false
         syncJob?.cancel()
+        feedRefreshJob?.cancel()
+        feedRefreshJob = null
         feedListenJob?.cancel(); feedListenJob = null
         friendsListenJob?.cancel(); friendsListenJob = null
         conversationsListenJob?.cancel(); conversationsListenJob = null
@@ -2026,6 +2120,8 @@ class LocketViewModel(
         _feedError.value = null
         lastFeedRefreshAt = 0L
         closeChat()
+        chatSends.cancel()
+        chatSends = kotlinx.coroutines.SupervisorJob(viewModelScope.coroutineContext[Job])
         apiClient.clearUserNameCache()
         prefetchedThumbnails.clear()
         cancelMomentPrefetch()
@@ -2038,6 +2134,7 @@ class LocketViewModel(
         chatRefreshedAt.clear()
         chatPagination.clear()
         chatMarkedThrough.clear()
+        chatTombstones.clear()
         ownHistoryJob?.cancel()
         ownHistoryCursor = null
         _ownHistoryLoading.value = false
@@ -2092,30 +2189,38 @@ class LocketViewModel(
                     cache.migrateLegacyCacheIfNeeded()
                 }
                 if (activeAccount(startupAccount) && startupAccount.isNotBlank()) {
-                    val saved = kotlinx.coroutines.coroutineScope {
-                        val momentsTask = async { cache.observeMoments().first() }
+                    kotlinx.coroutines.coroutineScope {
                         val friendsTask = async { cache.observeFriends().first() }
                         val conversationsTask = async { cache.observeConversations().first() }
-                        Triple(momentsTask.await(), friendsTask.await(), conversationsTask.await())
+                        momentWriteLock.withLock {
+                            if (!activeAccount(startupAccount)) return@withLock
+                            val saved = cache.readCachedMoments { first ->
+                                if (activeAccount(startupAccount) && first.isNotEmpty()) _moments.value = first
+                            }
+                            if (!activeAccount(startupAccount)) return@withLock
+                            _moments.value = saved
+                            sessionManager.saveWidgetMoment(startupAccount, saved.firstOrNull())
+                        }
+                        if (activeAccount(startupAccount)) {
+                            _friends.value = friendsTask.await()
+                            _conversations.value = conversationsTask.await()
+                        }
                     }
                     if (!activeAccount(startupAccount)) return@launch
-                    momentWriteLock.withLock {
-                        if (!activeAccount(startupAccount)) return@withLock
-                        _moments.value = saved.first
-                        sessionManager.saveWidgetMoment(startupAccount, saved.first.firstOrNull())
-                    }
-                    if (!activeAccount(startupAccount)) return@launch
-                    _friends.value = saved.second
-                    _conversations.value = saved.third
                     apiClient.seedUserNames(_friends.value)
-                    apiClient.seedUserNames(_moments.value.map { Friend(it.userUid, "", it.userName, it.userAvatarUrl) })
+                    val cachedOwners = withContext(Dispatchers.Default) {
+                        _moments.value.distinctBy { it.userUid }.map { Friend(it.userUid, "", it.userName, it.userAvatarUrl) }
+                    }
+                    if (activeAccount(startupAccount)) apiClient.seedUserNames(cachedOwners)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 // Preserve existing legacy cache and login; don't erase data on a read failure.
-                android.util.Log.e("LocketStartup", "Room cache hydration failed", e)
+                android.util.Log.e("LocketStartup", "Room cache hydration failed: " + e.javaClass.simpleName)
+            } finally {
+                cacheHydrated = true
+                cacheReady.complete(Unit)
             }
-            cacheHydrated = true
             if (_isLoggedIn.value) {
                 try { prefetchUpcomingMoments(_moments.value, -1) }
                 catch (e: Exception) { android.util.Log.w("LocketStartup", "Startup prefetch failed", e) }
@@ -2126,4 +2231,20 @@ class LocketViewModel(
         }
     }
 
+}
+
+/** Only server echoes of the sender's token can settle a pending message. */
+internal fun reconcilePendingChat(
+    rows: List<LocketViewModel.PendingChat>,
+    receiver: String,
+    messages: List<ChatMessage>
+): List<LocketViewModel.PendingChat> {
+    val candidates = rows.filter { it.receiver == receiver }
+    if (candidates.isEmpty()) return rows
+    val tokens = candidates.mapTo(HashSet()) { it.token }
+    val confirmed = messages.mapNotNullTo(HashSet()) { message ->
+        message.clientToken?.takeIf { message.isMe && it in tokens }
+    }
+    if (confirmed.isEmpty()) return rows
+    return rows.filterNot { it.receiver == receiver && it.token in confirmed }
 }

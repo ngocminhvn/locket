@@ -3,6 +3,7 @@ package com.locket.app.storage.db
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -36,7 +37,10 @@ import kotlinx.coroutines.flow.Flow
 // Entities
 // ---------------------------------------------------------------------------
 
-@Entity(tableName = "moments")
+@Entity(tableName = "moments", indices = [
+    Index(value = ["timestampSeconds", "id"]),
+    Index(value = ["userUid", "timestampSeconds", "id"])
+])
 data class MomentEntity(
     @PrimaryKey val id: String,
     val userUid: String,
@@ -81,7 +85,9 @@ data class ConversationEntity(
  * Khoa chinh = id that cua message tren server (doc id Firestore),
  * KHONG sinh id gia. reactions luu dang JSON.
  */
-@Entity(tableName = "chat_messages")
+@Entity(tableName = "chat_messages", indices = [
+    Index(value = ["conversationId", "createdAtMs", "id"])
+])
 data class ChatMessageEntity(
     @PrimaryKey val id: String,
     val conversationId: String = "",
@@ -240,8 +246,14 @@ object Converters {
 @Dao
 interface LocketDao {
     // Moments: moi nhat len truoc (giong thu tu feed cua API)
-    @Query("SELECT * FROM moments ORDER BY timestampSeconds DESC")
-    fun observeMoments(): Flow<List<MomentEntity>>
+    @Query("SELECT * FROM moments ORDER BY timestampSeconds DESC, id DESC LIMIT :limit")
+    suspend fun newestMoments(limit: Int): List<MomentEntity>
+
+    @Query("""
+        SELECT * FROM moments WHERE (timestampSeconds, id) < (:time, :id)
+        ORDER BY timestampSeconds DESC, id DESC LIMIT :limit
+    """)
+    suspend fun olderMoments(time: Long, id: String, limit: Int): List<MomentEntity>
 
     @Query("SELECT * FROM moments WHERE userUid = :uid ORDER BY timestampSeconds DESC, id DESC LIMIT 1")
     suspend fun latestMomentByFriend(uid: String): MomentEntity?
@@ -303,6 +315,15 @@ interface LocketDao {
         if (changed.isNotEmpty()) insertConversations(changed)
     }
 
+    @Query("DELETE FROM chat_messages WHERE conversationId = :conversationId AND id IN (:ids)")
+    suspend fun deleteChatMessages(conversationId: String, ids: List<String>)
+
+    @Transaction
+    suspend fun applyChatChanges(conversationId: String, messages: List<ChatMessageEntity>, deleted: Set<String>) {
+        deleted.chunked(400).forEach { deleteChatMessages(conversationId, it) }
+        upsertChangedChatMessages(messages)
+    }
+
     @Transaction
     suspend fun upsertChangedChatMessages(messages: List<ChatMessageEntity>) {
         for (batch in messages.chunked(400)) {
@@ -350,25 +371,34 @@ interface LocketDao {
         if (conversations.isNotEmpty()) insertConversations(conversations)
     }
 
-    @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId ORDER BY createdAtMs ASC")
-    fun observeChatMessages(conversationId: String): Flow<List<ChatMessageEntity>>
+    @Query("""
+        SELECT * FROM chat_messages WHERE conversationId = :conversationId
+        ORDER BY createdAtMs DESC, id DESC LIMIT :limit
+    """)
+    suspend fun newestChatMessages(conversationId: String, limit: Int): List<ChatMessageEntity>
 
-    @Query("SELECT COUNT(*) FROM chat_messages WHERE conversationId = :conversationId")
-    suspend fun chatMessageCount(conversationId: String): Int
+    @Query("""
+        SELECT * FROM chat_messages WHERE conversationId = :conversationId
+        AND (createdAtMs, id) < (:time, :id)
+        ORDER BY createdAtMs DESC, id DESC LIMIT :limit
+    """)
+    suspend fun olderChatMessages(conversationId: String, time: Long, id: String, limit: Int): List<ChatMessageEntity>
 
-    @Query("DELETE FROM chat_messages WHERE conversationId = :conversationId")
-    suspend fun clearChatMessages(conversationId: String)
-
-    // Xoa 1 tin nhan da thu hoi (deleteChatMessage) khoi cache: chi 1 cau
-    // DELETE theo id, khong doi bang/schema (khong tang version DB).
-    @Query("DELETE FROM chat_messages WHERE id = :messageId")
-    suspend fun deleteChatMessage(messageId: String)
+    @Query("""
+        SELECT * FROM chat_messages WHERE conversationId = :conversationId
+        AND (createdAtMs, id) >= (:time, :id)
+        ORDER BY createdAtMs ASC, id ASC
+    """)
+    fun observeChatMessagesFrom(conversationId: String, time: Long, id: String): Flow<List<ChatMessageEntity>>
 
     @Query("DELETE FROM chat_messages")
     suspend fun clearAllChatMessages()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChatMessages(messages: List<ChatMessageEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertOlderChatMessages(messages: List<ChatMessageEntity>)
 
     @Transaction
     suspend fun clearAll() {
@@ -385,7 +415,7 @@ interface LocketDao {
 
 @Database(
     entities = [MomentEntity::class, FriendEntity::class, ConversationEntity::class, ChatMessageEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

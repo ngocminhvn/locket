@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.security.MessageDigest
 
 internal data class StoredMomentUpload(
@@ -36,15 +37,30 @@ internal class MomentUploadStore(private val filesDir: File) {
         return File(File(filesDir, "moment_uploads"), hash)
     }
 
-    fun create(id: Long, owner: String, bytes: ByteArray, video: File?, caption: String, recipients: List<String>, overlaysJson: String = "[]", restoreDate: Int? = null): StoredMomentUpload {
+    fun create(id: Long, owner: String, video: File?, caption: String, recipients: List<String>, overlaysJson: String = "[]", restoreDate: Int? = null, writeThumbnail: (OutputStream) -> Unit): StoredMomentUpload {
         val dir = File(folder(owner), id.toString())
         check(dir.mkdirs()) { "Không tạo được hàng đợi gửi" }
         val item = StoredMomentUpload(id, owner, dir, caption, recipients, video != null, overlaysJson = overlaysJson, restoreDate = restoreDate)
         try {
-            FileOutputStream(item.thumbnail).use { it.write(bytes); it.fd.sync() }
+            FileOutputStream(item.thumbnail).use { output ->
+                writeThumbnail(output)
+                output.fd.sync()
+            }
             if (video != null) {
                 FileOutputStream(checkNotNull(item.video)).use { out ->
-                    video.inputStream().use { it.copyTo(out) }
+                    video.inputStream().use { input ->
+                        val size = com.locket.app.model.MomentVideoLimits.MAX_BYTES
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            check(total <= size) { "Video vượt quá 100 MB" }
+                            out.write(buffer, 0, count)
+                        }
+                        check(total > 0) { "Video không hợp lệ" }
+                    }
                     out.fd.sync()
                 }
             }
@@ -99,7 +115,7 @@ internal class MomentUploadStore(private val filesDir: File) {
                 // A partial initial write has no committed job. Keep any journal
                 // that exists for manual recovery rather than silently posting it.
                 if (!File(dir, "job.json").exists() && !File(dir, "job.json.bak").exists()) dir.deleteRecursively()
-                android.util.Log.w("LocketUpload", "Unable to read upload journal", e)
+                android.util.Log.w("LocketUpload", "Unable to read upload journal: " + e.javaClass.simpleName)
                 null
             }
         }.sortedBy { it.id }

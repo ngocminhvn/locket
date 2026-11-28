@@ -539,13 +539,8 @@ fun CameraScreen(
                 try {
                     val buffer = image.planes[0].buffer.duplicate()
                     val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
-                    val full = imageProxyToBitmap(image, mirrorPhoto, bytes)
+                    photo = imageProxyToBitmap(image, mirrorPhoto, bytes)
                     originalJpeg = bytes
-                    try {
-                        photo = full
-                    } finally {
-                        if (photo !== full) full.recycle()
-                    }
                 } catch (e: Exception) {
                     failure = e
                 } finally {
@@ -627,6 +622,8 @@ fun CameraScreen(
                                     try {
                                         check(file.length() in 1L..MomentVideoLimits.MAX_BYTES) { "Video vượt quá 100 MB" }
                                         retriever.setDataSource(file.absolutePath)
+                                        val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                                        check(duration != null && duration in 1L..MomentVideoLimits.MAX_DURATION_MS) { "Video tối đa 20 giây" }
                                         retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                                     } finally { retriever.release() }
                                 }

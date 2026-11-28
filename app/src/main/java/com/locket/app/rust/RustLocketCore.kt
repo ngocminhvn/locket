@@ -145,7 +145,7 @@ internal object FeedWireDecoder {
         reader(bytes, 1) { input ->
             val notModified = input.bool()
             val syncToken = input.optionalUtf8()
-            val moments = List(input.count()) { input.moment(nowSeconds) }
+            val moments = List(input.count(39)) { input.moment(nowSeconds) }
             require(input.read() == -1) { "Trailing Rust wire bytes" }
             RustLocketCore.FeedDelta(notModified, syncToken, moments)
         }
@@ -155,7 +155,7 @@ internal object FeedWireDecoder {
             val timestamp = input.optionalUtf8()
             val document = input.optionalUtf8()
             require((timestamp == null) == (document == null)) { "Incomplete history cursor" }
-            val count = input.count()
+            val count = input.count(39)
             val moments = List(count) { input.moment(nowSeconds) }
             require(input.read() == -1) { "Trailing Rust wire bytes" }
             RustLocketCore.HistoryPage(moments, timestamp, document)
@@ -164,7 +164,7 @@ internal object FeedWireDecoder {
     fun decodeChat(bytes: ByteArray, conversationId: String, myUid: String): RustLocketCore.ChatPage =
         reader(bytes, 3) { input ->
             val token = input.optionalUtf8()
-            val messages = List(input.count()) {
+            val messages = List(input.count(27)) {
                 val id = input.utf8()
                 val sender = input.utf8()
                 val body = input.utf8()
@@ -172,7 +172,7 @@ internal object FeedWireDecoder {
                 val clientToken = input.optionalUtf8()
                 val reply = input.optionalUtf8()
                 val thumbnail = input.optionalUtf8()
-                val reactions = List(input.count()) {
+                val reactions = List(input.count(16)) {
                     MessageReaction(input.utf8(), input.utf8(), input.readLong())
                 }
                 ChatMessage(id, conversationId, sender, sender == myUid, body, created, clientToken, reply, thumbnail, reactions)
@@ -191,7 +191,9 @@ internal object FeedWireDecoder {
         }
     }
 
-    private fun DataInputStream.count(): Int = readInt().also { require(it in 0..MAX_RECORDS) }
+    private fun DataInputStream.count(minimumRecordBytes: Int): Int = readInt().also {
+        require(it in 0..MAX_RECORDS && it <= available() / minimumRecordBytes) { "Invalid Rust record count" }
+    }
 
     private fun DataInputStream.moment(nowSeconds: Long): Moment {
         val id = utf8()
@@ -207,7 +209,7 @@ internal object FeedWireDecoder {
         val missing = readUnsignedByte().also { require(it in 0..MOMENT_MISSING_MASK) }
         val decoded = if (bool()) captionOverlay() else null
         // Keep the existing LKT1 wire version: link payload is already in raw JSON.
-        val overlay = if (decoded?.kind == "link" || decoded?.kind == "weather") CaptionOverlays.decode(CaptionOverlays.first(raw)) ?: decoded else decoded
+        val overlay = if (decoded?.kind == "link" || decoded?.kind == "weather") CaptionOverlays.fromRaw(raw) ?: decoded else decoded
         CaptionOverlays.cacheDecoded(raw, overlay)
         return Moment(id, owner, "", "", thumbnail, video, caption, seconds, age(nowSeconds, seconds),
             md5 = md5, overlaysJson = raw, missingFields = missing).also { it.setDecodedOverlay(overlay) }

@@ -46,8 +46,8 @@ class LocketApiClient(
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    // A chat write must not be automatically replayed after an ambiguous network failure.
-    private val chatSendClient by lazy {
+    // Chat and moment posts must not be replayed after an ambiguous network failure.
+    private val nonReplayClient by lazy {
         client.newBuilder()
             .retryOnConnectionFailure(false)
             .followRedirects(false)
@@ -1936,7 +1936,7 @@ class LocketApiClient(
                     requireNotNull(parseConversation(it.name, ProtoFields(it.fieldsMap), account)) { "Missing realtime conversation id" }
                 }
             }
-            emit(LiveDelta(records, event.deletedIds, event.ready))
+            emit(LiveDelta(records, event.deletedIds + event.removedIds, event.ready))
         }
     }
 
@@ -1946,7 +1946,7 @@ class LocketApiClient(
         realtime.listen(db, "$db/documents/users/$account", "incoming_friend_requests", "__name__", null, checkNotNull(getToken())).collect { event ->
             emit(LiveDelta(event.documents.map { doc ->
                 ProtoFields(doc.fieldsMap).text("requesting_user").ifBlank { doc.name.substringAfterLast('/') }
-            }.filter { it.isNotBlank() }, event.deletedIds, event.ready))
+            }.filter { it.isNotBlank() }, event.deletedIds + event.removedIds, event.ready))
         }
     }
 
@@ -1954,7 +1954,7 @@ class LocketApiClient(
         check(account == getUid() && ensureFreshToken()) { "Phiên đăng nhập không hợp lệ" }
         val db = "projects/locket-4252a/databases/(default)"
         realtime.listen(db, "$db/documents/users/$account", "friends", "__name__", null, checkNotNull(getToken())).collect { event ->
-            emit(LiveDelta(event.documents.map { it.name.substringAfterLast('/') }.filter { it.isNotBlank() }, event.deletedIds, event.ready))
+            emit(LiveDelta(event.documents.map { it.name.substringAfterLast('/') }.filter { it.isNotBlank() }, event.deletedIds + event.removedIds, event.ready))
         }
     }
 
@@ -2044,11 +2044,9 @@ class LocketApiClient(
                 .addHeader("Authorization", "Bearer $token")
                 .get()
                 .build()
-            val responseBytes = client.newCall(req).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception("Lỗi Firestore messages: HTTP ${response.code}"))
-                }
-                response.body?.bytes() ?: byteArrayOf()
+            val (code, responseBytes) = awaitHttpBytes(req)
+            if (code !in 200..299) {
+                return@withContext Result.failure(Exception("Lỗi Firestore messages: HTTP $code"))
             }
             if (RustLocketCore.isAvailable) {
                 val page = RustLocketCore.parseChat(responseBytes, conversationId, myUid)
@@ -2062,7 +2060,7 @@ class LocketApiClient(
                 if (parsed != null) messages.add(parsed)
             }
             // Sap xep cu -> moi de hien thi; dedupe theo id that (khong sinh id gia)
-            val deduped = messages.distinctBy { it.id }.sortedBy { it.createdAtMs }
+            val deduped = messages.distinctBy { it.id }.sortedWith(compareBy<ChatMessage> { it.createdAtMs }.thenBy { it.id })
             val nextPageToken = json.get("nextPageToken")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
             Result.success(ChatMessagesPage(deduped, nextPageToken))
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -2196,13 +2194,16 @@ class LocketApiClient(
         }
     }
 
-    suspend fun sendChatMessage(receiverUid: String, message: String, momentUid: String? = null, clientToken: String = UUID.randomUUID().toString()): Result<Boolean> = withContext(Dispatchers.IO) {
+    internal suspend fun sendChatMessage(
+        receiverUid: String, message: String, momentUid: String?, clientToken: String, expectedUid: String
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val payload = RustLocketCore.buildSendChatMessagePayload(receiverUid, message, momentUid, clientToken)
+            check(getUid() == expectedUid) { "Phiên đăng nhập đã thay đổi" }
             if (!ensureFreshToken()) error("Phiên đăng nhập hết hạn hoặc không thể làm mới")
             // Preserve the actual callable error instead of masking every
             // network/server failure behind the same generic toast.
-            val bytes = callEndpointBytes("sendChatMessageV2", payload, propagateFailure = true)
+            val bytes = callEndpointBytes("sendChatMessageV2", payload, propagateFailure = true, cancellable = true, expectedUid = expectedUid)
                 ?: error("Máy chủ không trả dữ liệu")
             val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
                 ?: error("Phản hồi gửi tin nhắn trống")
@@ -2268,9 +2269,9 @@ class LocketApiClient(
                 .post(body)
                 .build()
 
-            client.newCall(request).execute().use { response ->
-                val respStr = response.body?.string() ?: ""
-                if (response.isSuccessful) {
+            awaitHttp(request, client) { it.code to it.body.string() }.let { (code, responseBody) ->
+                val respStr = responseBody
+                if (code in 200..299) {
                     val json = gson.fromJson(respStr, JsonObject::class.java)
                     val downloadTokens = json.get("downloadTokens")?.asString ?: ""
                     val publicUrl = "https://firebasestorage.googleapis.com/v0/b/$STORAGE_BUCKET/o/$encodedPath?alt=media&token=$downloadTokens"
@@ -2282,10 +2283,12 @@ class LocketApiClient(
                 } else {
                     UploadResult(
                         success = false,
-                        errorMessage = "Upload Storage thất bại (HTTP ${response.code}): $respStr"
+                        errorMessage = "Upload Storage thất bại (HTTP ${code}): $respStr"
                     )
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             UploadResult(success = false, errorMessage = e.localizedMessage ?: "Lỗi tải ảnh lên Storage")
         }
@@ -2312,10 +2315,10 @@ class LocketApiClient(
                 .addHeader("Cache-Control", "public, max-age=604800")
                 .post(file.asRequestBody("video/mp4".toMediaType()))
                 .build()
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    UploadResult(false, errorMessage = "Lỗi tải video (HTTP ${response.code})")
+            awaitHttp(request, client) { it.code to it.body.string() }.let { (code, responseBody) ->
+                val body = responseBody
+                if (code !in 200..299) {
+                    UploadResult(false, errorMessage = "Lỗi tải video (HTTP ${code})")
                 } else {
                     val json = gson.fromJson(body, JsonObject::class.java)
                     val downloadToken = optString(json, "downloadTokens").substringBefore(',')
@@ -2323,6 +2326,8 @@ class LocketApiClient(
                     else UploadResult(true, downloadUrl = "$endpoint/$path?alt=media&token=$downloadToken")
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             UploadResult(false, errorMessage = e.localizedMessage ?: "Lỗi tải video")
         }
@@ -2387,9 +2392,9 @@ class LocketApiClient(
                 .post(body)
                 .build()
 
-            client.newCall(request).execute().use { response ->
-                val respStr = response.body?.string() ?: ""
-                if (response.isSuccessful) {
+            awaitHttp(request, nonReplayClient) { it.code to it.body.string() }.let { (code, responseBody) ->
+                val respStr = responseBody
+                if (code in 200..299) {
                     val root = gson.fromJson(respStr, JsonObject::class.java)
                     val json = root.getAsJsonObject("result")
                         ?: return@withContext PostResult(false, errorMessage = "Phản hồi đăng khoảnh khắc không hợp lệ")
@@ -2408,9 +2413,11 @@ class LocketApiClient(
                         PostResult(success = false, errorMessage = err)
                     }
                 } else {
-                    PostResult(success = false, errorMessage = "HTTP ${response.code}: $respStr")
+                    PostResult(success = false, errorMessage = "HTTP ${code}: $respStr")
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             PostResult(success = false, errorMessage = e.localizedMessage ?: "Lỗi gửi moment")
         }
@@ -2466,11 +2473,14 @@ class LocketApiClient(
     private suspend fun callEndpointBytes(endpoint: String, payload: JsonObject, propagateFailure: Boolean = false, cancellable: Boolean = false): ByteArray? =
         callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8), propagateFailure, cancellable)
 
-    private suspend fun callEndpointBytes(endpoint: String, payload: ByteArray, propagateFailure: Boolean = false, cancellable: Boolean = false): ByteArray? {
+    private suspend fun callEndpointBytes(
+        endpoint: String, payload: ByteArray, propagateFailure: Boolean = false,
+        cancellable: Boolean = false, expectedUid: String? = null
+    ): ByteArray? {
         val url = "$FUNCTIONS_BASE_URL/$endpoint"
         val encoded = payload.toRequestBody("application/json".toMediaType())
         val isChatSend = endpoint == "sendChatMessageV2"
-        val transport = if (isChatSend) chatSendClient else client
+        val transport = if (isChatSend) nonReplayClient else client
         val body = if (isChatSend) object : okhttp3.RequestBody() {
             override fun contentType() = encoded.contentType()
             override fun contentLength() = encoded.contentLength()
@@ -2487,10 +2497,20 @@ class LocketApiClient(
         }
         return try {
             if (cancellable) {
-                val token = getToken()
-                var reply = awaitHttpBytes(buildRequest(token))
-                if (reply.first == 401 && refreshIdToken(token)) reply = awaitHttpBytes(buildRequest(getToken()))
-                if (reply.first !in 200..299) error("Máy chủ trả HTTP ${reply.first}")
+                fun tokenForRequest(): String? {
+                    if (expectedUid != null) check(getUid() == expectedUid) { "Phiên đăng nhập đã thay đổi" }
+                    val token = getToken()
+                    if (expectedUid != null) check(getUid() == expectedUid && !token.isNullOrBlank()) { "Phiên đăng nhập đã thay đổi" }
+                    return token
+                }
+                suspend fun fetch(token: String?) =
+                    awaitHttp(buildRequest(token), transport) { it.code to it.body.bytes() }
+                val token = tokenForRequest()
+                var reply = fetch(token)
+                if (reply.first == 401 && refreshIdToken(token)) reply = fetch(tokenForRequest())
+                if (reply.first !in 200..299 && (!isChatSend || reply.second.isEmpty())) {
+                    error("Máy chủ trả HTTP ${reply.first}")
+                }
                 return reply.second
             }
             withContext(Dispatchers.IO) {
@@ -2523,16 +2543,18 @@ class LocketApiClient(
     }
 
     private suspend fun awaitHttpBytes(request: Request): Pair<Int, ByteArray> =
+        awaitHttp(request, client) { it.code to it.body.bytes() }
+
+    private suspend fun <T> awaitHttp(request: Request, transport: OkHttpClient, read: (okhttp3.Response) -> T): T =
         kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request)
+            val call = transport.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : okhttp3.Callback {
                 override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
                     continuation.resumeWith(Result.failure(e))
                 }
                 override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                    val result = runCatching { response.use { it.code to (it.body?.bytes() ?: byteArrayOf()) } }
-                    continuation.resumeWith(result)
+                    continuation.resumeWith(runCatching { response.use(read) })
                 }
             })
         }

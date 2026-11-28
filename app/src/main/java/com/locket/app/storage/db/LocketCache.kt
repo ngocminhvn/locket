@@ -7,6 +7,8 @@ import com.locket.app.model.Moment
 import com.locket.app.storage.SessionManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -26,10 +28,21 @@ class LocketCache(
 ) {
     private val dao: LocketDao get() = db.dao()
 
-    fun observeMoments(): Flow<List<Moment>> =
-        dao.observeMoments().map { list ->
-            withContext(Dispatchers.Default) { list.map { it.toModel().also { moment -> moment.overlay } } }
+    /** Paint the newest cached page first, then hydrate the remaining ordered history. */
+    internal suspend fun readCachedMoments(onFirstPage: (List<Moment>) -> Unit): List<Moment> {
+        val pageSize = 100
+        var page = dao.newestMoments(pageSize)
+        val first = withContext(Dispatchers.Default) { page.map { it.toModel() } }
+        onFirstPage(first)
+        if (page.size < pageSize) return first
+        val all = ArrayList(first)
+        while (page.size == pageSize) {
+            val oldest = page.last()
+            page = dao.olderMoments(oldest.timestampSeconds, oldest.id, pageSize)
+            all.addAll(withContext(Dispatchers.Default) { page.map { it.toModel() } })
         }
+        return all
+    }
 
     suspend fun latestMomentByFriend(uid: String): Moment? = dao.latestMomentByFriend(uid)?.toModel()
 
@@ -39,8 +52,61 @@ class LocketCache(
     fun observeConversations(): Flow<List<Conversation>> =
         dao.observeConversations().map { list -> list.map { it.toModel() } }
 
-    fun observeChatMessages(conversationId: String): Flow<List<ChatMessage>> =
-        dao.observeChatMessages(conversationId).map { list -> list.map { it.toModel() } }
+    internal data class ChatCursor(val time: Long, val id: String)
+    internal data class ChatWindow(val first: ChatCursor, val hasOlder: Boolean)
+
+    internal suspend fun chatWindow(conversationId: String, before: ChatCursor? = null): ChatWindow? {
+        val size = 100
+        val rows = if (before == null) dao.newestChatMessages(conversationId, size + 1)
+        else dao.olderChatMessages(conversationId, before.time, before.id, size + 1)
+        val oldest = rows.getOrNull(minOf(size, rows.size) - 1) ?: return null
+        // Keep a lower bound so new messages never shift older visible rows out.
+        return ChatWindow(ChatCursor(oldest.createdAtMs, oldest.id), rows.size > size)
+    }
+
+    internal fun observeChatMessages(conversationId: String, cursor: ChatCursor): Flow<List<ChatMessage>> = flow {
+        var mapped = emptyMap<String, Pair<ChatMessageEntity, ChatMessage>>()
+        dao.observeChatMessagesFrom(conversationId, cursor.time, cursor.id).distinctUntilChanged().collect { rows ->
+            val messages = withContext(Dispatchers.Default) {
+                val next = HashMap<String, Pair<ChatMessageEntity, ChatMessage>>(rows.size)
+                rows.map { entity ->
+                    val previous = mapped[entity.id]
+                    val entry = if (previous?.first == entity) previous else entity to entity.toModel()
+                    next[entity.id] = entry
+                    entry.second
+                }.also { mapped = next }
+            }
+            emit(messages)
+        }
+    }
+
+    internal suspend fun applyChatChanges(account: String, conversationId: String, messages: List<ChatMessage>, deleted: Set<String> = emptySet()) {
+        val entities = withContext(Dispatchers.Default) { messages.map { it.toEntity() } }
+        if (isActive(account) && (entities.isNotEmpty() || deleted.isNotEmpty())) {
+            dao.applyChatChanges(conversationId, entities, deleted)
+        }
+    }
+
+    internal suspend fun insertOlderChatMessages(account: String, messages: List<ChatMessage>) {
+        val entities = withContext(Dispatchers.Default) { messages.map { it.toEntity() } }
+        if (isActive(account) && entities.isNotEmpty()) dao.insertOlderChatMessages(entities)
+    }
+
+    internal suspend fun applyMomentChanges(
+        account: String,
+        upserts: List<Moment>,
+        deleted: Set<String>,
+        newest: Moment?,
+        widgetChanged: Boolean
+    ) {
+        val entities = withContext(Dispatchers.Default) { upserts.map { it.toEntity() } }
+        if (!isActive(account)) return
+        if (entities.isNotEmpty() || deleted.isNotEmpty()) dao.applyMomentDelta(entities, deleted)
+        if (widgetChanged && isActive(account)) sessionManager.saveWidgetMoment(account, newest)
+    }
+
+    private fun isActive(account: String): Boolean =
+        !sessionManager.roomCacheClearPending && sessionManager.isLoggedIn && sessionManager.currentUser.uid == account
 
     suspend fun saveMomentChanges(account: String, before: List<Moment>, after: List<Moment>, tombstones: Set<String>) {
         val delta = withContext(Dispatchers.Default) {
@@ -53,9 +119,9 @@ class LocketCache(
             deleted.addAll(old.keys)
             upserts to deleted
         }
-        if (sessionManager.roomCacheClearPending || !sessionManager.isLoggedIn || sessionManager.currentUser.uid != account) return
+        if (!isActive(account)) return
         if (delta.first.isNotEmpty() || delta.second.isNotEmpty()) dao.applyMomentDelta(delta.first, delta.second)
-        if (before.firstOrNull() != after.firstOrNull() || !sessionManager.hasWidgetMoment(account)) {
+        if (isActive(account) && (before.firstOrNull() != after.firstOrNull() || !sessionManager.hasWidgetMoment(account))) {
             sessionManager.saveWidgetMoment(account, after.firstOrNull())
         }
     }
@@ -84,27 +150,6 @@ class LocketCache(
             } else c
         }
         dao.reconcileConversations(repaired.map { it.toEntity() })
-    }
-
-    /**
-     * Luu tin nhan chat: UPSERT theo id that, khong xoa toan bo — fetch chi
-     * lay 100 tin moi nhat, xoa het se lam mat tin cu hon chua tai lai.
-     * Tin da thu hoi tren server thi xoa khoi cache bang deleteChatMessage
-     * (duoi day), khong doi toi clearAll (logout).
-     */
-    suspend fun saveChatMessages(messages: List<ChatMessage>) {
-        if (messages.isNotEmpty()) {
-            dao.upsertChangedChatMessages(messages.map { it.toEntity() })
-        }
-    }
-
-    /** Xoa 1 tin nhan da thu hoi khoi cache Room (khi deleteChatMessage 200). */
-    suspend fun deleteChatMessage(messageId: String) {
-        dao.deleteChatMessage(messageId)
-    }
-
-    suspend fun clearChatMessages(conversationId: String) {
-        dao.clearChatMessages(conversationId)
     }
 
     suspend fun clearAll() {
