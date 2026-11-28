@@ -285,14 +285,11 @@ private fun NewChatDialog(
                         }
                     }
                 }
-                OutlinedTextField(
+                LocketInputField(
                     value = message,
                     onValueChange = { message = it },
                     placeholder = { Text("Nhập nội dung tin nhắn...") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
+                    singleLine = false,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
