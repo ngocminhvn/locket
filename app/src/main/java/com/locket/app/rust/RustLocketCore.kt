@@ -20,6 +20,12 @@ object RustLocketCore {
         return try { motionVideoOffsetNative(path, length) } catch (_: UnsatisfiedLinkError) { null }
     }
 
+    private external fun snowParamsNative(intensity: Float): FloatArray
+    internal fun snowParams(intensity: Float): FloatArray? {
+        if (!isAvailable) return null
+        return try { snowParamsNative(intensity) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
     private external fun weatherStyleNative(condition: String, daylight: Boolean, twilight: String): String
     internal fun weatherStyle(condition: String, daylight: Boolean, twilight: String): List<String>? {
         if (!isAvailable) return null
@@ -190,7 +196,7 @@ internal object FeedWireDecoder {
         val missing = readUnsignedByte().also { require(it in 0..MOMENT_MISSING_MASK) }
         val decoded = if (bool()) captionOverlay() else null
         // Keep the existing LKT1 wire version: link payload is already in raw JSON.
-        val overlay = if (decoded?.kind == "link") CaptionOverlays.decode(CaptionOverlays.first(raw)) ?: decoded else decoded
+        val overlay = if (decoded?.kind == "link" || decoded?.kind == "weather") CaptionOverlays.decode(CaptionOverlays.first(raw)) ?: decoded else decoded
         CaptionOverlays.cacheDecoded(raw, overlay)
         return Moment(id, owner, "", "", thumbnail, video, caption, seconds, age(nowSeconds, seconds),
             md5 = md5, overlaysJson = raw, missingFields = missing).also { it.setDecodedOverlay(overlay) }

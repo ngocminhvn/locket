@@ -288,3 +288,13 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_motionVideoOffset
     crate::motion_photo::video_offset(&path, length as u64)
         .map(|offset| offset as i64).unwrap_or(-1)
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_snowParamsNative(
+    env: JNIEnv<'_>, _this: JObject<'_>, intensity: f32,
+) -> jni::sys::jfloatArray {
+    let values = crate::weather::snow_params(intensity);
+    let Ok(array) = env.new_float_array(4) else { return std::ptr::null_mut(); };
+    if env.set_float_array_region(&array, 0, &values).is_err() { return std::ptr::null_mut(); }
+    array.into_raw()
+}

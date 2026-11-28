@@ -98,7 +98,7 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
         }
         return
     }
-    Row(surface.heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(surface.weatherDecoration(data).heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val name = data?.iconData.orEmpty()
         val iconColor = data?.let { Color(it.iconColor) } ?: foreground

@@ -96,7 +96,9 @@ object CaptionOverlays {
             boundedText(icon, "type"), boundedText(icon, "data"), color(string(icon, "color"), foreground),
             (number(payload, "rating") ?: 0.0).coerceIn(0.0, 5.0).toFloat(),
             boundedText(payload, "comment"), boundedText(payload, "spotify_url"),
-            if (kind == "link") LinkCaption.validUrl(boundedText(payload, "url")).orEmpty() else ""
+            if (kind == "link") LinkCaption.validUrl(boundedText(payload, "url")).orEmpty() else "",
+            if (kind == "weather") number(payload, "cloud_cover")?.takeIf { it in 0.0..1.0 }?.toFloat() else null,
+            kind == "weather" && (string(data, "effect") == "snow" || isSnowWeather(string(payload, "wk_condition")))
         )
     }
 
@@ -138,7 +140,9 @@ internal data class CaptionOverlay(
     val rating: Float,
     val comment: String,
     val spotifyUrl: String,
-    val linkUrl: String = ""
+    val linkUrl: String = "",
+    val cloudCover: Float? = null,
+    val snow: Boolean = false
 )
 
 /** Semantic location takes precedence over platform-specific icon names. */
@@ -170,3 +174,5 @@ internal fun captionSymbol(kind: String, iconKind: String, iconData: String): Ca
         else -> null
     }
 }
+
+internal fun isSnowWeather(condition: String): Boolean = condition in setOf("blizzard", "blowingSnow", "flurries", "heavySnow", "snow", "sunFlurries", "wintryMix")

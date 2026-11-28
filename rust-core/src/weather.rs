@@ -86,3 +86,20 @@ mod tests {
         assert_eq!(style("unknown", false, "").1, "#000000");
     }
 }
+
+// v2 s07: emitter parameters. Mapping cloud cover to intensity is a port choice.
+pub(crate) fn snow_params(intensity: f32) -> [f32; 4] {
+    let i = if intensity.is_finite() { intensity.clamp(0.0, 1.0) } else { 0.0 };
+    if i <= 0.1 { [10.0, 496.0, 992.0, 2.0] }
+    else if i < 1.0 { [14.0*i + 10.0, 700.0*i + 496.0, 992.0, 0.1] }
+    else { [60.0, 1700.0, 1200.0, 1.8] }
+}
+#[cfg(test)]
+mod snow_tests {
+    #[test]
+    fn piecewise_boundaries() {
+        assert_eq!(super::snow_params(0.1), [10.,496.,992.,2.]);
+        assert_eq!(super::snow_params(0.5), [17.,846.,992.,0.1]);
+        assert_eq!(super::snow_params(1.), [60.,1700.,1200.,1.8]);
+    }
+}

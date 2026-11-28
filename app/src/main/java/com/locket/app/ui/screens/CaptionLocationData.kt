@@ -192,5 +192,7 @@ internal data class CaptionWeather(
             addProperty("is_daylight", daylight)
             addProperty("temperature", fahrenheit)
             addProperty("wk_condition", condition)
-        })
+        }).apply {
+            if (com.locket.app.model.isSnowWeather(condition)) getAsJsonObject("data").addProperty("effect", "snow")
+        }
 }
