@@ -97,7 +97,7 @@ internal class MomentReviewSlots(
     val recipients: @Composable () -> Unit
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun rememberMomentReviewSlots(
     bitmap: Bitmap,
@@ -566,60 +566,54 @@ internal fun rememberMomentReviewSlots(
     }
     if (sheet) {
         CaptionPickerSheet(onDismiss = { sheet = false }, compact = true) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 4.dp)) {
-                Text("Chú thích", Modifier.align(Alignment.CenterHorizontally), color = Color.White,
-                    fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(14.dp))
-                Text("General", color = Color.White.copy(alpha = 0.45f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CaptionChip("Aa Văn bản") { choose(CaptionKind.TEXT) }
-                    CaptionChip("Review", icon = Icons.Default.Star, iconTint = LocketYellow) { choose(CaptionKind.REVIEW) }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CaptionChip("Music", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { choose(CaptionKind.MUSIC) }
-                    CaptionChip("Link", icon = Icons.Default.Link) { choose(CaptionKind.LINK) }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CaptionChip("Location", icon = Icons.Default.LocationOn) { choose(CaptionKind.LOCATION) }
-                    CaptionChip("Weather", icon = Icons.Default.Cloud) { choose(CaptionKind.WEATHER) }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CaptionChip(time, icon = Icons.Default.AccessTime) { choose(CaptionKind.TIME) }
-                    if (streak > 0) CaptionChip(
-                        streak.toString(), foreground = Color(0xFF191919),
-                        icon = Icons.Default.LocalFireDepartment, iconTint = Color(0xFF191919),
-                        gradient = Brush.verticalGradient(listOf(Color(0xFFFFE38B), Color(0xFFFFB900)))
-                    ) { choose(CaptionKind.STREAK) }
-                }
-                Spacer(Modifier.height(20.dp))
-                Text("Decorative", color = Color.White.copy(alpha = 0.45f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CaptionChip("🪩 Party Time!", foreground = Color.Black,
-                        gradient = Brush.verticalGradient(listOf(Color(0xFF65F6E0), Color(0xFFEFFF72)))) { choose(CaptionKind.PARTY) }
-                    CaptionChip("🕶 OOTD", foreground = Color(0xFF222222),
-                        gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDDDDD)))) { choose(CaptionKind.OOTD) }
-                }
-                Spacer(Modifier.height(8.dp))
-                CaptionChip("🥰 Miss you", gradient = Brush.verticalGradient(
-                    listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { choose(CaptionKind.MISS) }
-                if (CaptionKind.MORNING in general) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                Text("Chú thích", Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 12.dp),
+                    color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    Text("General", color = Color.White.copy(alpha = 0.45f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    CaptionChip("☀️ Good morning", gradient = Brush.verticalGradient(listOf(Color(0xFFEF7402), Color(0xFFEABF0F)))) { choose(CaptionKind.MORNING) }
-                }
-                if (CaptionKind.NIGHT in general) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
+                        CaptionChip("Aa Văn bản") { choose(CaptionKind.TEXT) }
+                        CaptionChip("Review", icon = Icons.Default.Star, iconTint = LocketYellow) { choose(CaptionKind.REVIEW) }
+                        CaptionChip("Location", icon = Icons.Default.LocationOn) { choose(CaptionKind.LOCATION) }
+                        CaptionChip("Weather", icon = Icons.Default.Cloud) { choose(CaptionKind.WEATHER) }
+                        CaptionChip(time, icon = Icons.Default.AccessTime) { choose(CaptionKind.TIME) }
+                        if (streak > 0) CaptionChip(
+                            streak.toString(), foreground = Color(0xFF191919),
+                            icon = Icons.Default.LocalFireDepartment, iconTint = Color(0xFF191919),
+                            gradient = Brush.verticalGradient(listOf(Color(0xFFFFE38B), Color(0xFFFFB900)))
+                        ) { choose(CaptionKind.STREAK) }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
+                        CaptionChip("Music", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { choose(CaptionKind.MUSIC) }
+                        CaptionChip("Link", icon = Icons.Default.Link) { choose(CaptionKind.LINK) }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text("Decorative", color = Color.White.copy(alpha = 0.45f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    CaptionChip("🌙 Goodnight", gradient = Brush.verticalGradient(listOf(Color(0xFF370C6F), Color(0xFF575CD4)))) { choose(CaptionKind.NIGHT) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
+                        CaptionChip("🪩 Party Time!", foreground = Color.Black,
+                            gradient = Brush.verticalGradient(listOf(Color(0xFF65F6E0), Color(0xFFEFFF72)))) { choose(CaptionKind.PARTY) }
+                        if (CaptionKind.NIGHT in general) {
+                            CaptionChip("🌙 Goodnight", gradient = Brush.verticalGradient(listOf(Color(0xFF370C6F), Color(0xFF575CD4)))) { choose(CaptionKind.NIGHT) }
+                        }
+                        if (CaptionKind.MORNING in general) {
+                            CaptionChip("☀️ Good morning", gradient = Brush.verticalGradient(listOf(Color(0xFFEF7402), Color(0xFFEABF0F)))) { choose(CaptionKind.MORNING) }
+                        }
+                        CaptionChip("🕶 OOTD", foreground = Color(0xFF222222),
+                            gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDDDDD)))) { choose(CaptionKind.OOTD) }
+                        CaptionChip("🥰 Miss you", gradient = Brush.verticalGradient(
+                            listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { choose(CaptionKind.MISS) }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Thời tiết: Open-Meteo · Địa điểm: OpenStreetMap / Photon. Tọa độ được gửi khi mở Location.",
+                        color = Color.White.copy(alpha = 0.46f), fontSize = 11.sp)
+                    Spacer(Modifier.height(12.dp))
                 }
-                Spacer(Modifier.height(12.dp))
-                Text("Thời tiết: Open-Meteo · Địa điểm: OpenStreetMap / Photon. Tọa độ được gửi khi mở Location.",
-                    color = Color.White.copy(alpha = 0.46f), fontSize = 11.sp)
-                Spacer(Modifier.height(20.dp))
             }
         }
     }
