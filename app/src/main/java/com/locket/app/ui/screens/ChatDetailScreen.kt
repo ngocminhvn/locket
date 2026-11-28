@@ -66,9 +66,6 @@ import com.locket.app.model.MessageReaction
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.theme.*
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Chat that 2 chieu: tin nhan doc tu Firestore conversations/{id}/messages
@@ -263,12 +260,7 @@ fun ChatDetailScreen(
         }
     }
 
-    fun formatTime(createdAtMs: Long): String {
-        if (createdAtMs <= 0L) return ""
-        val date = java.time.Instant.ofEpochMilli(createdAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-        return if (date == java.time.LocalDate.now()) "Hôm nay, " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(createdAtMs))
-        else SimpleDateFormat("HH:mm d 'thg' M", Locale.getDefault()).format(Date(createdAtMs))
-    }
+    fun formatTime(createdAtMs: Long): String = chatRelativeTime(createdAtMs)
 
     Box(
         modifier = Modifier
@@ -870,7 +862,20 @@ private fun ChatAvatar(url: String, sizeDp: Int) {
     }
 }
 
-private fun chatMomentDate(timestampSeconds: Long): String {
-    if (timestampSeconds <= 0L) return ""
-    return SimpleDateFormat("d 'thg' M", Locale.getDefault()).format(Date(timestampSeconds * 1000L))
+private fun chatMomentDate(timestampSeconds: Long): String =
+    if (timestampSeconds <= 0L) "" else chatRelativeTime(timestampSeconds * 1000L)
+
+private fun chatRelativeTime(timestampMs: Long): String {
+    if (timestampMs <= 0L) return ""
+    val minutes = (System.currentTimeMillis() - timestampMs).coerceAtLeast(0L) / 60_000L
+    val hours = minutes / 60L
+    val days = hours / 24L
+    return when {
+        minutes < 1L -> "now"
+        hours < 1L -> "${minutes}m"
+        days < 1L -> "${hours}h"
+        days < 7L -> "${days}d"
+        days < 365L -> "${days / 7L}w"
+        else -> "${days / 365L}y"
+    }
 }
