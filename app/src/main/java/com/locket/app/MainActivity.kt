@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.pager.HorizontalPager
@@ -142,6 +143,13 @@ class MainActivity : ComponentActivity() {
                     else -> -1
                 }
                 val tabStateHolder = rememberSaveableStateHolder()
+                // Keep the photo grid's scroll position alive across route changes.
+                // A different account or friend filter starts with a fresh position.
+                val gridOwner by viewModel.currentUser.collectAsState()
+                val gridFilter by viewModel.selectedFriend.collectAsState()
+                val homeGridState = key(isLoggedIn, gridOwner.uid, gridFilter?.uid) {
+                    rememberLazyGridState()
+                }
                 val tabRoutes = remember { listOf("history", "camera", "chat") }
 
                 LaunchedEffect(isLoggedIn) {
@@ -442,6 +450,7 @@ class MainActivity : ComponentActivity() {
                                 "grid" -> {
                                     HomeGridScreen(
                                         viewModel = viewModel,
+                                        gridState = homeGridState,
                                         onMomentClick = { index ->
                                             selectedGridIndex = index
                                             currentScreen = "feed"
