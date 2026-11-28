@@ -12,17 +12,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/** All caption pickers open at the same half-height anchor, even with short or empty content. */
+/** Compact menus wrap their content; search pickers keep room for results. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CaptionPickerSheet(
     onDismiss: () -> Unit,
+    compact: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = Modifier.fillMaxHeight(0.90f),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
+        modifier = if (compact) Modifier else Modifier.fillMaxHeight(0.90f),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = compact),
         containerColor = Color(0xFF242424),
         contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
