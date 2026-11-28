@@ -32,23 +32,30 @@ import kotlin.math.sin
 
 // Shared by picker chips, inline editing and rendered caption pills.
 internal val CaptionPillHeight = 36.dp
-internal val CaptionReviewStarSize = 32.dp
-internal val CaptionReviewHorizontalPadding = 8.dp
+internal val CaptionReviewStarSize = 26.dp
+internal val CaptionReviewHorizontalPadding = 10.dp
 internal val CaptionReviewColor = Color(0xFFFFC107)
-internal val CaptionReviewBackground = Color(0x99000000)
+internal val CaptionReviewBackground = Color(0xB3000000)
 
 @Composable
 internal fun OverlayReviewStar(fill: Float, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val tint = CaptionReviewColor
-        val radius = size.minDimension * 0.47f
+        val radius = size.minDimension * 0.37f
+        val points = List(10) { i ->
+            val angle = -Math.PI / 2 + i * Math.PI / 5
+            val r = radius * if (i % 2 == 0) 1f else 0.49f
+            androidx.compose.ui.geometry.Offset(
+                center.x + (cos(angle) * r).toFloat(),
+                center.y + (sin(angle) * r).toFloat()
+            )
+        }
         val star = Path().apply {
-            repeat(10) { i ->
-                val angle = -Math.PI / 2 + i * Math.PI / 5
-                val r = radius * if (i % 2 == 0) 1f else 0.42f
-                val x = center.x + (cos(angle) * r).toFloat()
-                val y = center.y + (sin(angle) * r).toFloat()
-                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            points.forEachIndexed { i, point ->
+                val before = point + (points[(i + 9) % 10] - point) * 0.20f
+                val after = point + (points[(i + 1) % 10] - point) * 0.20f
+                if (i == 0) moveTo(before.x, before.y) else lineTo(before.x, before.y)
+                quadraticBezierTo(point.x, point.y, after.x, after.y)
             }
             close()
         }
@@ -83,8 +90,9 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val rating = data?.rating ?: 0f
     if (label.isBlank() && !review) return
     val surface = modifier.clip(shape).then(
-        if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
-        else Modifier.background(colors.firstOrNull() ?: Color.Black.copy(alpha = if (review) 0.60f else 0.40f))
+        if (review) Modifier.background(CaptionReviewBackground)
+        else if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
+        else Modifier.background(colors.firstOrNull() ?: Color.Black.copy(alpha = 0.40f))
     )
     if (review && rating > 0f) {
         Column(surface.padding(horizontal = CaptionReviewHorizontalPadding), horizontalAlignment = Alignment.CenterHorizontally) {
