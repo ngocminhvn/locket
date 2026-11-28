@@ -21,11 +21,13 @@ internal fun CaptionPickerSheet(
     compact: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // Constrain the content, not the modal's outer layout: the latter must
+    // retain the full window so the sheet anchors to the bottom correctly.
+    val compactContentMax = (LocalConfiguration.current.screenHeightDp.dp * 0.54f - 29.dp)
+        .coerceAtLeast(0.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = if (compact) {
-            Modifier.heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.54f)
-        } else Modifier.fillMaxHeight(0.90f),
+        modifier = if (compact) Modifier else Modifier.fillMaxHeight(0.90f),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = compact),
         containerColor = Color(0xFF242424),
         contentColor = Color.White,
@@ -37,6 +39,14 @@ internal fun CaptionPickerSheet(
                     .background(Color.White.copy(alpha = 0.20f), CircleShape)
             )
         },
-        content = content
+        content = {
+            if (compact) {
+                Column(Modifier.fillMaxWidth().heightIn(max = compactContentMax)) {
+                    content()
+                }
+            } else {
+                content()
+            }
+        }
     )
 }
