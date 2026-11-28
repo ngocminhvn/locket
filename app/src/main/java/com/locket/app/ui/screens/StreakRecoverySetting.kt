@@ -43,7 +43,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
     val boundary = java.time.LocalDate.now().minusDays(2).atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
     val historyReady = !hasMore || (covered?.let { it <= boundary } == true)
     LaunchedEffect(user.uid, loading, hasMore, covered, historyError) {
-        if (user.uid.isNotBlank() && !loading && hasMore && !historyReady && historyError == null) viewModel.loadOwnHistory()
+        if (user.uid.isNotBlank() && !loading && hasMore && !historyReady && historyError == null) viewModel.loadOwnHistory(verifyRecent = true)
     }
     var selectedDate by remember(user.uid) { mutableStateOf<Int?>(null) }
     var photo by remember(user.uid) { mutableStateOf<Bitmap?>(null) }
@@ -83,7 +83,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
         enabled = !busy && (candidate != null || historyError != null),
         onClick = {
             if (candidate != null) { selectedDate = candidate; photo = null; error = null }
-            else if (historyError != null) viewModel.loadOwnHistory()
+            else if (historyError != null) viewModel.loadOwnHistory(verifyRecent = true)
         }
     )
     selectedDate?.let { date ->

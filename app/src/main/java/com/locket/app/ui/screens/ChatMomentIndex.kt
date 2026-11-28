@@ -5,9 +5,9 @@ import com.locket.app.model.ChatMessage
 import java.net.URI
 
 /** Identity of the stored thumbnail, independent of its download token. */
-private data class ChatThumbnailKey(val owner: String, val objectPath: String)
+internal data class ChatThumbnailKey(val owner: String, val objectPath: String)
 
-private fun chatThumbnailKey(url: String?): ChatThumbnailKey? {
+internal fun chatThumbnailKey(url: String?): ChatThumbnailKey? {
     if (url.isNullOrBlank()) return null
     val uri = runCatching { URI(url) }.getOrNull() ?: return null
     if (uri.scheme != "https" || uri.userInfo != null) return null
@@ -28,34 +28,6 @@ private fun chatThumbnailKey(url: String?): ChatThumbnailKey? {
 }
 
 internal data class ChatMomentAttachment(val ownerUid: String?, val moment: Moment?)
-
-/**
- * Resolve the photo, not the chat sender. Old replies may outlive the feed cache;
- * the verified Locket thumbnail storage path still carries the uploader UID.
- * Never assume that a reply targets the other party (or the sender).
- */
-internal class ChatMomentIndex(moments: List<Moment>) {
-    private val byId by lazy { moments.associateBy { it.id } }
-    private val byUrl by lazy {
-        buildMap {
-            for (moment in moments) if (moment.thumbnailUrl.isNotBlank()) put(moment.thumbnailUrl, moment)
-        }
-    }
-    private val byObject by lazy {
-        buildMap {
-            for (moment in moments) chatThumbnailKey(moment.thumbnailUrl)?.let { put(it, moment) }
-        }
-    }
-
-    fun resolve(replyMomentUid: String?, thumbnailUrl: String?): ChatMomentAttachment {
-        val key = chatThumbnailKey(thumbnailUrl)
-        fun Moment.matchesOwner() = userUid.isNotBlank() && (key == null || key.owner == userUid)
-        val linked = replyMomentUid?.takeIf { it.isNotBlank() }?.let { byId[it] }?.takeIf { it.matchesOwner() }
-            ?: thumbnailUrl?.let { byUrl[it] }?.takeIf { it.matchesOwner() }
-            ?: key?.let { byObject[it] }?.takeIf { it.matchesOwner() }
-        return ChatMomentAttachment(linked?.userUid ?: key?.owner, linked)
-    }
-}
 
 /**
  * Keep every real message, but render a consecutive run of replies to the same

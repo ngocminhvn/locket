@@ -13,7 +13,8 @@ internal fun mergeMomentDelta(
     incoming: List<Moment>,
     tombstones: Set<String>,
     blockedIds: Set<String>,
-    hiddenOwners: Set<String>
+    hiddenOwners: Set<String>,
+    persisted: Map<String, Moment> = emptyMap()
 ): MomentDelta {
     val patches = LinkedHashMap<String, MutableList<Moment>>()
     for (row in incoming) {
@@ -41,8 +42,18 @@ internal fun mergeMomentDelta(
         }
     }
     for (updates in patches.values) {
-        var next: Moment? = null
-        for (patch in updates) next = patch.reconcileFields(next)
+        var next = persisted[updates.first().id]
+        for (patch in updates) {
+            val old = next
+            val reconciled = patch.reconcileFields(old)
+            next = if (old != null && old.userUid == patch.userUid) {
+                val name = reconciled.userName.takeUnless { it.isBlank() || it == patch.userUid } ?: old.userName
+                val avatar = reconciled.userAvatarUrl.ifBlank { old.userAvatarUrl }
+                if (name != reconciled.userName || avatar != reconciled.userAvatarUrl) {
+                    reconciled.copy(userName = name, userAvatarUrl = avatar).decodedFrom(reconciled)
+                } else reconciled
+            } else reconciled
+        }
         val row = checkNotNull(next)
         if (row.userUid !in hiddenOwners) {
             ordered.add(row)

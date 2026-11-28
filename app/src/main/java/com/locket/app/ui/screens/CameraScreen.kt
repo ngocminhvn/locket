@@ -802,7 +802,7 @@ fun CameraScreen(
                 viewModel.ownHistoryHasMore.value &&
                 !viewModel.ownHistoryLoading.value &&
                 moments.none { it.userUid == currentUser.uid }) {
-                viewModel.loadOwnHistory()
+                viewModel.loadOwnHistory(verifyRecent = true)
             }
         }
         val ownStreak = remember(moments, currentUser.uid) {

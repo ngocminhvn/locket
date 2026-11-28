@@ -255,6 +255,21 @@ interface LocketDao {
     """)
     suspend fun olderMoments(time: Long, id: String, limit: Int): List<MomentEntity>
 
+    @Query("""
+        SELECT * FROM moments WHERE userUid = :uid AND (timestampSeconds, id) < (:time, :id)
+        ORDER BY timestampSeconds DESC, id DESC LIMIT :limit
+    """)
+    suspend fun olderOwnMoments(uid: String, time: Long, id: String, limit: Int): List<MomentEntity>
+
+    @Query("SELECT * FROM moments WHERE userUid = :uid ORDER BY timestampSeconds DESC, id DESC LIMIT :limit")
+    suspend fun newestOwnMoments(uid: String, limit: Int): List<MomentEntity>
+
+    @Query("SELECT * FROM moments WHERE id IN (:ids)")
+    suspend fun momentsByIds(ids: List<String>): List<MomentEntity>
+
+    @Query("DELETE FROM moments WHERE userUid = :uid")
+    suspend fun deleteMomentsByOwner(uid: String)
+
     @Query("SELECT * FROM moments WHERE userUid = :uid ORDER BY timestampSeconds DESC, id DESC LIMIT 1")
     suspend fun latestMomentByFriend(uid: String): MomentEntity?
 

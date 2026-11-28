@@ -34,59 +34,13 @@ internal class FirestoreListen {
             put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer $token")
             put(Metadata.Key.of("google-cloud-resource-prefix", Metadata.ASCII_STRING_MARSHALLER), database)
         }
-        val initial = linkedMapOf<String, Document>()
-        val canonicalIds = mutableMapOf<String, String>()
-        var current = false
-        fun offer(delta: Delta) {
-            if (trySend(delta).isFailure) close(IllegalStateException("Firestore listener buffer closed"))
-        }
+        val snapshot = FirestoreListenState(bounded = limit != null)
         val observer = object : StreamObserver<ListenResponse> {
             override fun onNext(value: ListenResponse) {
                 try {
-                    when (value.responseTypeCase) {
-                        ListenResponse.ResponseTypeCase.DOCUMENT_CHANGE -> {
-                            val doc = value.documentChange.document
-                            val change = value.documentChange
-                            if (1 in change.removedTargetIdsList && 1 !in change.targetIdsList) {
-                                initial.remove(doc.name)
-                                canonicalIds.remove(doc.name)
-                                if (limit == null) offer(Delta(removedIds = setOf(doc.name.substringAfterLast('/'))))
-                            } else if (1 in change.targetIdsList) {
-                                canonicalIds[doc.name] = doc.fieldsMap["canonical_uid"]?.stringValue?.takeIf { it.isNotBlank() }
-                                    ?: doc.name.substringAfterLast('/')
-                                if (current) offer(Delta(documents = listOf(doc))) else initial[doc.name] = doc
-                            }
-                        }
-                        ListenResponse.ResponseTypeCase.DOCUMENT_DELETE -> {
-                            val name = value.documentDelete.document
-                            initial.remove(name)
-                            offer(Delta(deletedIds = setOf(canonicalIds.remove(name) ?: name.substringAfterLast('/'))))
-                        }
-                        ListenResponse.ResponseTypeCase.DOCUMENT_REMOVE -> {
-                            val name = value.documentRemove.document
-                            initial.remove(name)
-                            val id = canonicalIds.remove(name) ?: name.substringAfterLast('/')
-                            if (limit == null) offer(Delta(removedIds = setOf(id)))
-                        }
-                        ListenResponse.ResponseTypeCase.TARGET_CHANGE -> {
-                            val change = value.targetChange
-                            when (change.targetChangeType) {
-                                TargetChange.TargetChangeType.CURRENT -> {
-                                    current = true
-                                    offer(Delta(documents = initial.values.toList(), ready = true))
-                                    initial.clear()
-                                }
-                                TargetChange.TargetChangeType.RESET -> { current = false; initial.clear(); canonicalIds.clear() }
-                                TargetChange.TargetChangeType.REMOVE -> close(IllegalStateException("Firestore Listen: " + change.cause.message))
-                                else -> Unit
-                            }
-                        }
-                        ListenResponse.ResponseTypeCase.FILTER -> {
-                            // Re-open to recover existence-filter mismatches.
-                            if (value.filter.count != canonicalIds.size)
-                                close(IllegalStateException("Firestore requested target reconciliation"))
-                        }
-                        else -> Unit
+                    val delta = snapshot.accept(value)
+                    if (delta != null && trySend(delta).isFailure) {
+                        close(IllegalStateException("Firestore listener buffer closed"))
                     }
                 } catch (e: Exception) { close(e) }
                 catch (e: LinkageError) { close(e) }
@@ -107,7 +61,7 @@ internal class FirestoreListen {
                     if (limit != null) setLimit(com.google.protobuf.Int32Value.of(limit))
                 }.build()
             val request = ListenRequest.newBuilder().setDatabase(database)
-                .setAddTarget(Target.newBuilder().setTargetId(1)
+                .setAddTarget(Target.newBuilder().setTargetId(LISTEN_TARGET_ID)
                     .setQuery(Target.QueryTarget.newBuilder().setParent(parent).setStructuredQuery(query))).build()
             // Initialize descriptor accessors on the caller before entering gRPC's
             // asynchronous executor. The request is real, not fabricated data.
@@ -133,4 +87,72 @@ internal class FirestoreListen {
         finally { rpcContext.cancel(null); channel.shutdownNow() }
     }.buffer(256)
 
+}
+
+private const val LISTEN_TARGET_ID = 1
+
+/** State belongs to one RPC and is discarded on disconnect. */
+internal class FirestoreListenState(private val bounded: Boolean) {
+    private val initial = linkedMapOf<String, Document>()
+    private val active = mutableMapOf<String, String>()
+    private var current = false
+
+    fun accept(value: ListenResponse): FirestoreListen.Delta? = when (value.responseTypeCase) {
+        ListenResponse.ResponseTypeCase.DOCUMENT_CHANGE -> {
+            val change = value.documentChange
+            val doc = change.document
+            when (LISTEN_TARGET_ID) {
+                in change.targetIdsList -> {
+                    val id = doc.fieldsMap["canonical_uid"]?.stringValue?.takeIf { it.isNotBlank() }
+                        ?: doc.name.substringAfterLast('/')
+                    active[doc.name] = id
+                    if (!current) initial[doc.name] = doc
+                    if (current) FirestoreListen.Delta(documents = listOf(doc)) else null
+                }
+                in change.removedTargetIdsList -> remove(doc.name, deleted = false)
+                else -> null
+            }
+        }
+        ListenResponse.ResponseTypeCase.DOCUMENT_DELETE ->
+            remove(value.documentDelete.document, deleted = true)
+        ListenResponse.ResponseTypeCase.DOCUMENT_REMOVE ->
+            remove(value.documentRemove.document, deleted = false)
+        ListenResponse.ResponseTypeCase.TARGET_CHANGE -> targetChange(value.targetChange)
+        ListenResponse.ResponseTypeCase.FILTER -> {
+            val filter = value.filter
+            check(filter.targetId != LISTEN_TARGET_ID || filter.count == active.size) {
+                "Firestore requested target reconciliation"
+            }
+            null
+        }
+        else -> null
+    }
+
+    private fun remove(name: String, deleted: Boolean): FirestoreListen.Delta? {
+        initial.remove(name)
+        val id = active.remove(name) ?: name.substringAfterLast('/')
+        return when {
+            deleted -> FirestoreListen.Delta(deletedIds = setOf(id))
+            !bounded -> FirestoreListen.Delta(removedIds = setOf(id))
+            else -> null
+        }
+    }
+
+    private fun targetChange(change: TargetChange): FirestoreListen.Delta? {
+        if (change.targetIdsCount != 0 && LISTEN_TARGET_ID !in change.targetIdsList) return null
+        return when (change.targetChangeType) {
+            TargetChange.TargetChangeType.CURRENT -> {
+                current = true
+                FirestoreListen.Delta(documents = initial.values.toList(), ready = true).also { initial.clear() }
+            }
+            TargetChange.TargetChangeType.RESET -> {
+                current = false
+                initial.clear()
+                active.clear()
+                null
+            }
+            TargetChange.TargetChangeType.REMOVE -> error("Firestore removed the target")
+            else -> null
+        }
+    }
 }

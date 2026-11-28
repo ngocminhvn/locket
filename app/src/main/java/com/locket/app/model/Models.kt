@@ -185,3 +185,13 @@ data class CalendarMonth(
     val monthTitle: String,
     val days: List<CalendarDay>
 )
+
+internal fun momentAge(nowSeconds: Long, timestampSeconds: Long): String {
+    val diff = (nowSeconds - timestampSeconds).coerceAtLeast(0)
+    return when {
+        diff < 60 -> "vừa xong"
+        diff < 3_600 -> "${diff / 60}m"
+        diff < 86_400 -> "${diff / 3_600}h"
+        else -> "${diff / 86_400}d"
+    }
+}

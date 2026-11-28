@@ -47,13 +47,15 @@ object CaptionOverlays {
         override fun removeEldestEntry(eldest: Map.Entry<String, CaptionOverlay?>) = size > 128
     }
 
-    internal fun fromRaw(json: String?): CaptionOverlay? {
-        if (json.isNullOrBlank() || json == "[]" || json.length > 65536) return null
+    internal fun fromRaw(json: String?): CaptionOverlay? = decodeCached(json) { first(json) }
+
+    private inline fun decodeCached(raw: String?, first: () -> JsonObject?): CaptionOverlay? {
+        if (raw.isNullOrBlank() || raw == "[]" || raw.length > 65536) return null
         synchronized(cache) {
-            if (cache.containsKey(json)) return cache[json]
+            if (cache.containsKey(raw)) return cache[raw]
         }
-        val parsed = decode(first(json))
-        synchronized(cache) { cache[json] = parsed }
+        val parsed = decode(first())
+        synchronized(cache) { cache[raw] = parsed }
         return parsed
     }
 
@@ -67,8 +69,10 @@ object CaptionOverlays {
     }
 
     internal fun fromPayload(raw: String, overlays: JsonArray?): CaptionOverlay? {
-        if (overlays == null || raw.length > 65536 || raw.toByteArray(Charsets.UTF_8).size > 65536) return null
-        return decode(firstCaption(overlays)).also { cacheDecoded(raw, it) }
+        if (overlays == null) return null
+        return decodeCached(raw) {
+            if (raw.toByteArray(Charsets.UTF_8).size <= 65536) firstCaption(overlays) else null
+        }
     }
 
     private fun firstCaption(overlays: JsonArray): JsonObject? =

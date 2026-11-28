@@ -1,5 +1,12 @@
 package com.locket.app.api
 
+import com.locket.app.model.CaptionOverlays
+import com.locket.app.model.ChatMessage
+import com.locket.app.model.MessageReaction
+import com.locket.app.model.Moment
+import com.locket.app.model.momentAge
+import com.locket.app.model.momentMissingFields
+import com.google.firestore.v1.Document
 import com.google.firestore.v1.Value
 import com.google.firestore.v1.Value.ValueTypeCase
 import com.google.gson.JsonArray
@@ -80,7 +87,7 @@ internal class ProtoFields(private val fields: Map<String, Value>) : FirestoreFi
 }
 
 internal class RestFields(private val fields: JsonObject?) : FirestoreFields {
-    override fun text(name: String): String = primitive(field(name), "stringValue")?.asString.orEmpty()
+    override fun text(name: String): String = primitive(field(name), "stringValue")?.takeIf { it.isString }?.asString.orEmpty()
     override fun timestamp(name: String): Instant? {
         val value = field(name)
         primitive(value, "timestampValue")?.asString?.let { return runCatching { Instant.parse(it) }.getOrNull()?.takeIf { parsed -> epochSeconds(parsed.epochSecond) != null } }
@@ -88,7 +95,7 @@ internal class RestFields(private val fields: JsonObject?) : FirestoreFields {
             ?.asString?.toLongOrNull() ?: return null
         return epochSeconds(seconds)
     }
-    override fun boolean(name: String): Boolean? = primitive(field(name), "booleanValue")?.asBoolean
+    override fun boolean(name: String): Boolean? = primitive(field(name), "booleanValue")?.takeIf { it.isBoolean }?.asBoolean
     override fun strings(name: String): List<String> = array(name).mapNotNull {
         primitive(it.takeIf { item -> item.isJsonObject }?.asJsonObject, "stringValue")?.asString
     }
@@ -109,3 +116,65 @@ internal class RestFields(private val fields: JsonObject?) : FirestoreFields {
 // Restrict to the Firestore Timestamp contract before converting to epoch milliseconds.
 private fun epochSeconds(seconds: Long, nanos: Long = 0): Instant? =
     if (seconds in -62_135_596_800L..253_402_300_799L) Instant.ofEpochSecond(seconds, nanos) else null
+
+
+internal fun parseRealtimeMoments(documents: List<Document>, nowSeconds: Long = System.currentTimeMillis() / 1000): List<Moment> =
+    documents.map { parseRealtimeMoment(it, nowSeconds) }
+
+internal data class RealtimeChatPage(val messages: List<ChatMessage>, val removedAttachments: Set<String>)
+
+internal fun parseRealtimeChat(documents: List<Document>, conversationId: String, account: String): RealtimeChatPage {
+    val messages = ArrayList<ChatMessage>(documents.size)
+    val deleted = HashSet<String>()
+    for (doc in documents) {
+        val id = doc.name.substringAfterLast('/')
+        val fields = ProtoFields(doc.fieldsMap)
+        val message = parseChatMessage(id, fields, conversationId, account, strict = true)
+        if (message != null) messages.add(message)
+        else if (fields.hasValue("deleted_moment")) deleted.add(id)
+    }
+    return RealtimeChatPage(messages, deleted)
+}
+
+private fun parseRealtimeMoment(doc: Document, nowSeconds: Long): Moment {
+    val fields = ProtoFields(doc.fieldsMap)
+    val id = fields.text("canonical_uid").ifBlank { doc.name.substringAfterLast('/') }
+    val owner = fields.text("user")
+    val thumb = fields.text("thumbnail_url")
+    val time = requireNotNull(fields.timestamp("date")) { "Missing realtime moment timestamp" }.epochSecond
+    require(id.isNotBlank() && owner.isNotBlank() && thumb.isNotBlank()) { "Incomplete realtime moment" }
+    val overlays = fields.overlays()
+    val raw = overlays?.toString() ?: "[]"
+    val decoded = CaptionOverlays.fromPayload(raw, overlays)
+    return Moment(id = id, userUid = owner, userName = "", thumbnailUrl = thumb,
+        videoUrl = fields.text("video_url").ifBlank { null }, caption = fields.text("caption"),
+        timestampSeconds = time, timeAgo = momentAge(nowSeconds, time), md5 = fields.text("md5"),
+        overlaysJson = raw, missingFields = momentMissingFields(fields::hasField))
+        .also { it.setDecodedOverlay(decoded) }
+}
+
+
+internal fun parseChatMessage(
+    id: String, fields: FirestoreFields, conversationId: String, myUid: String, strict: Boolean = false
+): ChatMessage? {
+    val body = fields.text("body")
+    val sender = fields.text("sender")
+    val createdAtMs = fields.timestamp("created_at")?.toEpochMilli()
+    if (id.isBlank() || createdAtMs == null) {
+        require(!strict) { "Incomplete realtime chat message" }
+        return null
+    }
+    val thumbnailUrl = fields.text("thumbnail_url").takeIf { it.isNotBlank() && !fields.hasValue("deleted_moment") }
+    if (body.isBlank() && thumbnailUrl == null) return null
+
+    val reactions = fields.maps("reactions").mapNotNull { reaction ->
+        val who = reaction.text("sender")
+        val emoji = reaction.text("emoji")
+        if (who.isBlank() || emoji.isBlank()) null
+        else MessageReaction(who, emoji, reaction.timestamp("created_at")?.toEpochMilli() ?: 0L)
+    }
+
+    return ChatMessage(id, conversationId, sender, sender.isNotBlank() && sender == myUid, body,
+        createdAtMs, fields.text("client_token").ifBlank { null }, fields.text("reply_moment").ifBlank { null },
+        thumbnailUrl, reactions)
+}

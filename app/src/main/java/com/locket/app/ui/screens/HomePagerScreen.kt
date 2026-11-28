@@ -82,10 +82,7 @@ fun HomePagerScreen(
     fun loadFilteredHistory() {
         if (ownSelected) viewModel.loadOwnHistory() else viewModel.loadOlderMoments()
     }
-    val moments = remember(allMoments, selectedFriend) {
-        allMoments.filter { selectedFriend == null || it.userUid == selectedFriend?.uid }
-            .sortedByDescending { it.timestampSeconds }
-    }
+    val moments by viewModel.filteredMoments.collectAsState()
     // Keep an honest empty-feed page while the real cache/network is loading.
     val pagerState = rememberPagerState(
         initialPage = if (startOnCamera) 0 else initialMomentIndex.coerceIn(0, (moments.size - 1).coerceAtLeast(0)) + 1,

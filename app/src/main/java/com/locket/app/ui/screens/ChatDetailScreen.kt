@@ -170,8 +170,8 @@ fun ChatDetailScreen(
 
     val displayName = friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } }
     val headerName = displayName.trim().substringBefore(' ').ifBlank { displayName }
-    val moments by viewModel.moments.collectAsState()
-    val attachmentIndex = remember(moments) { ChatMomentIndex(moments) }
+    val attachmentIndex by viewModel.momentIndex.collectAsState()
+    val cachedAttachments by viewModel.cachedChatAttachments.collectAsState()
     val friends by viewModel.friends.collectAsState()
     val friendsByUid = remember(friends, friend) { (friends + friend).associateBy { it.uid } }
     val density = LocalDensity.current
@@ -370,8 +370,9 @@ fun ChatDetailScreen(
                                                     contentScale = ContentScale.Crop
                                                 )
 
-                                                val attachment = remember(attachmentIndex, msg.replyMomentUid, msg.thumbnailUrl) {
-                                                    attachmentIndex.resolve(msg.replyMomentUid, msg.thumbnailUrl)
+                                                val cold = msg.replyMomentUid?.let { cachedAttachments[it] }
+                                                val attachment = remember(attachmentIndex, msg.replyMomentUid, msg.thumbnailUrl, cold) {
+                                                    attachmentIndex.resolve(msg.replyMomentUid, msg.thumbnailUrl, cold)
                                                 }
                                                 val linkedMoment = attachment.moment
                                                 val ownerUid = attachment.ownerUid

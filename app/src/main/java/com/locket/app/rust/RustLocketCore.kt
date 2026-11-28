@@ -1,6 +1,7 @@
 package com.locket.app.rust
 
 import com.locket.app.model.Moment
+import com.locket.app.model.momentAge
 import com.locket.app.model.MOMENT_MISSING_MASK
 import com.locket.app.model.CaptionOverlay
 import com.locket.app.model.CaptionOverlays
@@ -211,7 +212,7 @@ internal object FeedWireDecoder {
         // Keep the existing LKT1 wire version: link payload is already in raw JSON.
         val overlay = if (decoded?.kind == "link" || decoded?.kind == "weather") CaptionOverlays.fromRaw(raw) ?: decoded else decoded
         CaptionOverlays.cacheDecoded(raw, overlay)
-        return Moment(id, owner, "", "", thumbnail, video, caption, seconds, age(nowSeconds, seconds),
+        return Moment(id, owner, "", "", thumbnail, video, caption, seconds, momentAge(nowSeconds, seconds),
             md5 = md5, overlaysJson = raw, missingFields = missing).also { it.setDecodedOverlay(overlay) }
     }
 
@@ -253,13 +254,4 @@ internal object FeedWireDecoder {
         return checkNotNull(utf8Decoder.get()).decode(ByteBuffer.wrap(bytes)).toString()
     }
 
-    private fun age(now: Long, timestamp: Long): String {
-        val diff = (now - timestamp).coerceAtLeast(0)
-        return when {
-            diff < 60 -> "vừa xong"
-            diff < 3_600 -> "${diff / 60}m"
-            diff < 86_400 -> "${diff / 3_600}h"
-            else -> "${diff / 86_400}d"
-        }
-    }
 }

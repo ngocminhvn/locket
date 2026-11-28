@@ -1,6 +1,7 @@
 package com.locket.app.ui.screens
 
 import com.locket.app.model.Moment
+import com.locket.app.ui.MomentIndex
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -18,7 +19,7 @@ class HistoryIndexTest {
             moment("leap", "2024-03-01T04:59:59Z"),
             moment("newYear", "2024-01-01T04:59:59Z"),
         )
-        val index = HistoryIndex.build(feed, "owner", zone)
+        val index = HistoryIndex(MomentIndex(zone).update(feed, emptySet()), "owner")
         assertEquals("afterDst", index.moment(2024, 3, 10)?.id)
         assertEquals("march", index.moment(2024, 3, 1)?.id)
         assertEquals("leap", index.moment(2024, 2, 29)?.id)
@@ -33,7 +34,7 @@ class HistoryIndexTest {
         for (size in listOf(1000, 10000)) {
             val feed = List(size) { i -> Moment("id-$i", "owner", "", thumbnailUrl = "url",
                 timestampSeconds = now - i * 3600L) }
-            val index = HistoryIndex.build(feed, "owner", zone)
+            val index = HistoryIndex(MomentIndex(zone).update(feed, emptySet()), "owner")
             assertEquals(feed, index.moments)
             assertEquals(feed.first(), index.moment(2026, 2, 1))
             assertEquals(feed, historyPhotos(feed, feed.first().copy(caption = "different")))

@@ -1,5 +1,6 @@
 package com.locket.app.storage.db
 
+import androidx.room.withTransaction
 import com.locket.app.model.ChatMessage
 import com.locket.app.model.Conversation
 import com.locket.app.model.Friend
@@ -28,20 +29,32 @@ class LocketCache(
 ) {
     private val dao: LocketDao get() = db.dao()
 
-    /** Paint the newest cached page first, then hydrate the remaining ordered history. */
-    internal suspend fun readCachedMoments(onFirstPage: (List<Moment>) -> Unit): List<Moment> {
-        val pageSize = 100
-        var page = dao.newestMoments(pageSize)
-        val first = withContext(Dispatchers.Default) { page.map { it.toModel() } }
-        onFirstPage(first)
-        if (page.size < pageSize) return first
-        val all = ArrayList(first)
-        while (page.size == pageSize) {
-            val oldest = page.last()
-            page = dao.olderMoments(oldest.timestampSeconds, oldest.id, pageSize)
-            all.addAll(withContext(Dispatchers.Default) { page.map { it.toModel() } })
+    internal data class MomentCursor(val time: Long, val id: String)
+    internal data class MomentPage(val rows: List<Moment>, val next: MomentCursor?)
+
+    internal suspend fun readMomentPage(before: MomentCursor? = null, owner: String? = null): MomentPage {
+        val limit = 100
+        val rows = when {
+            owner == null && before == null -> dao.newestMoments(limit + 1)
+            owner == null -> dao.olderMoments(checkNotNull(before).time, before.id, limit + 1)
+            before == null -> dao.newestOwnMoments(owner, limit + 1)
+            else -> dao.olderOwnMoments(owner, before.time, before.id, limit + 1)
         }
-        return all
+        return withContext(Dispatchers.Default) {
+            val next = if (rows.size > limit) rows[limit - 1].let { MomentCursor(it.timestampSeconds, it.id) } else null
+            MomentPage(rows.take(limit).map { it.toModel() }, next)
+        }
+    }
+
+    internal suspend fun momentsByIds(ids: Collection<String>): Map<String, Moment> {
+        val batches = ids.chunked(400).map { dao.momentsByIds(it) }
+        return withContext(Dispatchers.Default) {
+            buildMap { for (batch in batches) for (row in batch) put(row.id, row.toModel()) }
+        }
+    }
+
+    internal suspend fun deleteMomentsByOwner(account: String, owner: String) {
+        if (isActive(account)) dao.deleteMomentsByOwner(owner)
     }
 
     suspend fun latestMomentByFriend(uid: String): Moment? = dao.latestMomentByFriend(uid)?.toModel()
@@ -82,14 +95,18 @@ class LocketCache(
 
     internal suspend fun applyChatChanges(account: String, conversationId: String, messages: List<ChatMessage>, deleted: Set<String> = emptySet()) {
         val entities = withContext(Dispatchers.Default) { messages.map { it.toEntity() } }
-        if (isActive(account) && (entities.isNotEmpty() || deleted.isNotEmpty())) {
-            dao.applyChatChanges(conversationId, entities, deleted)
+        if (entities.isEmpty() && deleted.isEmpty()) return
+        db.withTransaction {
+            if (isActive(account)) dao.applyChatChanges(conversationId, entities, deleted)
         }
     }
 
     internal suspend fun insertOlderChatMessages(account: String, messages: List<ChatMessage>) {
         val entities = withContext(Dispatchers.Default) { messages.map { it.toEntity() } }
-        if (isActive(account) && entities.isNotEmpty()) dao.insertOlderChatMessages(entities)
+        if (entities.isEmpty()) return
+        db.withTransaction {
+            if (isActive(account)) dao.insertOlderChatMessages(entities)
+        }
     }
 
     internal suspend fun applyMomentChanges(
@@ -102,7 +119,10 @@ class LocketCache(
         val entities = withContext(Dispatchers.Default) { upserts.map { it.toEntity() } }
         if (!isActive(account)) return
         if (entities.isNotEmpty() || deleted.isNotEmpty()) dao.applyMomentDelta(entities, deleted)
-        if (widgetChanged && isActive(account)) sessionManager.saveWidgetMoment(account, newest)
+        if (widgetChanged && isActive(account)) {
+            val latest = dao.newestMoments(1).firstOrNull()?.toModel() ?: newest
+            if (isActive(account)) sessionManager.saveWidgetMoment(account, latest)
+        }
     }
 
     private fun isActive(account: String): Boolean =
@@ -122,7 +142,8 @@ class LocketCache(
         if (!isActive(account)) return
         if (delta.first.isNotEmpty() || delta.second.isNotEmpty()) dao.applyMomentDelta(delta.first, delta.second)
         if (isActive(account) && (before.firstOrNull() != after.firstOrNull() || !sessionManager.hasWidgetMoment(account))) {
-            sessionManager.saveWidgetMoment(account, after.firstOrNull())
+            val latest = dao.newestMoments(1).firstOrNull()?.toModel() ?: after.firstOrNull()
+            if (isActive(account)) sessionManager.saveWidgetMoment(account, latest)
         }
     }
 

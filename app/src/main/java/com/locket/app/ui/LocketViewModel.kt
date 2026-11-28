@@ -78,13 +78,88 @@ class LocketViewModel(
     private val deletedMomentIds = mutableSetOf<String>()
     private val hiddenFriendUids = mutableSetOf<String>()
 
-    private val _moments = MutableStateFlow<List<Moment>>(
-        if (sessionManager.hasWidgetMoment(sessionManager.currentUser.uid)) emptyList()
-        else sessionManager.getSavedMoments().distinctBy { it.id }.sortedWith(momentOrder)
-    )
+    private val _moments = MutableStateFlow<List<Moment>>(emptyList())
     val moments: StateFlow<List<Moment>> = _moments.asStateFlow()
+    private val _momentIndex = MutableStateFlow(MomentIndex(java.time.ZoneId.systemDefault()))
+    internal val momentIndex = _momentIndex.asStateFlow()
+
+    private suspend fun publishMomentDelta(account: String, delta: MomentDelta) {
+        val index = _momentIndex.value
+        val next = withContext(Dispatchers.Default) { index.update(delta.upserts, delta.deleted) }
+        if (!activeAccount(account)) return
+        _momentIndex.value = next
+        _moments.value = delta.moments
+    }
+
+    private fun replaceMomentSnapshot(rows: List<Moment>) {
+        _momentIndex.value = MomentIndex(_momentIndex.value.zone).update(rows, emptySet())
+        _moments.value = rows
+    }
+
+    internal suspend fun updateMomentIndexZone(zone: java.time.ZoneId) = momentWriteLock.withLock {
+        val index = _momentIndex.value
+        if (index.zone != zone) {
+            val updated = withContext(Dispatchers.Default) { index.withZone(zone) }
+            if (_momentIndex.value === index) _momentIndex.value = updated
+        }
+    }
 
     private val momentWriteLock = Mutex()
+    private val cachedFeed = CachedHistory()
+    private val cachedOwn = CachedHistory()
+    private var serverFeedHasMore = true
+    private var serverOwnHasMore = true
+    private val _displayOwnCoveredThrough = MutableStateFlow<Long?>(null)
+    internal val displayOwnCoveredThrough = _displayOwnCoveredThrough.asStateFlow()
+
+    private fun publishHistoryAvailability() {
+        _historyHasMore.value = cachedFeed.hasMore || serverFeedHasMore
+        _ownHistoryHasMore.value = cachedOwn.hasMore || serverOwnHasMore
+        _displayOwnCoveredThrough.value = listOfNotNull(cachedOwn.coveredThrough, _ownHistoryCoveredThrough.value).minOrNull()
+    }
+
+    private class CachedHistory {
+        var next: LocketCache.MomentCursor? = null
+        var hasMore = true
+        var coveredThrough: Long? = null
+
+        fun advance(page: LocketCache.MomentPage) {
+            next = page.next
+            hasMore = next != null
+            if (page.rows.isNotEmpty()) coveredThrough = page.rows.last().timestampSeconds
+        }
+
+        fun reset() {
+            next = null
+            hasMore = true
+            coveredThrough = null
+        }
+    }
+
+    private suspend fun loadCachedHistory(account: String, ownOnly: Boolean): Boolean = momentWriteLock.withLock {
+        if (!activeAccount(account)) return@withLock false
+        val paging = if (ownOnly) cachedOwn else cachedFeed
+        val owner = account.takeIf { ownOnly }
+        while (paging.hasMore) {
+            val page = cache.readMomentPage(paging.next, owner)
+            if (!activeAccount(account)) return@withLock false
+            val current = _moments.value
+            val known = momentIndex.value
+            val newRows = page.rows.filter { known[it.id] == null && it.id !in deletedMomentIds && it.userUid !in hiddenFriendUids }
+            val delta = withContext(Dispatchers.Default) {
+                mergeMomentDelta(current, newRows, emptySet(), emptySet(), emptySet())
+            }
+            if (!activeAccount(account)) return@withLock false
+            paging.advance(page)
+            publishHistoryAvailability()
+            if (delta.moments !== current) {
+                publishMomentDelta(account, delta)
+                return@withLock true
+            }
+        }
+        false
+    }
+
     private var cacheClearJob: Job? = null
     private var historyCursor: LocketApiClient.HistoryCursor? = null
     private val feedSyncLock = Mutex()
@@ -151,8 +226,9 @@ class LocketViewModel(
 
     // Independent cursor: calendar queries own posts only and never advance
     // the friends-feed pagination cursor.
-    fun loadOwnHistory() {
-        if (!_isLoggedIn.value || _ownHistoryLoading.value || !_ownHistoryHasMore.value) return
+    fun loadOwnHistory(verifyRecent: Boolean = false) {
+        if (!_isLoggedIn.value || _ownHistoryLoading.value ||
+            (if (verifyRecent) !serverOwnHasMore else !_ownHistoryHasMore.value)) return
         _ownHistoryLoading.value = true
         _ownHistoryError.value = null
         val account = sessionManager.currentUser.uid
@@ -160,6 +236,9 @@ class LocketViewModel(
             try {
                 cacheReady.await()
                 if (!activeAccount(account)) return@launch
+                cacheClearJob?.join()
+                if (!verifyRecent && loadCachedHistory(account, ownOnly = true)) return@launch
+                if (!activeAccount(account) || !serverOwnHasMore) return@launch
                 historyReads.track { outdated ->
                     val page = apiClient.fetchHistoryPage(ownHistoryCursor, ownOnly = true).getOrThrow()
                     if (!_isLoggedIn.value || account != sessionManager.currentUser.uid) return@track
@@ -174,7 +253,8 @@ class LocketViewModel(
                     if (next != null && next == ownHistoryCursor) error("Máy chủ trả lại cùng con trỏ")
                     ownHistoryCursor = next
                     _ownHistoryCoveredThrough.value = next?.let { java.time.Instant.parse(it.date).epochSecond }
-                    _ownHistoryHasMore.value = next != null
+                    serverOwnHasMore = next != null
+                    publishHistoryAvailability()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -368,13 +448,12 @@ class LocketViewModel(
     private suspend fun knownMomentNames(incoming: List<Moment>): List<Moment> {
         val friends = _friends.value
         val own = _currentUser.value
-        val current = _moments.value
         return withContext(Dispatchers.Default) {
             val byOwner = if (incoming.size > 1) friends.associateBy { it.uid } else null
-            val byId = if (incoming.size > 1) current.associateBy { it.id } else null
+            val byId = momentIndex.value
             incoming.map { m ->
                 val friend = if (byOwner == null) friends.firstOrNull { it.uid == m.userUid } else byOwner[m.userUid]
-                val prior = if (byId == null) current.firstOrNull { it.id == m.id } else byId[m.id]
+                val prior = byId[m.id]
                 val name = when {
                     m.userUid == own.uid -> own.displayName
                     friend != null && friend.displayName != friend.uid -> friend.displayName
@@ -417,7 +496,12 @@ class LocketViewModel(
         if (!changed && tombstones.isEmpty() && !widgetChanged) return
         cache.saveMomentChanges(account, before, updated, tombstones)
         if (!activeAccount(account)) return
-        if (changed) _moments.value = updated
+        if (changed) {
+            val previous = momentIndex.value
+            val updates = updated.filter { previous[it.id] != it }
+            val kept = updated.mapTo(HashSet()) { it.id }
+            publishMomentDelta(account, MomentDelta(updated, updates, before.mapNotNullTo(HashSet()) { it.id.takeUnless(kept::contains) }))
+        }
         if (widgetChanged || changed) LocketWidgetUpdater.updateAll(LocketApplication.instance)
     }
 
@@ -433,13 +517,18 @@ class LocketViewModel(
         momentWriteLock.withLock {
             if (!activeAccount(account)) return
             deletedMomentIds.addAll(tombstones)
+            if (tombstones.isNotEmpty()) _cachedChatAttachments.update { it - tombstones }
             if (live) historyReads.invalidate(incoming, tombstones)
             val accepted = if (outdated.isEmpty()) incoming else incoming.filter { it.id !in outdated }
             val current = _moments.value
             val deleted = deletedMomentIds.toSet()
             val hidden = hiddenFriendUids.toSet()
+            val index = momentIndex.value
+            val cold = accepted.mapNotNullTo(HashSet()) { if (index[it.id] == null && it.id !in deleted) it.id else null }
+            val persisted = if (cold.isEmpty()) emptyMap() else cache.momentsByIds(cold)
+            if (!activeAccount(account)) return
             val delta = withContext(Dispatchers.Default) {
-                mergeMomentDelta(current, accepted, tombstones, deleted, hidden)
+                mergeMomentDelta(current, accepted, tombstones, deleted, hidden, persisted)
             }
             if (!activeAccount(account)) return
             val changed = delta.moments !== current
@@ -447,9 +536,9 @@ class LocketViewModel(
                 !sessionManager.hasWidgetMoment(account)
             if (!changed && delta.deleted.isEmpty() && !widgetChanged) return
             withContext(kotlinx.coroutines.NonCancellable) {
-                cache.applyMomentChanges(account, delta.upserts, delta.deleted, delta.moments.firstOrNull(), widgetChanged)
+                cache.applyMomentChanges(account, delta.upserts.filter { it != persisted[it.id] }, delta.deleted, delta.moments.firstOrNull(), widgetChanged)
                 if (activeAccount(account)) {
-                    if (changed) _moments.value = delta.moments
+                    if (changed) publishMomentDelta(account, delta)
                     if (changed || widgetChanged) LocketWidgetUpdater.updateAll(LocketApplication.instance)
                 }
             }
@@ -459,12 +548,18 @@ class LocketViewModel(
     private suspend fun removeMomentsFromCache(
         account: String,
         tombstones: Set<String> = emptySet(),
+        hiddenOwner: String? = null,
         predicate: (Moment) -> Boolean
     ) {
         cacheReady.await()
         cacheClearJob?.join()
         momentWriteLock.withLock {
             if (activeAccount(account)) {
+                if (hiddenOwner != null) {
+                    _cachedChatAttachments.update { rows -> rows.filterValues { it.userUid != hiddenOwner } }
+                    cache.deleteMomentsByOwner(account, hiddenOwner)
+                }
+                if (tombstones.isNotEmpty()) _cachedChatAttachments.update { it - tombstones }
                 val updated = withContext(Dispatchers.Default) { _moments.value.filterNot(predicate) }
                 if (activeAccount(account)) persistMoments(account, updated, tombstones)
             }
@@ -480,6 +575,8 @@ class LocketViewModel(
             try {
                 cacheReady.await()
                 if (!activeAccount(account)) return@launch
+                cacheClearJob?.join()
+                if (loadCachedHistory(account, ownOnly = false) || !activeAccount(account) || !serverFeedHasMore) return@launch
                 historyReads.track { outdated ->
                     val page = apiClient.fetchHistoryPage(historyCursor).getOrThrow()
                     if (!_isLoggedIn.value || account != sessionManager.currentUser.uid) return@track
@@ -506,7 +603,8 @@ class LocketViewModel(
                         _historyError.value = "Máy chủ trả lại cùng con trỏ lịch sử"
                     } else {
                         historyCursor = next
-                        _historyHasMore.value = next != null
+                        serverFeedHasMore = next != null
+                        publishHistoryAvailability()
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -522,8 +620,8 @@ class LocketViewModel(
     private val _selectedFriend = MutableStateFlow<Friend?>(null)
     val selectedFriend: StateFlow<Friend?> = _selectedFriend.asStateFlow()
 
-    val filteredMoments: StateFlow<List<Moment>> = combine(_moments, _selectedFriend) { moments, friend ->
-        if (friend == null) moments else moments.filter { it.userUid == friend.uid }
+    val filteredMoments: StateFlow<List<Moment>> = combine(_moments, _momentIndex, _selectedFriend) { moments, index, friend ->
+        if (friend == null) moments else index.byOwner(friend.uid)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, _moments.value)
 
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
@@ -559,6 +657,9 @@ class LocketViewModel(
     val isChatLoading: StateFlow<Boolean> = _isChatLoading.asStateFlow()
 
     private var chatMessagesJob: Job? = null
+    private var chatAttachmentsJob: Job? = null
+    private val _cachedChatAttachments = MutableStateFlow<Map<String, Moment>>(emptyMap())
+    internal val cachedChatAttachments = _cachedChatAttachments.asStateFlow()
     private val chatStart = MutableStateFlow(LocketCache.ChatCursor(Long.MIN_VALUE, ""))
     private var chatHasOlderCache = false
     private val chatTombstones = mutableMapOf<String, MutableSet<String>>()
@@ -700,9 +801,10 @@ class LocketViewModel(
                     if (!activeAccount(account)) return@track
                     lastFeedRefreshAt = now()
                     // Initialize pagination once from the same query; don't fetch page 1 twice.
-                    if (historyCursor == null && _historyHasMore.value && historyJob?.isActive != true) {
+                    if (historyCursor == null && serverFeedHasMore && historyJob?.isActive != true) {
                         historyCursor = page.nextPageToken
-                        _historyHasMore.value = page.nextPageToken != null
+                        serverFeedHasMore = page.nextPageToken != null
+                        publishHistoryAvailability()
                         _historyError.value = null
                     }
                 }
@@ -968,7 +1070,7 @@ class LocketViewModel(
                             }
                         }
                     }
-                    launch { if (ownHistoryCursor == null && _ownHistoryCoveredThrough.value == null && _ownHistoryHasMore.value) loadOwnHistory() }
+                    launch { if (ownHistoryCursor == null && _ownHistoryCoveredThrough.value == null && serverOwnHasMore) loadOwnHistory(verifyRecent = true) }
                     launch { refreshFriendsNow(account) }
                     launch { refreshConversations(force = false) }
                 }
@@ -1062,6 +1164,8 @@ class LocketViewModel(
         chatPollJob?.cancel()
         chatMessagesJob?.cancel()
         chatOlderJob?.cancel()
+        chatAttachmentsJob?.cancel()
+        _cachedChatAttachments.value = emptyMap()
         activeFriendUid = null
         _activeConversationId.value = null
         _chatMessages.value = emptyList()
@@ -1108,6 +1212,22 @@ class LocketViewModel(
                     } catch (e: Exception) {
                         android.util.Log.w("LocketChat", "Cache observation failed: " + e.javaClass.simpleName)
                     } finally { first.cancel() }
+                }
+                chatAttachmentsJob = viewModelScope.launch {
+                    _chatMessages.collectLatest { messages ->
+                        if (!activeAccount(account) || _activeConversationId.value != id) return@collectLatest
+                        val ids = messages.mapNotNullTo(HashSet()) { it.replyMomentUid }
+                        val already = _cachedChatAttachments.value.filterKeys { it in ids }
+                        val missing = ids.filterNot { it in already || _momentIndex.value[it] != null }
+                        val fetched = try { cache.momentsByIds(missing) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { emptyMap() }
+                        if (activeAccount(account) && _activeConversationId.value == id) {
+                            _cachedChatAttachments.value = (already + fetched).filterValues {
+                                it.id !in deletedMomentIds && it.userUid !in hiddenFriendUids
+                            }
+                        }
+                    }
                 }
                 val saved = first.await()
                 val recentlyRefreshed = chatRefreshedAt[id]?.let { now() - it < 15_000L } == true
@@ -1225,7 +1345,7 @@ class LocketViewModel(
         val yesterday = now.atZone(zone).toLocalDate().minusDays(1)
         val previous = yesterday.minusDays(1)
         // Only infer missing days after a server history page covers the interval.
-        if (_ownHistoryHasMore.value && (_ownHistoryCoveredThrough.value ?: Long.MAX_VALUE) > previous.atStartOfDay(zone).toEpochSecond()) return null
+        if (serverOwnHasMore && (_ownHistoryCoveredThrough.value ?: Long.MAX_VALUE) > previous.atStartOfDay(zone).toEpochSecond()) return null
         val timestamps = moments.filter { it.userUid == owner && !it.isLocal }.map { it.timestampSeconds }.toLongArray()
         val native = RustLocketCore.recoveryDate(timestamps, now.toEpochMilli(), zone.id)
         val candidate = native ?: run {
@@ -1834,7 +1954,7 @@ class LocketViewModel(
             if (!activeAccount(account)) return@launch
             if (res.isSuccess) {
                 hiddenFriendUids.add(userUid)
-                removeMomentsFromCache(account) { it.userUid == userUid }
+                removeMomentsFromCache(account, hiddenOwner = userUid) { it.userUid == userUid }
                 val updatedFriends = _friends.value.filter { it.uid != userUid }
                 _friends.value = updatedFriends
                 cache.saveFriends(updatedFriends)
@@ -2009,7 +2129,7 @@ class LocketViewModel(
             if (!activeAccount(account)) return@launch
             if (res.isSuccess) {
                 hiddenFriendUids.add(userUid)
-                removeMomentsFromCache(account) { it.userUid == userUid }
+                removeMomentsFromCache(account, hiddenOwner = userUid) { it.userUid == userUid }
                 onSuccess()
             } else {
                 onError(res.exceptionOrNull()?.message ?: "Lỗi ẩn bạn bè")
@@ -2138,9 +2258,14 @@ class LocketViewModel(
         ownHistoryJob?.cancel()
         ownHistoryCursor = null
         _ownHistoryLoading.value = false
+        cachedOwn.reset()
+        serverOwnHasMore = true
         _ownHistoryHasMore.value = true
         _ownHistoryError.value = null
         _ownHistoryCoveredThrough.value = null
+        _displayOwnCoveredThrough.value = null
+        cachedFeed.reset()
+        serverFeedHasMore = true
         historyJob?.cancel()
         historyCursor = null
         _historyHasMore.value = true
@@ -2174,7 +2299,7 @@ class LocketViewModel(
         _blockedUsers.value = emptyList()
         deletedMomentIds.clear()
         hiddenFriendUids.clear()
-        _moments.value = emptyList()
+        replaceMomentSnapshot(emptyList())
         _conversations.value = emptyList()
     }
 
@@ -2194,12 +2319,12 @@ class LocketViewModel(
                         val conversationsTask = async { cache.observeConversations().first() }
                         momentWriteLock.withLock {
                             if (!activeAccount(startupAccount)) return@withLock
-                            val saved = cache.readCachedMoments { first ->
-                                if (activeAccount(startupAccount) && first.isNotEmpty()) _moments.value = first
-                            }
+                            val page = cache.readMomentPage()
                             if (!activeAccount(startupAccount)) return@withLock
-                            _moments.value = saved
-                            sessionManager.saveWidgetMoment(startupAccount, saved.firstOrNull())
+                            cachedFeed.advance(page)
+                            replaceMomentSnapshot(page.rows)
+                            publishHistoryAvailability()
+                            sessionManager.saveWidgetMoment(startupAccount, page.rows.firstOrNull())
                         }
                         if (activeAccount(startupAccount)) {
                             _friends.value = friendsTask.await()

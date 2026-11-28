@@ -1,49 +1,16 @@
 package com.locket.app.ui.screens
 
 import com.locket.app.model.Moment
+import com.locket.app.ui.MomentIndex
+import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
-import java.util.Calendar
-import java.util.GregorianCalendar
-import java.util.TimeZone
 
-/** Feed order is already newest-first. Calendar cells use the first moment of each day. */
-internal class HistoryIndex private constructor(
-    val moments: List<Moment>,
-    private val months: Map<Int, Array<Moment?>>,
-    val oldestMonth: YearMonth?
-) {
+internal class HistoryIndex(private val index: MomentIndex, private val owner: String) {
+    val moments: List<Moment> get() = index.byOwner(owner)
+    val oldestMonth: YearMonth? get() = index.oldestDay(owner)?.let(YearMonth::from)
+
     fun moment(year: Int, month: Int, day: Int): Moment? =
-        months[monthKey(year, month)]?.getOrNull(day - 1)
-
-    companion object {
-        private fun monthKey(year: Int, month: Int) = year * 12 + month - 1
-
-        fun build(feed: List<Moment>, owner: String, zone: ZoneId): HistoryIndex {
-            if (owner.isBlank()) return HistoryIndex(emptyList(), emptyMap(), null)
-            val moments = ArrayList<Moment>()
-            val months = HashMap<Int, Array<Moment?>>()
-            val calendar = GregorianCalendar(TimeZone.getTimeZone(zone.id))
-            var oldest: YearMonth? = null
-            var oldestKey = Int.MAX_VALUE
-            for (moment in feed) {
-                if (moment.userUid != owner) continue
-                moments.add(moment)
-                calendar.timeInMillis = moment.timestampSeconds * 1000
-                val year = calendar.get(Calendar.YEAR)
-                val month = calendar.get(Calendar.MONTH) + 1
-                val dayOffset = calendar.get(Calendar.DAY_OF_MONTH) - 1
-                val key = monthKey(year, month)
-                val days = months.getOrPut(key) { arrayOfNulls(31) }
-                if (days[dayOffset] == null) days[dayOffset] = moment
-                if (key < oldestKey) {
-                    oldestKey = key
-                    oldest = YearMonth.of(year, month)
-                }
-            }
-            return HistoryIndex(moments, months, oldest)
-        }
-    }
+        if (day in 1..YearMonth.of(year, month).lengthOfMonth()) index.onDay(owner, LocalDate.of(year, month, day)) else null
 }
 
 internal fun historyPhotos(history: List<Moment>, selected: Moment): List<Moment> {

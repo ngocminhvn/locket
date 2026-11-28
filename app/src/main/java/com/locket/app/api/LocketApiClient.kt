@@ -5,13 +5,13 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.locket.app.model.UploadCaption
+import com.locket.app.model.momentAge
 import com.locket.app.model.momentMissingFields
 import com.locket.app.model.ChatMessage
 import com.locket.app.model.Conversation
 import com.locket.app.model.Friend
 import com.locket.app.model.FriendRequest
 import com.locket.app.model.RecommendedFriend
-import com.locket.app.model.MessageReaction
 import com.locket.app.model.Moment
 import com.locket.app.model.User
 import com.locket.app.rust.RustLocketCore
@@ -64,27 +64,10 @@ class LocketApiClient(
         val db = "projects/locket-4252a/databases/locket"
         realtime.listen(db, "$db/documents/history/$account", "entries", "date", 24, checkNotNull(getToken())).collect { event ->
             val records = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                event.documents.map { parseLiveMoment(it) }
+                parseRealtimeMoments(event.documents)
             }
             emit(LiveDelta(records, event.deletedIds, event.ready))
         }
-    }
-
-    private fun parseLiveMoment(doc: com.google.firestore.v1.Document): Moment {
-        val fields = ProtoFields(doc.fieldsMap)
-        val id = fields.text("canonical_uid").ifBlank { doc.name.substringAfterLast('/') }
-        val owner = fields.text("user")
-        val thumb = fields.text("thumbnail_url")
-        val time = requireNotNull(fields.timestamp("date")) { "Missing realtime moment timestamp" }.epochSecond
-        require(id.isNotBlank() && owner.isNotBlank() && thumb.isNotBlank()) { "Incomplete realtime moment" }
-        val overlays = fields.overlays()
-        val raw = overlays?.toString() ?: "[]"
-        val decoded = com.locket.app.model.CaptionOverlays.fromPayload(raw, overlays)
-        return Moment(id = id, userUid = owner, userName = "", thumbnailUrl = thumb,
-            videoUrl = fields.text("video_url").ifBlank { null }, caption = fields.text("caption"),
-            timestampSeconds = time, timeAgo = formatMomentAge(time), md5 = fields.text("md5"),
-            overlaysJson = raw, missingFields = momentMissingFields(fields::hasField))
-            .also { it.setDecodedOverlay(decoded) }
     }
 
     fun listenChat(account: String, conversationId: String): kotlinx.coroutines.flow.Flow<LiveDelta<ChatMessage>> = kotlinx.coroutines.flow.flow {
@@ -92,16 +75,8 @@ class LocketApiClient(
         val db = "projects/locket-4252a/databases/(default)"
         realtime.listen(db, "$db/documents/conversations/$conversationId", "messages", "created_at", 100, checkNotNull(getToken())).collect { event ->
             val delta = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val records = ArrayList<ChatMessage>(event.documents.size)
-                val deleted = event.deletedIds.toMutableSet()
-                for (doc in event.documents) {
-                    val id = doc.name.substringAfterLast('/')
-                    val fields = ProtoFields(doc.fieldsMap)
-                    val message = parseChatMessage(id, fields, conversationId, account, strict = true)
-                    if (message != null) records.add(message)
-                    else if (fields.hasValue("deleted_moment")) deleted.add(id)
-                }
-                LiveDelta(records, deleted, event.ready)
+                val records = parseRealtimeChat(event.documents, conversationId, account)
+                LiveDelta(records.messages, event.deletedIds + records.removedAttachments, event.ready)
             }
             emit(delta)
         }
@@ -1458,15 +1433,7 @@ class LocketApiClient(
         }
     }
 
-    private fun formatMomentAge(timestamp: Long): String {
-        val diff = ((System.currentTimeMillis() / 1000) - timestamp).coerceAtLeast(0)
-        return when {
-            diff < 60 -> "vừa xong"
-            diff < 3600 -> "${diff / 60}m"
-            diff < 86400 -> "${diff / 3600}h"
-            else -> "${diff / 86400}d"
-        }
-    }
+    private fun formatMomentAge(timestamp: Long): String = momentAge(System.currentTimeMillis() / 1000, timestamp)
 
     // Firestore REST wraps each nested field in its Value representation.
     private fun unwrapFirestore(value: JsonElement): JsonElement {
@@ -2618,31 +2585,6 @@ class LocketApiClient(
         val fields = asObj(doc, "fields") ?: return null
         val id = optString(doc, "name").substringAfterLast('/')
         return parseChatMessage(id, RestFields(fields), conversationId, myUid)
-    }
-
-    private fun parseChatMessage(
-        id: String, fields: FirestoreFields, conversationId: String, myUid: String, strict: Boolean = false
-    ): ChatMessage? {
-        val body = fields.text("body")
-        val sender = fields.text("sender")
-        val createdAtMs = fields.timestamp("created_at")?.toEpochMilli()
-        if (id.isBlank() || createdAtMs == null) {
-            require(!strict) { "Incomplete realtime chat message" }
-            return null
-        }
-        val thumbnailUrl = fields.text("thumbnail_url").takeIf { it.isNotBlank() && !fields.hasValue("deleted_moment") }
-        if (body.isBlank() && thumbnailUrl == null) return null
-
-        val reactions = fields.maps("reactions").mapNotNull { reaction ->
-            val who = reaction.text("sender")
-            val emoji = reaction.text("emoji")
-            if (who.isBlank() || emoji.isBlank()) null
-            else MessageReaction(who, emoji, reaction.timestamp("created_at")?.toEpochMilli() ?: 0L)
-        }
-
-        return ChatMessage(id, conversationId, sender, sender.isNotBlank() && sender == myUid, body,
-            createdAtMs, fields.text("client_token").ifBlank { null }, fields.text("reply_moment").ifBlank { null },
-            thumbnailUrl, reactions)
     }
 
     private fun parseFirebaseError(respStr: String): String {

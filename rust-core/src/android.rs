@@ -347,3 +347,16 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_recoveryDateNativ
     };
     crate::streak::recovery_date(&values, now, &zone).unwrap_or(0)
 }
+
+#[cfg(feature = "realtime-benchmark")]
+#[no_mangle]
+pub extern "system" fn Java_com_locket_app_api_RealtimeNativeProbe_decodeNative(
+    mut env: JNIEnv<'_>,
+    _this: JObject<'_>,
+    input: JByteArray<'_>,
+    chat: jni::sys::jboolean,
+) -> jbyteArray {
+    let result = input_bytes(&env, &input)
+        .and_then(|bytes| crate::realtime_proto::decode(&bytes, chat != 0));
+    return_bytes(&mut env, result)
+}

@@ -1,0 +1,56 @@
+package com.locket.app.api
+
+import com.google.firestore.v1.Document
+import com.google.firestore.v1.DocumentChange
+import com.google.firestore.v1.DocumentDelete
+import com.google.firestore.v1.DocumentRemove
+import com.google.firestore.v1.ExistenceFilter
+import com.google.firestore.v1.ListenResponse
+import com.google.firestore.v1.TargetChange
+import com.google.firestore.v1.Value
+import org.junit.Assert.*
+import org.junit.Test
+
+class FirestoreListenStateTest {
+    private val document = Document.newBuilder().setName("fixture/path-id")
+        .putFields("canonical_uid", Value.newBuilder().setStringValue("canonical").build()).build()
+
+    @Test fun resetAndReconnectPublishOnlyTheNewSnapshot() {
+        val state = FirestoreListenState(bounded = true)
+        assertNull(state.accept(change(document)))
+        assertEquals(listOf(document), state.accept(target(TargetChange.TargetChangeType.CURRENT))?.documents)
+        val stale = document.toBuilder().setName("fixture/stale").build()
+        assertEquals(listOf(stale), state.accept(change(stale))?.documents)
+        assertNull(state.accept(target(TargetChange.TargetChangeType.RESET)))
+        assertNull(state.accept(change(document)))
+        val refreshed = state.accept(target(TargetChange.TargetChangeType.CURRENT))
+        assertEquals(listOf(document), refreshed?.documents)
+        assertTrue(refreshed?.ready == true)
+        val mismatch = ListenResponse.newBuilder().setFilter(ExistenceFilter.newBuilder().setTargetId(1).setCount(2)).build()
+        assertThrows(IllegalStateException::class.java) { state.accept(mismatch) }
+        val freshRpc = FirestoreListenState(bounded = true)
+        assertTrue(freshRpc.accept(target(TargetChange.TargetChangeType.CURRENT))?.documents.orEmpty().isEmpty())
+    }
+
+    @Test fun evictionIsNotADeletionAndKnownDeleteUsesCanonicalId() {
+        val state = FirestoreListenState(bounded = true)
+        state.accept(change(document))
+        val deleted = ListenResponse.newBuilder().setDocumentDelete(DocumentDelete.newBuilder().setDocument(document.name)).build()
+        assertEquals(setOf("canonical"), state.accept(deleted)?.deletedIds)
+        state.accept(change(document))
+        val evicted = ListenResponse.newBuilder().setDocumentRemove(DocumentRemove.newBuilder().setDocument(document.name)).build()
+        assertNull(state.accept(evicted))
+        assertTrue(state.accept(target(TargetChange.TargetChangeType.CURRENT))?.documents.orEmpty().isEmpty())
+        val unbounded = FirestoreListenState(bounded = false)
+        unbounded.accept(change(document))
+        val removal = requireNotNull(unbounded.accept(evicted))
+        assertEquals(setOf("canonical"), removal.removedIds)
+        assertTrue(removal.deletedIds.isEmpty())
+    }
+
+    private fun change(doc: Document): ListenResponse = ListenResponse.newBuilder()
+        .setDocumentChange(DocumentChange.newBuilder().setDocument(doc).addTargetIds(1)).build()
+
+    private fun target(type: TargetChange.TargetChangeType): ListenResponse = ListenResponse.newBuilder()
+        .setTargetChange(TargetChange.newBuilder().setTargetChangeType(type).addTargetIds(1)).build()
+}

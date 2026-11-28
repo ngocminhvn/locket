@@ -73,16 +73,17 @@ fun HistoryScreen(
     sharedProfileAvatar: Boolean = false
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val allMoments by viewModel.moments.collectAsState()
+    val sharedIndex by viewModel.momentIndex.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     val todayAndZone = rememberHistoryDate()
     val (today, zone) = todayAndZone
-    val index = remember(allMoments, currentUser.uid, zone) { HistoryIndex.build(allMoments, currentUser.uid, zone) }
+    LaunchedEffect(zone) { viewModel.updateMomentIndexZone(zone) }
+    val index = remember(sharedIndex, currentUser.uid) { HistoryIndex(sharedIndex, currentUser.uid) }
     val moments = index.moments
     val historyLoading by viewModel.ownHistoryLoading.collectAsState()
     val historyHasMore by viewModel.ownHistoryHasMore.collectAsState()
     val historyError by viewModel.ownHistoryError.collectAsState()
-    val coveredThrough by viewModel.ownHistoryCoveredThrough.collectAsState()
+    val coveredThrough by viewModel.displayOwnCoveredThrough.collectAsState()
     var viewingMoment by remember { mutableStateOf<Moment?>(null) }
 
     val currentMonth = java.time.YearMonth.from(today)

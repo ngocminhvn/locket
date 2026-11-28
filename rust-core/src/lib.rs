@@ -19,3 +19,6 @@ mod weather;
 mod motion_photo;
 
 mod social;
+
+#[cfg(feature = "realtime-benchmark")]
+mod realtime_proto;
