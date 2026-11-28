@@ -128,7 +128,7 @@ object LocketWidgetUpdater {
             val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 150).takeIf { it > 0 } ?: 150
             val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 150).takeIf { it > 0 } ?: 150
             val side = minOf(width, height)
-            val scale = (side / 150f).coerceIn(0.75f, 2.2f)
+            val scale = side / 150f
             val avatarUrl = named?.let { friends[it.userUid]?.avatarUrl.orEmpty().ifBlank { it.userAvatarUrl } }.orEmpty()
             val countKey = "widget_new_count:$selection"
             val cachedCount = session.readAux(owner, countKey)
@@ -203,10 +203,13 @@ object LocketWidgetUpdater {
         // Same composition at every size: real avatar + caption pill, never a name or time.
         val avatar = loadBitmap(context, avatarUrl, 192)
         val inset = 8f * scale
-        val avatarDp = if (avatar != null) 32f * scale else 0f
-        val gapDp = if (avatar != null) 4f * scale else 0f
+        val avatarDp = if (avatar != null) 30f * scale else 0f
+        val gapDp = if (avatar != null) 6f * scale else 0f
+        val bitmap = loadBitmap(context, latest.thumbnailUrl)
         val caption = WidgetCaptionRenderer.render(context, latest,
-            (width - 2 * inset - avatarDp - gapDp).coerceAtLeast(24f), scale)
+            (width - 2 * inset - avatarDp - gapDp).coerceAtLeast(1f), scale,
+            photo = bitmap, photoSide = width.toFloat(), left = inset + avatarDp + gapDp,
+            bottom = inset, avatarSize = avatarDp)
         val footer = buildFooter(context, avatar, caption, scale)
         views.setViewVisibility(R.id.widget_footer, if (footer == null) View.GONE else View.VISIBLE)
         if (footer != null) {
@@ -219,7 +222,6 @@ object LocketWidgetUpdater {
                 if (review != null) "${review.rating}/5 sao ${review.comment}".trim() else label)
         }
 
-        val bitmap = loadBitmap(context, latest.thumbnailUrl)
         if (bitmap != null) {
             views.setImageViewBitmap(R.id.widget_image, bitmap)
         } else {
@@ -236,14 +238,14 @@ object LocketWidgetUpdater {
         val canvas = android.graphics.Canvas(bitmap)
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         val center = size / 2f
-        paint.color = 0xFFFFD66E.toInt()
+        paint.color = 0xFFFFD052.toInt()
         canvas.drawCircle(center, center, center, paint)
-        paint.color = 0xFFF8C441.toInt()
-        canvas.drawCircle(center, center, center * 0.82f, paint)
-        paint.color = 0xFF322509.toInt()
+        paint.color = 0xFFFFBF16.toInt()
+        canvas.drawCircle(center, center, center * 0.84f, paint)
+        paint.color = 0xFF302309.toInt()
         paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
         paint.textAlign = android.graphics.Paint.Align.CENTER
-        paint.textSize = size * 0.55f
+        paint.textSize = size * 0.56f
         val text = count.toString()
         if (paint.measureText(text) > size * 0.68f) {
             paint.textSize *= size * 0.68f / paint.measureText(text)
@@ -255,8 +257,8 @@ object LocketWidgetUpdater {
     private fun buildFooter(context: Context, avatar: Bitmap?, caption: Bitmap?, scale: Float): Bitmap? {
         if (avatar == null && caption == null) return null
         val density = context.resources.displayMetrics.density
-        val avatarSize = if (avatar != null) (32f * scale * density).toInt().coerceAtLeast(1) else 0
-        val gap = if (avatar != null && caption != null) (4f * scale * density).toInt() else 0
+        val avatarSize = if (avatar != null) (30f * scale * density).toInt().coerceAtLeast(1) else 0
+        val gap = if (avatar != null && caption != null) (6f * scale * density).toInt() else 0
         val width = avatarSize + gap + (caption?.width ?: 0)
         val height = maxOf(avatarSize, caption?.height ?: 0)
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
