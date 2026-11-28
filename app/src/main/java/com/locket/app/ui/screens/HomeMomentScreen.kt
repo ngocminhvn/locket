@@ -294,7 +294,24 @@ fun HomeMomentScreen(
             MomentActionsSheet(currentMoment, currentMoment.userUid == currentUser.uid,
                 onDismiss = { menuAction = null }, onAction = { menuAction = it })
         }
-        if (menuAction != null && menuAction != "menu" && currentMoment != null) {
+        if (menuAction == "delete" && currentMoment != null) {
+            val moment = currentMoment
+            var deleting by remember(moment.id) { mutableStateOf(false) }
+            DeleteMomentDialog("Xóa khoảnh khắc?", deleting, onDismiss = { menuAction = null }) { globally ->
+                deleting = true
+                viewModel.deleteMoment(moment, globally,
+                    onSuccess = {
+                        deleting = false
+                        menuAction = null
+                        Toast.makeText(context, "Đã xóa khoảnh khắc", Toast.LENGTH_SHORT).show()
+                    },
+                    onError = { err ->
+                        deleting = false
+                        Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
+                    })
+            }
+        }
+        if (menuAction != null && menuAction != "menu" && menuAction != "delete" && currentMoment != null) {
             val moment = currentMoment
             val isOwn = moment.userUid == currentUser.uid
             val firstName = moment.userName.trim().substringBefore(' ').ifBlank { moment.userUid }
@@ -304,7 +321,6 @@ fun HomeMomentScreen(
                 title = {
                     Text(
                         text = when (menuAction) {
-                            "delete" -> "Xóa khoảnh khắc?"
                             "report" -> "Báo cáo khoảnh khắc?"
                             "hide" -> "Ẩn $firstName?"
                             "block" -> "Chặn $firstName?"
@@ -316,14 +332,6 @@ fun HomeMomentScreen(
                 },
                 text = {
                     when (menuAction) {
-                        // Y nghia 2 lua chon lay tu chuoi goc
-                        // delete_photo_globally_confirmation /
-                        // delete_photo_confirmation (xem ApiClient).
-                        "delete" -> Text(
-                            text = "Xóa cho mọi người: ảnh biến mất khỏi lịch sử của bạn và bạn bè không còn xem được nữa.\nChỉ xóa của mình: ảnh chỉ biến mất khỏi lịch sử của bạn, người khác vẫn xem được.",
-                            color = Color.White,
-                            fontSize = 15.sp
-                        )
                         "report" -> Text(
                             text = "Khoảnh khắc này sẽ được gửi đi để xem lại. Chủ sở hữu sẽ không được thông báo.",
                             color = Color.White,
@@ -344,40 +352,6 @@ fun HomeMomentScreen(
                 },
                 confirmButton = {
                     when (menuAction) {
-                        "delete" -> Row {
-                            TextButton(onClick = {
-                                viewModel.deleteMoment(
-                                    moment = moment,
-                                    deleteGlobally = false,
-                                    onSuccess = {
-                                        Toast.makeText(context, "Đã xóa khoảnh khắc khỏi lịch sử của bạn", Toast.LENGTH_SHORT).show()
-                                        menuAction = null
-                                    },
-                                    onError = { err ->
-                                        Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
-                                        menuAction = null
-                                    }
-                                )
-                            }) {
-                                Text("Chỉ xóa của mình", color = Color.White)
-                            }
-                            TextButton(onClick = {
-                                viewModel.deleteMoment(
-                                    moment = moment,
-                                    deleteGlobally = true,
-                                    onSuccess = {
-                                        Toast.makeText(context, "Đã xóa khoảnh khắc", Toast.LENGTH_SHORT).show()
-                                        menuAction = null
-                                    },
-                                    onError = { err ->
-                                        Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
-                                        menuAction = null
-                                    }
-                                )
-                            }) {
-                                Text("Xóa cho mọi người", color = LocketRed, fontWeight = FontWeight.Bold)
-                            }
-                        }
                         "report" -> TextButton(onClick = {
                             viewModel.reportMoment(
                                 moment = moment,

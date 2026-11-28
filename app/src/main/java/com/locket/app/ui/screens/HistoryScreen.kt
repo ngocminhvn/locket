@@ -605,17 +605,14 @@ fun MemoryDetailDialog(
                 shareOnly = onDelete == null, compact = true)
         }
         if (delete && onDelete != null) {
-            AlertDialog(onDismissRequest = { if (!deleting) delete = false }, containerColor = LocketModalBg,
-                title = { Text(if (active.videoUrl.isNullOrBlank()) "Xóa ảnh?" else "Xóa video?") },
-                text = { Text("Chỉ xóa khỏi lịch sử của bạn hoặc xóa cho mọi người.") },
-                confirmButton = { TextButton(enabled = !deleting, onClick = {
-                    deleting = true
-                    onDelete(active, true) { deleting = false; delete = false }
-                }) { Text("Xóa cho mọi người", color = LocketRed) } },
-                dismissButton = { TextButton(enabled = !deleting, onClick = {
-                    deleting = true
-                    onDelete(active, false) { deleting = false; delete = false }
-                }) { Text("Chỉ xóa của mình") } })
+            DeleteMomentDialog(
+                title = if (active.videoUrl.isNullOrBlank()) "Xóa ảnh?" else "Xóa video?",
+                busy = deleting,
+                onDismiss = { delete = false }
+            ) { globally ->
+                deleting = true
+                onDelete(active, globally) { deleting = false; delete = false }
+            }
         }
     }
 }

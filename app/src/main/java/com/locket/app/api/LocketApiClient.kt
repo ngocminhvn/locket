@@ -1608,15 +1608,48 @@ class LocketApiClient(
                     addProperty("delete_globally", deleteGlobally)
                 })
             }
-            val resp = callEndpoint("deleteMomentV2", payload)
-            val status = resp?.get("status")?.takeUnless { it.isJsonNull }?.asInt
-            val errors = resp?.get("errors")?.takeIf { it.isJsonArray }?.asJsonArray
-            if (status != null && status in 200..299 && (errors == null || errors.size() == 0) &&
-                resp?.has("error") != true && resp?.get("success")?.takeUnless { it.isJsonNull }?.asBoolean != false) {
-                Result.success(true)
-            } else {
-                Result.failure(Exception(callableError(resp, "Máy chủ chưa xác nhận xóa khoảnh khắc")))
+            val bytes = callEndpointBytes("deleteMomentV2", payload, propagateFailure = true, cancellable = true)
+                ?: error("Không nhận được phản hồi xóa")
+            val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
+                ?: error("Phản hồi xóa không hợp lệ")
+            val layers = mutableListOf(root)
+            var layer = root
+            repeat(4) {
+                val next = listOf("result", "data").firstNotNullOfOrNull { key ->
+                    layer.get(key)?.takeIf { it.isJsonObject }?.asJsonObject
+                }
+                if (next != null) {
+                    layers.add(next)
+                    layer = next
+                }
             }
+            fun JsonObject.flag(key: String): Boolean? = get(key)?.takeIf {
+                it.isJsonPrimitive && it.asJsonPrimitive.isBoolean
+            }?.asBoolean
+            val rejected = layers.any { obj ->
+                val status = obj.get("status")?.takeUnless { it.isJsonNull }
+                val invalidStatus = status != null && runCatching { status.asInt !in 200..299 }.getOrDefault(true)
+                val errors = obj.get("errors")
+                invalidStatus || obj.flag("success") == false ||
+                    obj.get("error")?.let { !it.isJsonNull } == true ||
+                    (errors != null && !errors.isJsonNull && (!errors.isJsonArray || errors.asJsonArray.size() > 0))
+            }
+            val confirmed = layers.any { obj ->
+                val status = obj.get("status")
+                runCatching { status != null && status.asInt in 200..299 }.getOrDefault(false) ||
+                    obj.flag("success") == true || obj.flag("result") == true || obj.flag("data") == true
+            }
+            if (!rejected && confirmed) Result.success(true)
+            else {
+                val detail = layers.asReversed().firstNotNullOfOrNull { obj ->
+                    runCatching { callableError(obj, "").takeIf { it.isNotBlank() } }.getOrNull()
+                }
+                android.util.Log.w("LocketApi", "deleteMomentV2 not confirmed; response keys=" +
+                    layers.joinToString("/") { it.keySet().joinToString(",") })
+                Result.failure(Exception(detail ?: "Máy chủ chưa xác nhận xóa khoảnh khắc"))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

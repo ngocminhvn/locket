@@ -266,38 +266,40 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
     ProfileSettingsRow(
         icon = { Icon(Icons.Default.TextFields, null, tint = Color(0xFFCCCCCC)) },
         title = "Kiểu chữ",
-        subtitle = "${fontStyle.label} · ${fontStyle.description}",
+        subtitle = fontStyle.description,
         trailing = { Icon(Icons.Default.ChevronRight, null, tint = LocketTextDim) },
         onClick = { showFontPicker = true }
     )
     if (showFontPicker) {
-        AlertDialog(
-            onDismissRequest = { showFontPicker = false },
-            containerColor = LocketModalBg,
-            title = { Text("Kiểu chữ", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showFontPicker = false }) {
+            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp), color = LocketModalBg) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Kiểu chữ", fontWeight = FontWeight.Bold, fontSize = 22.sp)
                     FontStyle.entries.forEach { style ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
+                        val selected = style == fontStyle
+                        Card(
+                            onClick = {
                                 FontStylePrefs.set(context, style)
                                 LocketWidgetUpdater.updateAll(context.applicationContext)
                                 showFontPicker = false
-                            }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = if (selected) LocketYellow.copy(alpha = 0.13f) else Color(0xFF29292B)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) LocketYellow else Color.Transparent)
                         ) {
-                            RadioButton(selected = style == fontStyle, onClick = null)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(style.label + " · " + style.description, fontFamily = fontFamilyFor(style), fontWeight = FontWeight.SemiBold)
-                                Text("Chào bạn! Khoảnh khắc hôm nay", fontFamily = fontFamilyFor(style), color = LocketTextDim, fontSize = 14.sp)
+                            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(style.label + " · " + style.description, fontFamily = fontFamilyFor(style), fontWeight = FontWeight.Bold)
+                                    Text("Chào bạn! Khoảnh khắc hôm nay", fontFamily = fontFamilyFor(style), color = LocketTextDim, fontSize = 14.sp)
+                                }
+                                RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = LocketYellow))
                             }
                         }
                     }
+                    TextButton(onClick = { showFontPicker = false }, modifier = Modifier.align(Alignment.End)) { Text("Đóng") }
                 }
-            },
-            confirmButton = { TextButton(onClick = { showFontPicker = false }) { Text("Đóng") } }
-        )
+            }
+        }
     }
 
     StreakRecoverySetting(viewModel)
