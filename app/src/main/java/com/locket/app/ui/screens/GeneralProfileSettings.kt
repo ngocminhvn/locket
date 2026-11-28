@@ -108,16 +108,16 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (kind == "birthday") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(month, { month = it.filter(Char::isDigit).take(2) }, label = { Text("Tháng") },
+                            LocketInputField(month, { month = it.filter(Char::isDigit).take(2) }, label = { Text("Tháng") },
                                 modifier = Modifier.weight(1f), enabled = !busy, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                            OutlinedTextField(day, { day = it.filter(Char::isDigit).take(2) }, label = { Text("Ngày") },
+                            LocketInputField(day, { day = it.filter(Char::isDigit).take(2) }, label = { Text("Ngày") },
                                 modifier = Modifier.weight(1f), enabled = !busy, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                         }
                     } else {
-                        OutlinedTextField(draft, { draft = it }, label = { Text(if (kind == "email") "Email mới" else "Số điện thoại (+84...)") },
+                        LocketInputField(draft, { draft = it }, label = { Text(if (kind == "email") "Email mới" else "Số điện thoại (+84...)") },
                             enabled = !busy && !codeSent, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = if (kind == "email") KeyboardType.Email else KeyboardType.Phone))
-                        if (kind == "phone" && codeSent) OutlinedTextField(code, { code = it.filter(Char::isDigit).take(8) },
+                        if (kind == "phone" && codeSent) LocketInputField(code, { code = it.filter(Char::isDigit).take(8) },
                             label = { Text("Mã xác nhận SMS") }, enabled = !busy, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     }
@@ -126,7 +126,7 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
                 }
             },
             confirmButton = {
-                TextButton(enabled = valid && !busy, onClick = {
+                Button(enabled = valid && !busy, colors = ButtonDefaults.buttonColors(containerColor = LocketYellow, contentColor = Color.Black), onClick = {
                     busy = true
                     error = null
                     scope.launch {
@@ -148,9 +148,9 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
                             }.onFailure { error = it.localizedMessage ?: "Không cập nhật được" }
                         } finally { busy = false }
                     }
-                }) { Text(if (kind == "phone" && !codeSent) "Gửi mã" else "Xác nhận", color = LocketYellow) }
+                }) { Text(if (kind == "phone" && !codeSent) "Gửi mã" else "Xác nhận", fontWeight = FontWeight.SemiBold) }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { editing = null }) { Text("Hủy") } }
+            dismissButton = { TextButton(enabled = !busy, onClick = { editing = null }) { Text("Hủy", color = Color.White) } }
         )
     }
     notice?.let { value ->
