@@ -565,14 +565,14 @@ internal fun rememberMomentReviewSlots(
         PhotoInfoDialog(bitmap, snapshotFile, preparedThumbnail, captureDetails) { infoOpen = false }
     }
     if (sheet) {
-        CaptionPickerSheet(onDismiss = { sheet = false }) {
+        CaptionPickerSheet(onDismiss = { sheet = false }, compact = true) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 4.dp)) {
                 Text("Chú thích", Modifier.align(Alignment.CenterHorizontally), color = Color.White,
                     fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(14.dp))
                 Text("General", color = Color.White.copy(alpha = 0.45f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CaptionChip("Aa Văn bản") { choose(CaptionKind.TEXT) }
                     CaptionChip("Review", icon = Icons.Default.Star, iconTint = LocketYellow) { choose(CaptionKind.REVIEW) }
@@ -616,7 +616,7 @@ internal fun rememberMomentReviewSlots(
                     Spacer(Modifier.height(8.dp))
                     CaptionChip("🌙 Goodnight", gradient = Brush.verticalGradient(listOf(Color(0xFF370C6F), Color(0xFF575CD4)))) { choose(CaptionKind.NIGHT) }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 Text("Thời tiết: Open-Meteo · Địa điểm: OpenStreetMap / Photon. Tọa độ được gửi khi mở Location.",
                     color = Color.White.copy(alpha = 0.46f), fontSize = 11.sp)
                 Spacer(Modifier.height(20.dp))
