@@ -2416,6 +2416,36 @@ class LocketApiClient(
     // UTILITY HELPERS
     // ==========================================
 
+    /** Read-only social browsing. Never create memberships or mark read implicitly. */
+    internal suspend fun fetchSocialData(endpoint: String, args: JsonObject, owner: String): Result<JsonObject> = withContext(Dispatchers.IO) {
+        try {
+            val kind = when (endpoint) {
+                "getGroupsState" -> 1
+                "getGroupMessages" -> 2
+                "getRollcallPosts" -> 3
+                else -> error("API không được hỗ trợ")
+            }
+            check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
+            val payload = JsonObject().apply { add("data", args) }
+            val bytes = callEndpointBytes(endpoint, payload, propagateFailure = true, cancellable = true)
+                ?: error("Không tải được dữ liệu")
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            check(bytes.size <= 16 * 1024 * 1024) { "Phản hồi quá lớn" }
+            val parsed = RustLocketCore.parseSocial(bytes, kind)
+            val data = if (parsed != null) gson.fromJson(parsed.toString(Charsets.UTF_8), JsonObject::class.java) else {
+                val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
+                val result = root.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: root
+                check(result.get("status")?.asInt == 200) { "Máy chủ từ chối hoặc chưa bật tính năng" }
+                val outer = result.getAsJsonObject("data") ?: error("Thiếu dữ liệu")
+                outer.get("data")?.takeIf { it.isJsonObject }?.asJsonObject ?: outer
+            }
+            val key = when (kind) { 1 -> "groups"; 2 -> "messages"; else -> "posts" }
+            check(data.get(key)?.isJsonArray == true) { "Phản hồi không đúng định dạng" }
+            Result.success(data)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
     private suspend fun callEndpoint(endpoint: String, payload: JsonObject): JsonObject? {
         val bytes = callEndpointBytes(endpoint, payload) ?: return null
         return try {

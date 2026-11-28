@@ -298,3 +298,13 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_snowParamsNative(
     if env.set_float_array_region(&array, 0, &values).is_err() { return std::ptr::null_mut(); }
     array.into_raw()
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseSocialNative(
+    mut env: JNIEnv<'_>, _this: JObject<'_>, input: JByteArray<'_>, kind: jni::sys::jint,
+) -> jbyteArray {
+    let result = env.convert_byte_array(&input)
+        .map_err(|_| crate::CoreError::Invalid("cannot read social response"))
+        .and_then(|bytes| crate::social::parse(&bytes, kind));
+    return_bytes(&mut env, result)
+}

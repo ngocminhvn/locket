@@ -134,6 +134,8 @@ fun ProfileScreen(
     }
 
     val user by viewModel.currentUser.collectAsState()
+    val rollcallFriends by viewModel.friends.collectAsState()
+    var rollcallOpen by remember(user.uid) { mutableStateOf(false) }
     val isSyncing by viewModel.isSyncing.collectAsState()
     val blockedUsers by viewModel.blockedUsers.collectAsState()
     LaunchedEffect(user.uid) { if (user.uid.isNotBlank()) viewModel.refreshProfile() }
@@ -251,11 +253,11 @@ fun ProfileScreen(
                                     style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())))
                                 )
                             }
-                            .clickable { Toast.makeText(context, "Chọn ảnh Rollcall", Toast.LENGTH_SHORT).show() }
+                            .clickable { rollcallOpen = true }
                             .padding(horizontal = 14.dp, vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("CHỌN ẢNH", color = LocketYellow, style = profileTextStyle(14.sp, 18.sp, FontWeight.Bold))
+                        Text("XEM", color = LocketYellow, style = profileTextStyle(14.sp, 18.sp, FontWeight.Bold))
                     }
                 }
 
@@ -426,6 +428,8 @@ fun ProfileScreen(
         appearanceSheet?.let { page ->
             AppearanceSheet(page, viewModel, onDismiss = { appearanceSheet = null })
         }
+
+        if (rollcallOpen) RollcallBrowseDialog(viewModel, user.uid, rollcallFriends) { rollcallOpen = false }
 
         // Modals & Dialogs
         if (showQrModal) {

@@ -42,6 +42,12 @@ object RustLocketCore {
         return when { (read ?: 0L) >= created -> 2; (delivered ?: 0L) >= created -> 1; else -> 0 }
     }
 
+    private external fun parseSocialNative(response: ByteArray, kind: Int): ByteArray
+    internal fun parseSocial(response: ByteArray, kind: Int): ByteArray? {
+        if (!isAvailable) return null
+        return try { parseSocialNative(response, kind) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
     private external fun parseFeedNative(responseBody: ByteArray): ByteArray
     private external fun parseHistoryNative(responseBody: ByteArray, ownUid: String, ownOnly: Boolean, limit: Int): ByteArray
     private external fun parseChatNative(responseBody: ByteArray): ByteArray

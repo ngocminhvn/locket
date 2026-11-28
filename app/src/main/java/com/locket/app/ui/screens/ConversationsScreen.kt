@@ -49,6 +49,7 @@ fun ConversationsScreen(
     val currentUser by viewModel.currentUser.collectAsState()
 
     var localNewChatOpen by remember { mutableStateOf(false) }
+    var groupsOpen by remember(currentUser.uid) { mutableStateOf(false) }
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen
     fun setNewChatOpen(open: Boolean) {
         if (sharedNewChatOpen != null) onSharedNewChatChange(open) else localNewChatOpen = open
@@ -104,6 +105,9 @@ fun ConversationsScreen(
                     .weight(1f),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             ) {
+                item(key = "group_browser") {
+                    TextButton(onClick = { groupsOpen = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text("Trò chuyện nhóm") }
+                }
                 items(conversations, key = { it.id }) { conv ->
                     val unread = conv.unreadCount > 0
                     Row(
@@ -205,6 +209,8 @@ fun ConversationsScreen(
                 modifier = Modifier.size(24.dp)
             )
         }
+
+        if (groupsOpen) GroupsBrowseDialog(viewModel, currentUser.uid, friends) { groupsOpen = false }
 
         // New Chat Dialog
         if (showNewChatDialog) {

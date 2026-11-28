@@ -17,3 +17,5 @@ mod receipt;
 mod weather;
 
 mod motion_photo;
+
+mod social;
