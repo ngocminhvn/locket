@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -43,7 +44,8 @@ fun HomeGridScreen(
     onMomentClick: (Int) -> Unit,
     onNavigate: (String) -> Unit,
     onOpenFriends: () -> Unit,
-    onOpenProfile: () -> Unit
+    onOpenProfile: () -> Unit,
+    gridState: LazyGridState = rememberLazyGridState()
 ) {
     val moments by viewModel.filteredMoments.collectAsState()
     val friends by viewModel.friends.collectAsState()
@@ -53,7 +55,6 @@ fun HomeGridScreen(
     val historyHasMore by viewModel.historyHasMore.collectAsState()
     val historyError by viewModel.historyError.collectAsState()
     var showFriendFilter by remember { androidx.compose.runtime.mutableStateOf(false) }
-    val gridState = rememberLazyGridState()
     val cellPx = ((androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels - 12 * androidx.compose.ui.platform.LocalDensity.current.density) / 3).toInt().coerceAtLeast(1)
     LaunchedEffect(gridState, moments, cellPx) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collect { last ->
@@ -115,7 +116,7 @@ fun HomeGridScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                itemsIndexed(moments) { index, moment ->
+                itemsIndexed(moments, key = { _, moment -> moment.id }) { index, moment ->
                     Box(
                         modifier = Modifier
                             .aspectRatio(1.0f)
@@ -137,7 +138,7 @@ fun HomeGridScreen(
                 if (historyLoading || historyError != null) {
                     // 'item' khong co trong foundation 1.7 (BOM 2024.09.02) nen
                     // dung items(count = 1) thay the.
-                    items(1, span = { GridItemSpan(3) }) {
+                    items(1, key = { "history-loading-footer" }, span = { GridItemSpan(3) }) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
