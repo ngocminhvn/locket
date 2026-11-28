@@ -2302,7 +2302,8 @@ class LocketApiClient(
         // null = hom nay da ghi nhan roi, khong gui field.
         updateStreakForYyyymmdd: String? = null,
         expectedUid: String,
-        restoreStreakForYyyymmdd: Int? = null
+        restoreStreakForYyyymmdd: Int? = null,
+        selfOnly: Boolean = false
     ): PostResult = withContext(Dispatchers.IO) {
         val owner = getUid()
         val token = getToken()
@@ -2320,7 +2321,7 @@ class LocketApiClient(
             val innerData = JsonObject().apply {
                 addProperty("thumbnail_url", thumbnailUrl)
                 if (caption.caption.isNotBlank()) addProperty("caption", caption.caption)
-                add("recipients", gson.toJsonTree(recipients))
+                MomentAudience.write(this, expectedUid, recipients, selfOnly)
                 if (caption.overlays.size() > 0) add("overlays", caption.overlays)
                 addProperty("md5", md5)
                 if (!videoUrl.isNullOrBlank()) addProperty("video_url", videoUrl)

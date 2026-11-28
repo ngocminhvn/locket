@@ -23,7 +23,8 @@ internal data class StoredMomentUpload(
     var failure: String? = null,
     val overlaysJson: String = "[]",
     val restoreDate: Int? = null,
-    var mediaObjectId: String? = null
+    var mediaObjectId: String? = null,
+    val selfOnly: Boolean = false
 ) {
     val thumbnail: File get() = File(directory, "thumbnail")
     val video: File? get() = if (hasVideo) File(directory, "video.mp4") else null
@@ -38,10 +39,11 @@ internal class MomentUploadStore(private val filesDir: File) {
         return File(File(filesDir, "moment_uploads"), hash)
     }
 
-    fun create(id: Long, owner: String, video: File?, caption: String, recipients: List<String>, overlaysJson: String = "[]", restoreDate: Int? = null, writeThumbnail: (OutputStream) -> Unit): StoredMomentUpload {
+    fun create(id: Long, owner: String, video: File?, caption: String, recipients: List<String>, overlaysJson: String = "[]", restoreDate: Int? = null, selfOnly: Boolean = false, writeThumbnail: (OutputStream) -> Unit): StoredMomentUpload {
+        com.locket.app.api.MomentAudience.validate(owner, recipients, selfOnly)
         val dir = File(folder(owner), id.toString())
         check(dir.mkdirs()) { "Không tạo được hàng đợi gửi" }
-        val item = StoredMomentUpload(id, owner, dir, caption, recipients, video != null, overlaysJson = overlaysJson, restoreDate = restoreDate)
+        val item = StoredMomentUpload(id, owner, dir, caption, recipients, video != null, overlaysJson = overlaysJson, restoreDate = restoreDate, selfOnly = selfOnly)
         try {
             FileOutputStream(item.thumbnail).use { output ->
                 writeThumbnail(output)
@@ -74,6 +76,7 @@ internal class MomentUploadStore(private val filesDir: File) {
         val json = JSONObject().apply {
             put("id", item.id); put("owner", item.owner); put("caption", item.caption)
             put("recipients", JSONArray(item.recipients)); put("video", item.hasVideo)
+            put("sent_to_self_only", item.selfOnly)
             put("overlays", JSONArray(item.overlaysJson))
             put("restoreDate", item.restoreDate ?: JSONObject.NULL)
             put("thumbnailUrl", item.thumbnailUrl ?: JSONObject.NULL)
@@ -109,7 +112,9 @@ internal class MomentUploadStore(private val filesDir: File) {
                     json.optBoolean("attemptedPost"), false, optional(json, "failure"),
                     json.optJSONArray("overlays")?.toString() ?: "[]",
                     if (json.isNull("restoreDate")) null else json.getInt("restoreDate"),
-                    optional(json, "mediaObjectId"))
+                    optional(json, "mediaObjectId"),
+                    if (json.has("sent_to_self_only")) json.getBoolean("sent_to_self_only") else false)
+                com.locket.app.api.MomentAudience.validate(owner, item.recipients, item.selfOnly)
                 if (!item.thumbnail.isFile || item.thumbnail.length() == 0L ||
                     (item.hasVideo && item.video?.let { it.isFile && it.length() in 1L..com.locket.app.model.MomentVideoLimits.MAX_BYTES } != true)) {
                     item.failure = "Thiếu tệp của khoảnh khắc đã lưu; hãy bỏ mục này và chọn lại ảnh."

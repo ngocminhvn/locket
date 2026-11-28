@@ -814,6 +814,8 @@ fun CameraScreen(
             preparedThumbnail = prepared,
             videoFile = capturedVideo,
             friends = friends,
+            selfUid = currentUser.uid,
+            selfAvatarUrl = currentUser.profilePictureUrl,
             replyToFriend = replyToFriend,
             streak = ownStreak,
             isPosting = persistingUpload,
@@ -821,13 +823,13 @@ fun CameraScreen(
                 clearCapture()
                 viewModel.setReplyToFriend(null)
             },
-            onSend = { caption, recipients, overlaysJson ->
+            onSend = { caption, recipients, overlaysJson, selfOnly, expectedOwner ->
                 if (!persistingUpload) {
                     persistingUpload = true
                     val video = capturedVideo
                     scope.launch {
                         try {
-                            if (viewModel.enqueueMoment(bitmap, caption, recipients, video, prepared, overlaysJson)) {
+                            if (viewModel.enqueueMoment(bitmap, caption, recipients, video, prepared, overlaysJson, selfOnly = selfOnly, expectedOwner = expectedOwner)) {
                                 // Only dismiss after the exact upload payload is durable.
                                 transferred[0] = true
                                 clearCapture()

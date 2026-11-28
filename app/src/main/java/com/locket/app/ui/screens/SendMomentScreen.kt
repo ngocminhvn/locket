@@ -109,19 +109,22 @@ internal fun rememberMomentReviewSlots(
     preparedThumbnail: Deferred<ByteArray>? = null,
     videoFile: File?,
     friends: List<Friend>,
+    selfUid: String,
+    selfAvatarUrl: String,
     replyToFriend: Friend?,
     streak: Int,
     isPosting: Boolean,
     onCancel: () -> Unit,
-    onSend: (String, List<String>, String) -> Unit
+    onSend: (String, List<String>, String, Boolean, String) -> Unit
 ): MomentReviewSlots {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val recipientFriends = remember(friends, replyToFriend) {
-        (listOfNotNull(replyToFriend) + friends).filter { it.uid.isNotBlank() }.distinctBy { it.uid }
+    val recipientFriends = remember(friends, replyToFriend, selfUid) {
+        (listOfNotNull(replyToFriend) + friends).filter { it.uid.isNotBlank() && it.uid != selfUid }.distinctBy { it.uid }
     }
-    var sendAll by remember(bitmap) { mutableStateOf(replyToFriend == null) }
-    var selected by remember(bitmap) { mutableStateOf(listOfNotNull(replyToFriend?.uid).toSet()) }
+    var sendAll by remember(bitmap, selfUid) { mutableStateOf(replyToFriend == null) }
+    var selfOnly by remember(bitmap, selfUid) { mutableStateOf(false) }
+    var selected by remember(bitmap, selfUid) { mutableStateOf(listOfNotNull(replyToFriend?.uid).filter { it != selfUid }.toSet()) }
     var text by remember(bitmap) { mutableStateOf("") }
     var location by remember(bitmap) { mutableStateOf("") }
     var weather by remember(bitmap) { mutableStateOf(CaptionLocationData.recentWeather()?.label.orEmpty()) }
@@ -517,10 +520,18 @@ internal fun rememberMomentReviewSlots(
                 IconButton(onClick = onCancel, enabled = !isPosting && !saving, modifier = Modifier.size(56.dp)) {
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
-                val canSend = !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (sendAll || selected.isNotEmpty())
+                val canSend = !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty()))
                 Box(Modifier.size(98.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
-                    .clickable(enabled = canSend) { onSend(if (kind == CaptionKind.TEXT) text.trim() else "", if (sendAll) emptyList() else selected.toList(), com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString()) },
+                    .clickable(enabled = canSend) {
+                        val recipients = when {
+                            selfOnly -> listOf(selfUid)
+                            sendAll -> emptyList()
+                            else -> selected.toList()
+                        }
+                        onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
+                            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid)
+                    },
                     contentAlignment = Alignment.Center) {
                     if (isPosting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
                     else ReviewActionIcon(ReviewIcon.SEND, "Gửi", if (canSend) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
@@ -544,14 +555,23 @@ internal fun rememberMomentReviewSlots(
                 item(key = "all-recipients") {
                     RecipientAvatar("Tất cả", "", sendAll, true, !isPosting, itemWidth) {
                         sendAll = true
+                        selfOnly = false
+                        selected = emptySet()
+                    }
+                }
+                if (selfUid.isNotBlank()) item(key = "self-recipient") {
+                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth) {
+                        sendAll = false
+                        selfOnly = true
                         selected = emptySet()
                     }
                 }
                 items(recipientFriends, key = { it.uid }) { friend ->
                     RecipientAvatar(friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } },
-                        friend.avatarUrl, !sendAll && friend.uid in selected, false, !isPosting, itemWidth) {
-                        if (sendAll) {
+                        friend.avatarUrl, !sendAll && !selfOnly && friend.uid in selected, false, !isPosting, itemWidth) {
+                        if (sendAll || selfOnly) {
                             sendAll = false
+                            selfOnly = false
                             selected = setOf(friend.uid)
                         } else selected = if (friend.uid in selected) selected - friend.uid else selected + friend.uid
                     }

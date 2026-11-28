@@ -1351,10 +1351,14 @@ class LocketViewModel(
         videoFile: File?,
         preparedThumbnail: Deferred<ByteArray>?,
         overlaysJson: String = "[]",
-        restoreDate: Int? = null
+        restoreDate: Int? = null,
+        selfOnly: Boolean = false,
+        expectedOwner: String? = null
     ): Boolean = uploadRestoreLock.withLock {
         val owner = sessionManager.currentUser.uid
-        if (owner.isBlank() || !activeAccount(owner)) return@withLock false
+        if (owner.isBlank() || !activeAccount(owner) || (expectedOwner != null && expectedOwner != owner)) return@withLock false
+        com.locket.app.api.MomentAudience.validate(owner, recipients, selfOnly)
+        require(!selfOnly || restoreDate == null) { "Không thể dùng ảnh riêng tư để khôi phục chuỗi" }
         restoreUploadsLocked(owner)
         if (!activeAccount(owner) ||
             pendingUploads.size + failedUploads.size + (if (activeUpload != null) 1 else 0) >= 8) return@withLock false
@@ -1376,7 +1380,7 @@ class LocketViewModel(
         // composable is disposed. An accepted job must not get stranded.
         withContext(kotlinx.coroutines.NonCancellable) {
             val item = withContext(Dispatchers.IO) {
-                uploadStore.create(id, owner, videoFile, caption, recipients.toList(), overlaysJson, restoreDate) { output ->
+                uploadStore.create(id, owner, videoFile, caption, recipients.toList(), overlaysJson, restoreDate, selfOnly) { output ->
                     when {
                         bytes != null -> output.write(bytes)
                         videoFile == null -> encodeMomentThumbnail(bitmap, output)
@@ -1471,6 +1475,7 @@ class LocketViewModel(
     }
 
     private suspend fun uploadQueuedMoment(item: StoredMomentUpload) {
+        com.locket.app.api.MomentAudience.validate(item.owner, item.recipients, item.selfOnly)
         val webp = item.video == null
         val caption = UploadCaption.validate(item.caption, item.overlaysJson)
         check(activeAccount(item.owner) && apiClient.ensureFreshToken() && activeAccount(item.owner)) { "Phiên đăng nhập không hợp lệ" }
@@ -1513,7 +1518,8 @@ class LocketViewModel(
             videoUrl = item.videoUrl,
             updateStreakForYyyymmdd = streak,
             expectedUid = item.owner,
-            restoreStreakForYyyymmdd = item.restoreDate
+            restoreStreakForYyyymmdd = item.restoreDate,
+            selfOnly = item.selfOnly
         )
         check(post.success) { post.errorMessage ?: "Lỗi đăng khoảnh khắc" }
         if (activeAccount(item.owner)) {
