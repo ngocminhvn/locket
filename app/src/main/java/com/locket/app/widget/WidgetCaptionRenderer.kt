@@ -20,7 +20,11 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    fun render(context: Context, moment: Moment, maxWidth: Float, widgetScale: Float): Bitmap? {
+    fun render(
+        context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
+        photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
+        bottom: Float = 0f, avatarSize: Float = 0f
+    ): Bitmap? {
         val data = moment.overlay
         val type = data?.kind.orEmpty()
         val rating = data?.rating ?: 0f
@@ -48,20 +52,25 @@ internal object WidgetCaptionRenderer {
         if (!review && label.isBlank()) return null
         val scale = context.resources.displayMetrics.density * widgetScale
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 12f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             this.color = 0xFFFFFFFF.toInt()
         }
         val limit = (maxWidth / widgetScale).coerceAtLeast(12f)
         val clipped = TextUtils.ellipsize(label, paint, (limit - 16f).coerceAtLeast(1f), TextUtils.TruncateAt.END).toString()
         val width = (if (review) maxOf(100f, paint.measureText(clipped) + 16f) else paint.measureText(clipped) + 16f).coerceIn(12f, limit)
-        val height = if (review && comment.isNotBlank()) 38f else 24f
-        val bitmap = Bitmap.createBitmap((width * scale).toInt(), (height * scale).toInt(), Bitmap.Config.ARGB_8888)
+        val height = if (review && comment.isNotBlank()) 42f else 30f
+        val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         bitmap.density = context.resources.displayMetrics.densityDpi
         val canvas = Canvas(bitmap)
         canvas.scale(scale, scale)
+        if (photo != null && photoSide > 0f) {
+            val captionHeight = height * widgetScale
+            val top = photoSide - bottom - (maxOf(avatarSize, captionHeight) + captionHeight) / 2f
+            drawBackdrop(canvas, photo, photoSide, left, top, width, height, widgetScale)
+        }
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (review) 0xB3000000.toInt() else 0x66000000.toInt()
+            color = if (review) 0xB3000000.toInt() else 0x4D000000.toInt()
             if (type == "weather" && data != null && data.colors.size >= 2) {
                 shader = LinearGradient(0f, 0f, 0f, height, data.colors.toIntArray(), null, Shader.TileMode.CLAMP)
             } else if (type == "weather" && data != null && data.colors.isNotEmpty()) color = data.colors.first()
@@ -94,10 +103,10 @@ internal object WidgetCaptionRenderer {
                 this.color = 0xFFFFC107.toInt()
             }
             repeat(5) { i ->
-                val spacing = minOf(26f * 24f / 36f, (width - 13.33f).coerceAtLeast(1f) / 5f)
+                val spacing = minOf(26f * 30f / 36f, (width - 13.33f).coerceAtLeast(1f) / 5f)
                 val radiusOuter = spacing * 0.37f
                 val cx = width / 2f + (i - 2) * spacing
-                val cy = if (comment.isBlank()) height / 2f else 12f
+                val cy = if (comment.isBlank()) height / 2f else 15f
                 val points = List(10) { j ->
                     val angle = -Math.PI / 2 + j * Math.PI / 5
                     val radius = radiusOuter * if (j % 2 == 0) 1f else 0.49f
@@ -129,10 +138,44 @@ internal object WidgetCaptionRenderer {
                     canvas.restoreToCount(save)
                 }
             }
-            if (comment.isNotBlank()) canvas.drawText(clipped, width / 2f, 28f, paint)
+            if (comment.isNotBlank()) canvas.drawText(clipped, width / 2f, 35f, paint)
         } else {
             canvas.drawText(clipped, width / 2f, height / 2f - (paint.ascent() + paint.descent()) / 2f, paint)
         }
         return bitmap
     }
+
+    /** Sample the same center-cropped photo under the pill; blur only the sampled backdrop.
+     *  A tiny intermediate bitmap provides inexpensive soft filtering on older Android versions.
+     */
+    private fun drawBackdrop(
+        canvas: Canvas, photo: Bitmap, photoSide: Float, left: Float, top: Float,
+        width: Float, height: Float, widgetScale: Float
+    ) {
+        val cropSide = minOf(photo.width, photo.height).toFloat()
+        val originX = (photo.width - cropSide) / 2f
+        val originY = (photo.height - cropSide) / 2f
+        val factor = cropSide / photoSide
+        val x0 = (originX + left * factor).toInt().coerceIn(0, photo.width - 1)
+        val y0 = (originY + top * factor).toInt().coerceIn(0, photo.height - 1)
+        val x1 = (originX + (left + width * widgetScale) * factor).toInt().coerceIn(x0 + 1, photo.width)
+        val y1 = (originY + (top + height * widgetScale) * factor).toInt().coerceIn(y0 + 1, photo.height)
+        val tiny = Bitmap.createBitmap(
+            (width / 3.5f).toInt().coerceAtLeast(1),
+            (height / 3.5f).toInt().coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888
+        )
+        val filter = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        Canvas(tiny).drawBitmap(photo, android.graphics.Rect(x0, y0, x1, y1),
+            RectF(0f, 0f, tiny.width.toFloat(), tiny.height.toFloat()), filter)
+        val save = canvas.save()
+        val clip = Path().apply {
+            addRoundRect(RectF(0f, 0f, width, height), height / 2f, height / 2f, Path.Direction.CW)
+        }
+        canvas.clipPath(clip)
+        canvas.drawBitmap(tiny, null, RectF(0f, 0f, width, height), filter)
+        canvas.restoreToCount(save)
+        tiny.recycle()
+    }
+
 }
