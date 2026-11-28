@@ -31,8 +31,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 // Shared by picker chips, inline editing and rendered caption pills.
-internal val CaptionPillHeight = 48.dp
-internal val CaptionReviewStarSize = 38.dp
+internal val CaptionPillHeight = 36.dp
+internal val CaptionReviewStarSize = 32.dp
 
 @Composable
 internal fun OverlayReviewStar(fill: Float, modifier: Modifier = Modifier) {
