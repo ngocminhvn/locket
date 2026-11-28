@@ -50,13 +50,15 @@ internal object WidgetCaptionRenderer {
         val label = if (review) comment else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
             .ifBlank { CaptionOverlays.label(moment) }
         if (!review && label.isBlank()) return null
-        val scale = context.resources.displayMetrics.density * widgetScale
+        // Slightly smaller caption pill and text at every widget size; leave the avatar unchanged.
+        val captionScale = widgetScale * 0.94f
+        val scale = context.resources.displayMetrics.density * captionScale
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             this.color = 0xFFFFFFFF.toInt()
         }
-        val limit = (maxWidth / widgetScale).coerceAtLeast(12f)
+        val limit = (maxWidth / captionScale).coerceAtLeast(12f)
         val clipped = TextUtils.ellipsize(label, paint, (limit - 16f).coerceAtLeast(1f), TextUtils.TruncateAt.END).toString()
         val width = (if (review) maxOf(100f, paint.measureText(clipped) + 16f) else paint.measureText(clipped) + 16f).coerceIn(12f, limit)
         val height = if (review && comment.isNotBlank()) 42f else 30f
@@ -65,9 +67,9 @@ internal object WidgetCaptionRenderer {
         val canvas = Canvas(bitmap)
         canvas.scale(scale, scale)
         if (photo != null && photoSide > 0f) {
-            val captionHeight = height * widgetScale
+            val captionHeight = height * captionScale
             val top = photoSide - bottom - (maxOf(avatarSize, captionHeight) + captionHeight) / 2f
-            drawBackdrop(canvas, photo, photoSide, left, top, width, height, widgetScale)
+            drawBackdrop(canvas, photo, photoSide, left, top, width, height, captionScale)
         }
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (review) 0xB3000000.toInt() else 0x4D000000.toInt()
