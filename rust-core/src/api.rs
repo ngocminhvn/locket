@@ -4,7 +4,7 @@ use std::fmt;
 use crate::feed;
 use crate::models::{ChatMessage, ChatPage, FeedDelta, HistoryPage, Moment, Reaction};
 
-const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CoreError {
@@ -162,17 +162,46 @@ fn moment_missing_fields(value: &Value) -> u8 {
 fn unwrap_firestore_value(value: &Value) -> Value {
     if let Some(map) = value.get("mapValue") {
         let fields = map.get("fields").and_then(Value::as_object);
-        return Value::Object(fields.into_iter().flatten().map(|(k, v)| (k.clone(), unwrap_firestore_value(v))).collect());
+        return Value::Object(
+            fields
+                .into_iter()
+                .flatten()
+                .map(|(k, v)| (k.clone(), unwrap_firestore_value(v)))
+                .collect(),
+        );
     }
     if let Some(array) = value.get("arrayValue") {
-        return Value::Array(array.get("values").and_then(Value::as_array)
-            .into_iter().flatten().map(unwrap_firestore_value).collect());
+        return Value::Array(
+            array
+                .get("values")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(unwrap_firestore_value)
+                .collect(),
+        );
     }
     if let Some(n) = value.get("integerValue") {
-        return n.as_i64().or_else(|| n.as_str()?.parse().ok()).map(Value::from).unwrap_or_else(|| n.clone());
+        return n
+            .as_i64()
+            .or_else(|| n.as_str()?.parse().ok())
+            .map(Value::from)
+            .unwrap_or_else(|| n.clone());
     }
-    for key in ["stringValue", "doubleValue", "booleanValue", "timestampValue", "nullValue"] {
-        if let Some(v) = value.get(key) { return if key == "nullValue" { Value::Null } else { v.clone() }; }
+    for key in [
+        "stringValue",
+        "doubleValue",
+        "booleanValue",
+        "timestampValue",
+        "nullValue",
+    ] {
+        if let Some(v) = value.get(key) {
+            return if key == "nullValue" {
+                Value::Null
+            } else {
+                v.clone()
+            };
+        }
     }
     value.clone()
 }
@@ -257,11 +286,17 @@ pub fn parse_history_response(
 
 pub fn parse_chat_response(bytes: &[u8]) -> Result<ChatPage, CoreError> {
     let root = parse_json(bytes)?;
-    let documents = root
-        .get("documents")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+    if !root.is_object() || root.get("error").is_some() {
+        return Err(CoreError::Invalid("invalid Firestore chat response"));
+    }
+    let documents = match root.get("documents") {
+        None => &[][..],
+        Some(value) => value
+            .as_array()
+            .ok_or(CoreError::Invalid("invalid chat documents"))?
+            .as_slice(),
+    };
+    let mut seen = std::collections::HashSet::with_capacity(documents.len());
     let mut messages = Vec::new();
     for document in documents {
         let fields = document
@@ -288,6 +323,9 @@ pub fn parse_chat_response(bytes: &[u8]) -> Result<ChatPage, CoreError> {
             continue;
         }
         let reactions = parse_reactions(fields)?;
+        if !seen.insert(id.clone()) {
+            continue;
+        }
         messages.push(ChatMessage {
             id,
             sender_uid,
@@ -299,8 +337,11 @@ pub fn parse_chat_response(bytes: &[u8]) -> Result<ChatPage, CoreError> {
             reactions,
         });
     }
-    messages.sort_by_key(|m| m.created_at_ms);
-    messages.dedup_by(|a, b| a.id == b.id);
+    messages.sort_by(|a, b| {
+        a.created_at_ms
+            .cmp(&b.created_at_ms)
+            .then_with(|| a.id.cmp(&b.id))
+    });
     let next_page_token = root
         .get("nextPageToken")
         .and_then(Value::as_str)
@@ -336,6 +377,11 @@ fn firestore_timestamp(fields: &Value, name: &str) -> Result<(i64, u32), CoreErr
         .ok_or(CoreError::Invalid("missing Firestore timestamp"))?;
     let parsed = chrono::DateTime::parse_from_rfc3339(text)
         .map_err(|_| CoreError::Invalid("invalid Firestore timestamp"))?;
+    if !(-62_135_596_800..=253_402_300_799).contains(&parsed.timestamp())
+        || parsed.timestamp_subsec_nanos() >= 1_000_000_000
+    {
+        return Err(CoreError::Invalid("Firestore timestamp out of range"));
+    }
     Ok((parsed.timestamp(), parsed.timestamp_subsec_nanos()))
 }
 

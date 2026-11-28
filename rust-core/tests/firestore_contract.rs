@@ -54,13 +54,39 @@ fn retains_nested_overlay_values_and_tracks_missing_moment_fields() {
             }}}
         }}}]}}
     }}}]);
-    let page = locket_core::parse_history_response(payload.to_string().as_bytes(), "owner", true, 1)
-        .unwrap();
+    let page =
+        locket_core::parse_history_response(payload.to_string().as_bytes(), "owner", true, 1)
+            .unwrap();
     let row = &page.moments[0];
     assert_eq!(row.missing_fields, 2 | 8);
     assert_eq!(row.timestamp_nanoseconds, 123_456_789);
-    assert_eq!(page.next_timestamp.as_deref(), Some("2024-03-01T05:00:00.123456789Z"));
+    assert_eq!(
+        page.next_timestamp.as_deref(),
+        Some("2024-03-01T05:00:00.123456789Z")
+    );
     assert!(row.overlay.is_some());
     let raw: serde_json::Value = serde_json::from_str(&row.overlays_json).unwrap();
-    assert_eq!(raw[0]["data"]["payload"]["future"], serde_json::json!([42, null]));
+    assert_eq!(
+        raw[0]["data"]["payload"]["future"],
+        serde_json::json!([42, null])
+    );
+}
+
+#[test]
+fn chat_rejects_malformed_envelope_but_accepts_empty_collection() {
+    assert!(parse_chat_response(br"{}").unwrap().messages.is_empty());
+    assert!(parse_chat_response(br#"{"documents":null}"#).is_err());
+    assert!(parse_chat_response(br#"{"error":{"code":500}}"#).is_err());
+}
+
+#[test]
+fn chat_deduplicates_by_document_id_before_sorting() {
+    let page = parse_chat_response(br#"{"documents":[
+        {"name":"messages/a","fields":{"sender":{"stringValue":"u"},"body":{"stringValue":"a"},"created_at":{"timestampValue":"2026-01-01T00:00:00Z"}}},
+        {"name":"messages/b","fields":{"sender":{"stringValue":"u"},"body":{"stringValue":"b"},"created_at":{"timestampValue":"2026-01-01T00:00:01Z"}}},
+        {"name":"messages/a","fields":{"sender":{"stringValue":"u"},"body":{"stringValue":"stale duplicate"},"created_at":{"timestampValue":"2026-01-01T00:00:02Z"}}}
+    ]}"#).unwrap();
+    assert_eq!(page.messages.len(), 2);
+    assert_eq!(page.messages[0].body, "a");
+    assert_eq!(page.messages[1].id, "b");
 }

@@ -133,6 +133,9 @@ fn put_string(out: &mut Vec<u8>, value: &str) -> Result<(), CoreError> {
     if bytes.len() > MAX_STRING_BYTES {
         return Err(CoreError::Limit("string exceeds wire limit"));
     }
+    if out.len().saturating_add(4 + bytes.len()) > MAX_WIRE_BYTES {
+        return Err(CoreError::Limit("batch exceeds wire limit"));
+    }
     out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
     out.extend_from_slice(bytes);
     Ok(())
