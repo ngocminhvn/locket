@@ -61,7 +61,7 @@ internal object WidgetCaptionRenderer {
         val canvas = Canvas(bitmap)
         canvas.scale(scale, scale)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (review) 0xB3000000.toInt() else 0x66000000.toInt()
+            color = 0x66000000.toInt()
             if (type == "weather" && data != null && data.colors.size >= 2) {
                 shader = LinearGradient(0f, 0f, 0f, height, data.colors.toIntArray(), null, Shader.TileMode.CLAMP)
             } else if (type == "weather" && data != null && data.colors.isNotEmpty()) color = data.colors.first()
@@ -91,7 +91,7 @@ internal object WidgetCaptionRenderer {
         paint.textAlign = Paint.Align.CENTER
         if (review) {
             val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = 0xFFFFD15B.toInt()
+                this.color = 0xFFFFC107.toInt()
                 strokeWidth = 1.2f
                 strokeJoin = Paint.Join.ROUND
             }
@@ -111,11 +111,7 @@ internal object WidgetCaptionRenderer {
                 path.close()
                 val filled = (rating - i).coerceIn(0f, 1f)
                 starPaint.style = Paint.Style.FILL
-                starPaint.alpha = 61
-                canvas.drawPath(path, starPaint)
-                starPaint.style = Paint.Style.STROKE
-                starPaint.strokeWidth = 0.6f
-                starPaint.alpha = 184
+                starPaint.alpha = 97
                 canvas.drawPath(path, starPaint)
                 starPaint.alpha = 255
                 if (filled > 0f) {

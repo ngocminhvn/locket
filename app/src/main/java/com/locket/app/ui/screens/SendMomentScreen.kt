@@ -517,7 +517,7 @@ internal fun rememberMomentReviewSlots(
                 IconButton(onClick = onCancel, enabled = !isPosting && !saving, modifier = Modifier.size(56.dp)) {
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
-                val canSend = !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (kind != CaptionKind.REVIEW || rating > 0f) && (sendAll || selected.isNotEmpty())
+                val canSend = !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (sendAll || selected.isNotEmpty())
                 Box(Modifier.size(98.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
                     .clickable(enabled = canSend) { onSend(if (kind == CaptionKind.TEXT) text.trim() else "", if (sendAll) emptyList() else selected.toList(), com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString()) },

@@ -1,2 +1,2 @@
-Build requested: Dev APK after equal Profile cards and redesigned review stars.
-Source parent: 91801ae4a766d58ab14e9fd75501010973ebc456
+Build requested: Dev APK with shape-only rating correction and aligned profile cards.
+Source parent: 36055eb803711e832a5cd60e981fd0ed65ab1206

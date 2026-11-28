@@ -34,8 +34,8 @@ import kotlin.math.sin
 internal val CaptionPillHeight = 36.dp
 internal val CaptionReviewStarSize = 32.dp
 internal val CaptionReviewHorizontalPadding = 8.dp
-internal val CaptionReviewColor = Color(0xFFFFD15B)
-internal val CaptionReviewBackground = Color(0xB3000000)
+internal val CaptionReviewColor = Color(0xFFFFC107)
+internal val CaptionReviewBackground = Color(0x99000000)
 
 @Composable
 internal fun OverlayReviewStar(fill: Float, modifier: Modifier = Modifier) {
@@ -52,8 +52,7 @@ internal fun OverlayReviewStar(fill: Float, modifier: Modifier = Modifier) {
             }
             close()
         }
-        drawPath(star, tint.copy(alpha = 0.24f))
-        drawPath(star, tint.copy(alpha = 0.72f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx()))
+        drawPath(star, tint.copy(alpha = 0.38f))
         if (fill > 0f) clipRect(right = center.x - radius + 2 * radius * fill.coerceIn(0f, 1f)) { drawPath(star, tint) }
     }
 }
@@ -84,8 +83,7 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val rating = data?.rating ?: 0f
     if (label.isBlank() && !review) return
     val surface = modifier.clip(shape).then(
-        if (review) Modifier.background(CaptionReviewBackground)
-        else if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
+        if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
         else Modifier.background(colors.firstOrNull() ?: Color.Black.copy(alpha = if (review) 0.60f else 0.40f))
     )
     if (review && rating > 0f) {
