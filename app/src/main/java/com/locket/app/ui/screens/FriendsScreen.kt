@@ -312,20 +312,16 @@ fun FriendsScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     incomingRequests.forEach { request ->
-                        val initials = request.displayName.ifBlank { request.username }.trim()
-                            .split(Regex("\\s+")).filter { it.isNotBlank() }.take(2)
-                            .joinToString("") { it.take(1).uppercase() }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(58.dp)
-                                    .border(2.dp, LocketAvatarBg, CircleShape)
-                                    .padding(4.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(LocketAvatarBg),
+                                    .background(LocketAvatarBg)
+                                    .border(2.dp, LocketYellow, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (request.avatarUrl.isNotBlank()) {
@@ -335,10 +331,13 @@ fun FriendsScreen(
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop
                                     )
-                                } else if (initials.isNotEmpty()) {
-                                    Text(initials, color = LocketTextDim, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                                 } else {
-                                    Icon(Icons.Default.Person, null, tint = LocketTextDim, modifier = Modifier.size(24.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
                                 }
                             }
 
