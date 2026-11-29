@@ -1,3 +1,2 @@
-Build requested: Dev APK with hourly widget background refresh and incremental counting.
-Source parent: 9e728c18847daa354865e7c5f09149a5d073c936
-Dev build requested: caption keyboard fix 2026-11-29
+Build requested: Release APK with stable review layout and caption keyboard fades.
+Source fix: 4bf64cc6a5b1b93fe04a08bc28e29e703a2a2939
