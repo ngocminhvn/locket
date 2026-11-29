@@ -168,7 +168,10 @@ class FriendRequestPushJob : JobService() {
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)
                 .build()
-            try { manager.notify(tag(owner, request.uid), NOTIFICATION_ID, notification) }
+            try {
+                manager.notify(tag(owner, request.uid), NOTIFICATION_ID, notification)
+                android.util.Log.i("LocketPush", "Friend request notification posted")
+            }
             catch (_: SecurityException) { }
         }
     }
