@@ -1227,18 +1227,24 @@ class LocketApiClient(
      */
     suspend fun acceptFriendRequest(userUid: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
+            val owner = getUid()
+            check(!owner.isNullOrBlank() && userUid.isNotBlank()) { "Phiên đăng nhập hoặc UID không hợp lệ" }
+            check(ensureFreshToken() && getUid() == owner) { "Chưa đăng nhập hoặc phiên đã thay đổi" }
             val payload = JsonObject().apply {
                 add("data", JsonObject().apply {
                     addProperty("user_uid", userUid)
                 })
             }
-            val resp = callEndpoint("acceptFriendRequest", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
-                Result.success(true)
-            } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi chấp nhận kết bạn"
-                Result.failure(Exception(err))
-            }
+            // Live response: HTTP 200 {"result":{"data":{"user_uid":"..."}}}
+            // This endpoint does not require an application-level status.
+            val bytes = callEndpointBytes("acceptFriendRequest", payload.toString().toByteArray(Charsets.UTF_8),
+                propagateFailure = true, cancellable = true, expectedUid = owner, requiredHttpCode = 200)
+                ?: error("Không nhận được phản hồi máy chủ")
+            val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonElement::class.java)
+            check(getUid() == owner && confirmsAcceptedFriend(root, userUid)) { "Máy chủ chưa xác nhận chấp nhận kết bạn" }
+            Result.success(true)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -2501,7 +2507,7 @@ class LocketApiClient(
 
     private suspend fun callEndpointBytes(
         endpoint: String, payload: ByteArray, propagateFailure: Boolean = false,
-        cancellable: Boolean = false, expectedUid: String? = null
+        cancellable: Boolean = false, expectedUid: String? = null, requiredHttpCode: Int? = null
     ): ByteArray? {
         val url = "$FUNCTIONS_BASE_URL/$endpoint"
         val encoded = payload.toRequestBody("application/json".toMediaType())
@@ -2535,6 +2541,9 @@ class LocketApiClient(
                 val token = tokenForRequest()
                 var reply = fetch(token)
                 if (reply.first == 401 && refreshIdToken(token)) reply = fetch(tokenForRequest())
+                if (requiredHttpCode != null && reply.first != requiredHttpCode) {
+                    error("Máy chủ trả HTTP ${reply.first}")
+                }
                 if (reply.first !in 200..299 && (!isChatSend || reply.second.isEmpty())) {
                     error("Máy chủ trả HTTP ${reply.first}")
                 }
@@ -2558,6 +2567,9 @@ class LocketApiClient(
                     }
                 }
                 resp.use { response ->
+                    if (requiredHttpCode != null && response.code != requiredHttpCode) {
+                        error("Máy chủ trả HTTP ${response.code}")
+                    }
                     val bytes = response.body.callableBytes()
                     if (propagateFailure && !response.isSuccessful && bytes.isEmpty()) {
                         error("Máy chủ trả HTTP ${response.code}")
@@ -2674,4 +2686,24 @@ class LocketApiClient(
             .map { allowedChars[Random.nextInt(allowedChars.length)] }
             .joinToString("")
     }
+}
+
+/** acceptFriendRequest acknowledgement; transport must already have verified HTTP 200. */
+internal fun confirmsAcceptedFriend(root: JsonElement?, expectedUid: String): Boolean {
+    if (expectedUid.isBlank() || root?.isJsonObject != true) return false
+    val envelope = root.asJsonObject
+    val result = envelope.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: return false
+    val data = result.get("data")?.takeIf { it.isJsonObject }?.asJsonObject ?: return false
+    if (listOf(envelope, result, data).any { obj ->
+        obj.get("error")?.let { !it.isJsonNull } == true ||
+            obj.get("errors")?.let { !it.isJsonNull && (!it.isJsonArray || it.asJsonArray.size() > 0) } == true ||
+            obj.get("status")?.takeUnless { it.isJsonNull }?.let {
+                runCatching { it.asInt in 200..299 }.getOrDefault(false).not()
+            } == true ||
+            obj.get("success")?.takeUnless { it.isJsonNull }?.let {
+                !it.isJsonPrimitive || !it.asJsonPrimitive.isBoolean || !it.asBoolean
+            } == true
+    }) return false
+    val uid = data.get("user_uid") ?: return false
+    return uid.isJsonPrimitive && uid.asJsonPrimitive.isString && uid.asString == expectedUid
 }
