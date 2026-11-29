@@ -7,6 +7,7 @@ import com.google.android.gms.tasks.Task
 import com.locket.app.LocketApplication
 import com.locket.app.api.LocketApiClient
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import java.security.MessageDigest
@@ -52,10 +53,15 @@ internal class PushRegistrationJob : JobService() {
         val token = messaging.token.awaitValue()
         if (!active()) return
         Log.i(PushBridge.TAG, "FCM token obtained")
-        val installation = PushBridge.installationId(app)
+        val installation = com.google.firebase.installations.FirebaseInstallations.getInstance().id.awaitValue()
+        if (!active() || PushBridge.loggingOut) return
+        Log.i(PushBridge.TAG, "Firebase Installation ID obtained")
         val fingerprint = MessageDigest.getInstance("SHA-256")
             .digest((installation + ":" + token).toByteArray()).joinToString("") { "%02x".format(it) }
-        if (session.readAux(owner, PushBridge.ACK) == fingerprint) return
+        if (session.readAux(owner, PushBridge.ACK) == fingerprint) {
+            Log.i(PushBridge.TAG, "Registration already acknowledged for FID/token")
+            return
+        }
         val api = LocketApiClient(
             getToken = { session.idToken.takeIf { active() } },
             getUid = { owner.takeIf { active() } },
@@ -64,10 +70,14 @@ internal class PushRegistrationJob : JobService() {
             tokenRefreshLock = session.tokenRefreshLock,
             replaceTokens = session::replaceTokens
         )
-        val result = api.registerNotificationToken(owner, token, installation)
-        if (!active()) return
+        val result = PushBridge.registrationLock.withLock {
+            if (!active() || PushBridge.loggingOut) return
+            api.registerNotificationToken(owner, token, installation)
+        }
+        if (!active() || PushBridge.loggingOut) return
         if (result.isSuccess) {
             session.writeAux(owner, PushBridge.ACK, fingerprint)
+            session.writeAux(owner, PushBridge.REGISTERED_FID, installation)
             Log.i(PushBridge.TAG, "Server acknowledged token; delivery not yet verified")
         } else {
             Log.w(PushBridge.TAG, "Server rejected token or acknowledgement unverified")
