@@ -49,7 +49,7 @@ private fun SocialStatus(loading: Boolean, error: String?, empty: Boolean, empty
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>, onDismiss: () -> Unit) {
+internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>, startCreate: Boolean = false, onDismiss: () -> Unit) {
     val api = viewModel.apiClient
     val scope = rememberCoroutineScope()
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -58,7 +58,7 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
     var groups by remember(owner) { mutableStateOf<List<JsonObject>>(emptyList()) }
     var id by remember(owner) { mutableStateOf<String?>(null) }
     var records by remember(owner, id) { mutableStateOf<List<JsonObject>>(emptyList()) }
-    var screen by remember(owner) { mutableStateOf("list") }
+    var screen by remember(owner) { mutableStateOf(if (startCreate) "pick" else "list") }
     var selected by remember(owner) { mutableStateOf(setOf<String>()) }
     var query by remember { mutableStateOf("") }
     var groupName by remember { mutableStateOf("") }
