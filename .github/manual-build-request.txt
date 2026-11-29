@@ -1,1 +1,1 @@
-Build Dev: FCM installation, inbox routing and diagnostics (2026-11-29)
+Build Dev: Firestore realtime diagnostics and snapshot fixes (2026-11-29)
