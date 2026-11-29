@@ -6,7 +6,7 @@
     android:minResizeHeight="110dp"
     android:targetCellWidth="2"
     android:targetCellHeight="2"
-    android:updatePeriodMillis="86400000"
+    android:updatePeriodMillis="0"
     android:configure="com.locket.app.widget.WidgetConfigActivity"
     android:previewLayout="@layout/widget_locket"
     android:initialLayout="@layout/widget_locket"
