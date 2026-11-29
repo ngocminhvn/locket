@@ -2465,14 +2465,7 @@ class LocketApiClient(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Invalid session" }
-            require((token == null || token.isNotBlank()) && installationId.isNotBlank())
-            val payload = JsonObject().apply {
-                add("data", JsonObject().apply {
-                    if (token == null) add("notification_token", com.google.gson.JsonNull.INSTANCE)
-                    else addProperty("notification_token", token)
-                    addProperty("installation_id", installationId)
-                })
-            }
+            val payload = notificationTokenPayload(token, installationId)
             val bytes = checkNotNull(callEndpointBytes("setNotificationToken",
                 payload.toString().toByteArray(Charsets.UTF_8), propagateFailure = true,
                 cancellable = true, expectedUid = owner))
