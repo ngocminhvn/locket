@@ -7,6 +7,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -536,11 +539,20 @@ fun FriendsScreen(
                 searchQuery.isBlank() || it.displayName.contains(searchQuery, ignoreCase = true) || it.username.contains(searchQuery, ignoreCase = true)
             }
 
+            val friendsListState = rememberLazyListState()
+            val avatarPx = with(LocalDensity.current) { 48.dp.roundToPx().coerceAtLeast(1) }
+            LaunchedEffect(friendsListState, filteredFriends, avatarPx) {
+                snapshotFlow { friendsListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+                    .collectLatest { last ->
+                        if (last != null) viewModel.prefetchVisibleAvatars(filteredFriends.drop(last + 1).take(4).map { it.avatarUrl }, avatarPx)
+                    }
+            }
             LazyColumn(
+                state = friendsListState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(filteredFriends) { friend ->
+                items(filteredFriends, key = { it.uid }) { friend ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically

@@ -1,5 +1,6 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.photoRequest
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -301,8 +302,7 @@ private fun MonthCardDynamic(
                         Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                             when {
                                 !valid -> Unit
-                                ownMoment != null -> SkeletonAsyncImage(ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                                    .data(ownMoment.thumbnailUrl).size((androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels / 8).coerceAtLeast(1)).build(), null,
+                                ownMoment != null -> SkeletonAsyncImage(rememberCalendarPhotoRequest(ownMoment.thumbnailUrl), null,
                                     Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)).background(dayColor)
                                         .clickable { onMomentClick(ownMoment) }, contentScale = ContentScale.Crop)
                                 isToday -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
@@ -470,7 +470,7 @@ fun MemoryDetailDialog(
                                 .background(Color(0xFF1E1E20))) {
                                 val selected = page == pager.settledPage
                                 var posterLoading by remember(photo.thumbnailUrl) { mutableStateOf(true) }
-                                SkeletonAsyncImage(remember(photo.thumbnailUrl, imagePx) { ImageRequest.Builder(imageContext).data(photo.thumbnailUrl).size(imagePx).build() }, photo.caption,
+                                SkeletonAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx).build() }, photo.caption,
                                     Modifier.fillMaxSize()
                                         .then(if (selected && photo.videoUrl.isNullOrBlank()) Modifier.pointerInput(photo.id) {
                                             awaitEachGesture {
@@ -584,7 +584,7 @@ fun MemoryDetailDialog(
                             }
                             Box(Modifier.offset(x = slotWidth * position).size(60.dp),
                                 contentAlignment = Alignment.Center) {
-                                SkeletonAsyncImage(remember(photo.thumbnailUrl, thumbnailPx) { ImageRequest.Builder(imageContext).data(photo.thumbnailUrl).size(thumbnailPx).build() }, "Ảnh kỷ niệm",
+                                SkeletonAsyncImage(remember(photo.thumbnailUrl, thumbnailPx) { photoRequest(imageContext, photo.thumbnailUrl, thumbnailPx).build() }, "Ảnh kỷ niệm",
                                     Modifier.size(thumbSize).clip(RoundedCornerShape(if (distance < 0.5f) 12.dp else 9.dp))
                                         .clickable(enabled = !share && !delete) {
                                             zoom = 1f; pan = Offset.Zero
@@ -621,4 +621,11 @@ fun MemoryDetailDialog(
 @Composable
 private fun MemoryBackdrop(url: String) {
     AmbientBackground(url, AmbientMode.MEMORY)
+}
+
+@Composable
+private fun rememberCalendarPhotoRequest(url: String): ImageRequest {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val size = (context.resources.displayMetrics.widthPixels / 8).coerceAtLeast(1)
+    return remember(context, url, size) { photoRequest(context, url, size).build() }
 }

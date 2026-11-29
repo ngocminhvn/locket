@@ -60,6 +60,7 @@ private suspend fun loadAmbientPalette(context: android.content.Context, url: St
             val result = withContext(Dispatchers.IO) {
                 val request = ImageRequest.Builder(context).data(url)
                     .size(64).allowHardware(false).crossfade(false)
+                    .memoryCachePolicy(CachePolicy.DISABLED)
                     .networkCachePolicy(if (cacheOnly) CachePolicy.DISABLED else CachePolicy.ENABLED)
                     .build()
                 context.imageLoader.execute(request) as? SuccessResult

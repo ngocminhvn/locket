@@ -1,5 +1,6 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.theme.*
 
 import androidx.compose.foundation.background
@@ -89,7 +90,7 @@ fun HomeGridScreen(
                 itemsIndexed(moments, key = { _, moment -> moment.id }) { index, moment ->
                     val imageContext = androidx.compose.ui.platform.LocalContext.current
                     val imageRequest = remember(imageContext, moment.thumbnailUrl, cellPx) {
-                        coil.request.ImageRequest.Builder(imageContext).data(moment.thumbnailUrl).size(cellPx).build()
+                        photoRequest(imageContext, moment.thumbnailUrl, cellPx).build()
                     }
                     Box(
                         modifier = Modifier

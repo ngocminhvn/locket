@@ -6,6 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -96,7 +99,16 @@ fun ConversationsScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Conversation List
+            val conversationListState = rememberLazyListState()
+            val avatarPx = with(LocalDensity.current) { 59.dp.roundToPx().coerceAtLeast(1) }
+            LaunchedEffect(conversationListState, conversations, avatarPx) {
+                snapshotFlow { conversationListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+                    .collectLatest { last ->
+                        if (last != null) viewModel.prefetchVisibleAvatars(conversations.drop(last).take(4).map { it.friend.avatarUrl }, avatarPx)
+                    }
+            }
             LazyColumn(
+                state = conversationListState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),

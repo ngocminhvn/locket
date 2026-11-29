@@ -1,5 +1,6 @@
 package com.locket.app.ui
 
+import com.locket.app.ui.components.photoRequest
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -392,11 +393,12 @@ class LocketViewModel(
         }
     }
 
-    private suspend fun preloadImage(url: String, size: Int, urgent: Boolean = false): Boolean {
+    private suspend fun preloadImage(url: String, size: Int, urgent: Boolean = false, photo: Boolean = true): Boolean {
         if (url.isBlank()) return false
         val app = LocketApplication.instance
         suspend fun fetch(): Boolean {
-            val request = ImageRequest.Builder(app).data(url).size(size).crossfade(false).build()
+            val request = if (photo) photoRequest(app, url, size).build()
+            else ImageRequest.Builder(app).data(url).size(size).crossfade(false).build()
             return app.imageLoader.execute(request) is coil.request.SuccessResult
         }
         return try {
@@ -406,6 +408,19 @@ class LocketViewModel(
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { false }
+    }
+
+    /** Warm only the next few avatars; the scrolling caller owns cancellation. */
+    internal suspend fun prefetchVisibleAvatars(urls: List<String>, sizePx: Int) {
+        val owner = sessionManager.currentUser.uid
+        if (!foreground || !activeAccount(owner)) return
+        for (url in urls.distinct().filter { it.isNotBlank() && it != sessionManager.currentUser.profilePictureUrl }.take(4)) {
+            if (!foreground || !activeAccount(owner)) return
+            val key = "avatar:$sizePx:$url"
+            if (!prefetchedThumbnails.add(key)) continue
+            try { preloadImage(url, sizePx.coerceAtLeast(1), photo = false) }
+            finally { prefetchedThumbnails.remove(key) }
+        }
     }
 
     fun cancelMomentPrefetch() {
@@ -772,7 +787,8 @@ class LocketViewModel(
         val resolved = if (records.isEmpty()) emptyList() else knownMomentNames(records)
         mergeMoments(account, resolved, tombstones, outdated, live)
         if (!activeAccount(account)) return
-        prefetchThumbnails(resolved.take(8).map { it.thumbnailUrl })
+        // The active pager already warms its moving window.
+        if (momentPrefetchJob?.isActive != true) prefetchThumbnails(resolved.take(8).map { it.thumbnailUrl })
         enrichMomentNames(account, resolved)
     }
 
@@ -880,7 +896,6 @@ class LocketViewModel(
     private suspend fun publishFriends(account: String, friends: List<Friend>) {
         if (!activeAccount(account)) return
         apiClient.seedUserNames(friends)
-        prefetchThumbnails(friends.map { it.avatarUrl }, 128)
         if (friends != _friends.value) {
             cache.saveFriends(friends)
             if (!activeAccount(account)) return

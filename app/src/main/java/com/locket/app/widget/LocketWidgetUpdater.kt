@@ -10,6 +10,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.widget.RemoteViews
 import coil.imageLoader
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.locket.app.MainActivity
 import com.locket.app.R
@@ -337,6 +338,8 @@ object LocketWidgetUpdater {
             val request = ImageRequest.Builder(context)
                 .data(url)
                 .allowHardware(false)
+                // Share disk bytes, not the feed's decoded bitmap.
+                .memoryCachePolicy(CachePolicy.DISABLED)
                 .size(size, size)
                 .build()
             val result = loader.execute(request)

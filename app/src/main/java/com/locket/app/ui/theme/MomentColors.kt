@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.CancellationException
@@ -36,7 +37,8 @@ internal fun rememberMomentColor(url: String?, durationMs: Int = 220): Color {
             val next = colorCache.get(url) ?: withContext(Dispatchers.IO) {
                 try {
                     val request = ImageRequest.Builder(context).data(url)
-                        .size(64).allowHardware(false).crossfade(false).build()
+                        .size(64).allowHardware(false).crossfade(false)
+                    .memoryCachePolicy(CachePolicy.DISABLED).build()
                     val result = context.imageLoader.execute(request) as? SuccessResult
                     result?.drawable?.toBitmap(64, 64, Bitmap.Config.ARGB_8888)
                         ?.let(::extractMomentColor)?.also { colorCache.put(url, it) }
