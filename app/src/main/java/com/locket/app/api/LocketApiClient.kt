@@ -16,6 +16,7 @@ import com.locket.app.model.Moment
 import com.locket.app.model.User
 import com.locket.app.rust.RustLocketCore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
@@ -2329,6 +2330,53 @@ class LocketApiClient(
     // UTILITY HELPERS
     // ==========================================
 
+    /** Verified group callable operations. Writes require explicit user action. */
+    internal suspend fun groupCall(endpoint: String, args: JsonObject, owner: String): Result<JsonObject> = withContext(Dispatchers.IO) {
+        try {
+            require(endpoint in setOf("createGroup", "groupChatOp", "groupUserOp", "updateGroup",
+                "getGroupsState", "getGroupMessages", "getGroupChatsUpdates"))
+            check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
+            val payload = JsonObject().apply { add("data", args) }
+            val bytes = checkNotNull(callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8),
+                propagateFailure = true, cancellable = true, expectedUid = owner))
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
+            val result = root.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: root
+            check(result.get("status")?.asInt == 200 &&
+                result.get("errors")?.let { !it.isJsonNull && (!it.isJsonArray || it.asJsonArray.size() > 0) } != true) {
+                "Máy chủ từ chối thao tác nhóm"
+            }
+            Result.success(result.get("data")?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject())
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
+    internal fun groupEvents(owner: String): kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.callbackFlow {
+        check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
+        val token = checkNotNull(getToken())
+        check(getUid() == owner)
+        val request = Request.Builder().url("wss://api.locketcamera.com/wss_v2/groups")
+            .header("Authorization", "Bearer $token").build()
+        val socket = client.newWebSocket(request, object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                trySend("")
+            }
+            override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                if (getUid() != owner) { close(); return }
+                val event = runCatching { gson.fromJson(text, JsonObject::class.java) }.getOrNull() ?: return
+                if (event.get("type")?.asString in setOf("groupUpdates", "groupChatUpdate"))
+                    trySend(event.get("group_id")?.takeUnless { it.isJsonNull }?.asString.orEmpty())
+            }
+            override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                close()
+            }
+            override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) { close(t) }
+            override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) { close() }
+        })
+        awaitClose { socket.cancel() }
+    }
+
     /** Read-only social browsing. Never create memberships or mark read implicitly. */
     internal suspend fun fetchSocialData(endpoint: String, args: JsonObject, owner: String): Result<JsonObject> = withContext(Dispatchers.IO) {
         try {
@@ -2443,7 +2491,7 @@ class LocketApiClient(
     ): ByteArray? {
         val url = "$FUNCTIONS_BASE_URL/$endpoint"
         val encoded = payload.toRequestBody("application/json".toMediaType())
-        val isChatSend = endpoint == "sendChatMessageV2"
+        val isChatSend = endpoint in setOf("sendChatMessageV2", "createGroup", "groupChatOp", "groupUserOp", "updateGroup")
         val requestOwner = expectedUid ?: getUid()
         val transport = if (isChatSend) nonReplayClient else client
         val body = if (isChatSend) object : okhttp3.RequestBody() {
