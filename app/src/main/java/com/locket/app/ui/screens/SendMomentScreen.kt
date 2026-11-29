@@ -84,14 +84,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
+import kotlinx.coroutines.flow.first
 import java.util.Date
 import java.util.Locale
-
-private fun presetColor(value: String): Color {
-    val hex = value.removePrefix("#")
-    val argb = if (hex.length == 8) hex.takeLast(2) + hex.take(6) else "FF$hex"
-    return Color(argb.toLong(16).toInt())
-}
 
 internal class MomentReviewSlots(
     val editingCaption: Boolean,
@@ -146,6 +141,10 @@ internal fun rememberMomentReviewSlots(
     var locationFix by remember(bitmap) { mutableStateOf<android.location.Location?>(null) }
     var weatherData by remember(bitmap) { mutableStateOf<CaptionWeather?>(CaptionLocationData.recentWeather()) }
     var sheet by remember { mutableStateOf(false) }
+    var libraryOpen by remember { mutableStateOf(false) }
+    var customOpen by remember { mutableStateOf(false) }
+    var pickedPreset by remember(bitmap, selfUid) { mutableStateOf<DecorativePreset?>(null) }
+    var pickedCustom by remember(bitmap, selfUid) { mutableStateOf<CustomCaption?>(null) }
     var editingText by remember(bitmap) { mutableStateOf(false) }
     var keyboardWasVisible by remember(bitmap) { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -179,6 +178,7 @@ internal fun rememberMomentReviewSlots(
     val captureDate = remember(bitmap) { Date() }
     val time = remember(captureDate) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(captureDate) }
     val hour = remember(captureDate) { java.util.Calendar.getInstance().apply { this.time = captureDate }.let { it.get(java.util.Calendar.HOUR_OF_DAY) + it.get(java.util.Calendar.MINUTE) / 60f } }
+    val hasSelection = pickedPreset != null || pickedCustom != null
     val general = remember(streak, hour) {
         buildList {
             addAll(listOf(CaptionKind.TEXT, CaptionKind.REVIEW, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.TIME, CaptionKind.MUSIC, CaptionKind.LINK))
@@ -187,11 +187,13 @@ internal fun rememberMomentReviewSlots(
             if (hour >= 5f && hour < 10f) add(CaptionKind.MORNING)
             if (hour >= 19.5f) add(CaptionKind.NIGHT)
             addAll(listOf(CaptionKind.OOTD, CaptionKind.MISS))
-            addAll(additionalDecorativePresets.keys)
         }
     }
-    val pager = rememberPagerState(pageCount = { general.size })
-    val kind = general[pager.currentPage.coerceIn(general.indices)]
+    val pages = remember(general, hasSelection) {
+        if (hasSelection) general + CaptionKind.LIBRARY_SELECTION else general
+    }
+    val pager = rememberPagerState(pageCount = { pages.size })
+    val kind = pages[pager.currentPage.coerceIn(pages.indices)]
 
     fun value(k: CaptionKind): String = when (k) {
         CaptionKind.TEXT -> text.trim()
@@ -207,7 +209,7 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.MISS -> "🥰 Miss you"
         CaptionKind.MORNING -> "☀️ Good morning"
         CaptionKind.NIGHT -> "🌙 Goodnight"
-        else -> additionalDecorativePresets.getValue(k).label
+        CaptionKind.LIBRARY_SELECTION -> pickedPreset?.label ?: pickedCustom?.text.orEmpty()
     }
 
     fun overlay(k: CaptionKind): com.google.gson.JsonObject? {
@@ -239,7 +241,16 @@ internal fun rememberMomentReviewSlots(
             CaptionKind.MISS -> preset("caption:miss_you", "Miss you", "🥰", listOf("#EC0C00", "#FF493F"), "#FFFFFFDB")
             CaptionKind.MORNING -> preset("caption:good_morning", "Good morning", "☀️", listOf("#EF7402", "#EABF0F"), "#FFFFFFE5")
             CaptionKind.NIGHT -> preset("caption:goodnight", "Goodnight", "🌙", listOf("#370C6F", "#575CD4"), "#FFFFFFE6")
-            else -> additionalDecorativePresets.getValue(k).let { preset(it.id, it.text, it.emoji, it.colors, it.textColor) }
+            CaptionKind.LIBRARY_SELECTION -> pickedPreset?.overlay() ?: pickedCustom?.overlay()
+        }
+    }
+
+    fun showSelectedCaption() {
+        finishTextEditing()
+        scope.launch {
+            val selectionPage = general.size
+            snapshotFlow { pager.pageCount }.first { it > selectionPage }
+            pager.scrollToPage(selectionPage)
         }
     }
 
@@ -456,7 +467,7 @@ internal fun rememberMomentReviewSlots(
                     modifier = Modifier.fillMaxSize(),
                     userScrollEnabled = !editingText && !isPosting && !transforming && zoom <= 1f
                 ) { page ->
-                    val item = general[page]
+                    val item = pages[page]
                     Box(Modifier.fillMaxSize().then(
                         if (editingText && item == CaptionKind.TEXT) Modifier.clickable(
                             interactionSource = null, indication = null, onClick = { finishTextEditing() }
@@ -487,7 +498,13 @@ internal fun rememberMomentReviewSlots(
                             )
                         } else {
                             val data = com.locket.app.model.CaptionOverlays.decode(overlay(item))
-                            val tap = { if (item in listOf(CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC, CaptionKind.LINK)) choose(item) else sheet = true }
+                            val tap = {
+                                when (item) {
+                                    CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC, CaptionKind.LINK -> choose(item)
+                                    CaptionKind.LIBRARY_SELECTION -> if (pickedCustom != null) customOpen = true else libraryOpen = true
+                                    else -> sheet = true
+                                }
+                            }
                             MomentOverlayPill(data, label, Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
                                 .clickable(enabled = !isPosting, onClick = tap))
                         }
@@ -509,9 +526,9 @@ internal fun rememberMomentReviewSlots(
         },
         indicators = {
             val progress = pager.currentPage + pager.currentPageOffsetFraction
-            val center = progress.coerceIn(minOf(2f, (general.size - 1) / 2f), maxOf(general.size - 3f, (general.size - 1) / 2f))
-            Box(Modifier.width((minOf(5, general.size) * 19).dp).height(20.dp).clip(RoundedCornerShape(1.dp)), contentAlignment = Alignment.Center) {
-                general.forEachIndexed { index, _ ->
+            val center = progress.coerceIn(minOf(2f, (pages.size - 1) / 2f), maxOf(pages.size - 3f, (pages.size - 1) / 2f))
+            Box(Modifier.width((minOf(5, pages.size) * 19).dp).height(20.dp).clip(RoundedCornerShape(1.dp)), contentAlignment = Alignment.Center) {
+                pages.forEachIndexed { index, _ ->
                     val distance = kotlin.math.abs(index - center)
                     val active = (1f - kotlin.math.abs(progress - index)).coerceIn(0f, 1f)
                     val visible = (3f - distance).coerceIn(0f, 1f)
@@ -619,6 +636,8 @@ internal fun rememberMomentReviewSlots(
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
                         CaptionChip("Music", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { choose(CaptionKind.MUSIC) }
                         CaptionChip("Link", icon = Icons.Default.Link) { choose(CaptionKind.LINK) }
+                        CaptionChip("Tùy chỉnh") { sheet = false; customOpen = true }
+                        CaptionChip("Kho mẫu") { sheet = false; libraryOpen = true }
                     }
                     Spacer(Modifier.height(14.dp))
                     Text("Decorative", color = Color.White.copy(alpha = 0.45f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -637,10 +656,6 @@ internal fun rememberMomentReviewSlots(
                             gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDDDDD)))) { choose(CaptionKind.OOTD) }
                         CaptionChip("🥰 Miss you", gradient = Brush.verticalGradient(
                             listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { choose(CaptionKind.MISS) }
-                        additionalDecorativePresets.forEach { (kind, item) ->
-                            CaptionChip(item.label, foreground = presetColor(item.textColor),
-                                gradient = Brush.verticalGradient(item.colors.map(::presetColor))) { choose(kind) }
-                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     Text("Thời tiết: Open-Meteo · Địa điểm: OpenStreetMap / Photon. Tọa độ được gửi khi mở Location.",
@@ -649,6 +664,19 @@ internal fun rememberMomentReviewSlots(
                 }
             }
         }
+    }
+
+    if (libraryOpen) CaptionLibrary(selfUid, onDismiss = { libraryOpen = false }) {
+        pickedPreset = it
+        pickedCustom = null
+        libraryOpen = false
+        showSelectedCaption()
+    }
+    if (customOpen) CustomCaptionSheet(selfUid, pickedCustom, onDismiss = { customOpen = false }) {
+        pickedCustom = it
+        pickedPreset = null
+        customOpen = false
+        showSelectedCaption()
     }
 
     if (musicPicker) MusicCaptionDialog(initial = music, onDismiss = { musicPicker = false }, onSelect = { music = it; musicPicker = false })
