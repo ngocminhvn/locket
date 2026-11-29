@@ -1,5 +1,12 @@
 package com.locket.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -71,11 +78,19 @@ fun ShutterButton(
     }
 }
 
-// Fade-through at the fixed header anchors; no translation or spring.
+// Shape-changing chrome follows the reference video: fade and 85–100% scale.
+// Icon-only swaps use alpha at fixed dimensions instead.
+private const val ChromeMinScale = 0.85f
+private fun chromeScale(progress: Float) = ChromeMinScale + (1f - ChromeMinScale) * progress
+
+internal fun Modifier.locketIconFadeThrough(progress: () -> Float): Modifier = graphicsLayer {
+    alpha = progress().coerceIn(0f, 1f)
+}
+
 internal fun Modifier.locketHeaderTransition(progress: () -> Float): Modifier = graphicsLayer {
     val visible = progress().coerceIn(0f, 1f)
     alpha = visible
-    scaleX = 0.85f + 0.15f * visible
+    scaleX = chromeScale(visible)
     scaleY = scaleX
 }
 
@@ -91,7 +106,9 @@ fun LocketTopBar(
     adaptiveBackground: Boolean = false,
     showAvatar: Boolean = true,
     transitionProgress: () -> Float = { 1f },
-    onLeadingBack: (() -> Unit)? = null
+    onLeadingBack: (() -> Unit)? = null,
+    leadingContainerProgress: () -> Float = transitionProgress,
+    leadingIconProgress: () -> Float = { 1f }
 ) {
     Row(
         modifier = Modifier
@@ -105,16 +122,18 @@ fun LocketTopBar(
         Box(
             modifier = Modifier
                 .size(46.dp)
-                .graphicsLayer { alpha = transitionProgress().coerceIn(0f, 1f) }
+                .locketHeaderTransition(leadingContainerProgress)
                 .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
                     else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
                 .clickable(onClick = onLeadingBack ?: onSpeakerClick),
             contentAlignment = Alignment.Center
         ) {
-            if (onLeadingBack != null) {
-                Icon(Icons.Default.ArrowBack, "Quay lại", tint = Color.White, modifier = Modifier.size(26.dp))
-            } else {
-                ReferenceIcon(ReferenceGlyph.Horn, "Thông báo", Color.White, Modifier.size(26.dp))
+            Box(Modifier.size(26.dp).locketIconFadeThrough(leadingIconProgress), contentAlignment = Alignment.Center) {
+                if (onLeadingBack != null) {
+                    Icon(Icons.Default.ArrowBack, "Quay lại", tint = Color.White, modifier = Modifier.fillMaxSize())
+                } else {
+                    ReferenceIcon(ReferenceGlyph.Horn, "Thông báo", Color.White, Modifier.fillMaxSize())
+                }
             }
         }
 
@@ -123,7 +142,7 @@ fun LocketTopBar(
         Row(
             modifier = Modifier
                 .height(46.dp)
-                .graphicsLayer { alpha = transitionProgress().coerceIn(0f, 1f) }
+                .locketHeaderTransition(transitionProgress)
                 .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
                     else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
                 .clickable(onClick = onTitleClick)
@@ -144,12 +163,20 @@ fun LocketTopBar(
                 modifier = Modifier.weight(1f, fill = false)
             )
             if (showDropdownArrow) {
-                Icon(
-                    imageVector = if (dropdownExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
+                AnimatedContent(
+                    targetState = dropdownExpanded,
+                    modifier = Modifier.size(20.dp),
+                    transitionSpec = { fadeIn(tween(90, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
+                    contentAlignment = Alignment.Center,
+                    label = "friendFilterArrow"
+                ) { expanded ->
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
 
@@ -189,19 +216,48 @@ fun LocketBottomBar(
     }
 }
 
-// Keep the glass geometry and center bar fixed while fading the complete side button.
+// Fixed geometry for side actions. Use the pager's progress during swipes;
+// use a short timed transition for direct route changes (e.g. feed <-> grid).
+private enum class SideAction { None, Grid, Share, NewChat }
+
 @Composable
-private fun BottomSideActionSlot(progress: () -> Float, content: @Composable BoxScope.() -> Unit) {
+private fun BottomSideActionSlot(
+    action: SideAction,
+    progress: () -> Float,
+    shapeDuringGesture: () -> Boolean = { true },
+    content: @Composable (SideAction) -> Unit
+) {
     Box(
         modifier = Modifier.size(54.dp).graphicsLayer {
             val fraction = progress().coerceIn(0f, 1f)
             alpha = fraction * fraction * (3f - 2f * fraction)
+            val scale = if (shapeDuringGesture()) chromeScale(fraction) else 1f
+            scaleX = scale
+            scaleY = scale
             shape = CircleShape
             clip = true
         },
-        contentAlignment = Alignment.Center,
-        content = content
-    )
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedContent(
+            targetState = action,
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+            transitionSpec = {
+                val geometryChanges = initialState == SideAction.None || targetState == SideAction.None
+                val duration = if (progress() < 0.95f) 0 else if (geometryChanges) 160 else 90
+                if (geometryChanges && duration > 0) {
+                    (fadeIn(tween(duration)) + scaleIn(tween(duration), initialScale = ChromeMinScale)) togetherWith
+                        (fadeOut(tween(duration)) + scaleOut(tween(duration), targetScale = ChromeMinScale))
+                } else {
+                    fadeIn(tween(duration, delayMillis = duration)) togetherWith fadeOut(tween(duration))
+                }
+            },
+            label = "bottomSideAction"
+        ) { displayed ->
+            content(displayed)
+        }
+    }
 }
 
 @Composable
@@ -217,7 +273,8 @@ fun FeedBottomBar(
     showNewChatAction: Boolean = false,
     onNewChatClick: () -> Unit = {},
     sideTransitionProgress: () -> Float = { 1f },
-    sideActionsEnabled: Boolean = true
+    sideActionsEnabled: Boolean = true,
+    trailingShapeDuringGesture: () -> Boolean = { true }
 ) {
     val inactive = Color.White.copy(alpha = 0.52f)
     Row(
@@ -225,9 +282,12 @@ fun FeedBottomBar(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BottomSideActionSlot(sideTransitionProgress) {
-            if (showSideActions) {
-                IconButton(onClick = onGridClick, enabled = sideActionsEnabled,
+        BottomSideActionSlot(
+            action = if (showSideActions) SideAction.Grid else SideAction.None,
+            progress = sideTransitionProgress
+        ) { displayed ->
+            if (displayed == SideAction.Grid) {
+                IconButton(onClick = onGridClick, enabled = sideActionsEnabled && showSideActions,
                     modifier = Modifier.fillMaxSize().glassEffect(LocketSideNavigationGlass, CircleShape)) {
                     Icon(Icons.Outlined.GridView, "Lưới", tint = Color.White, modifier = Modifier.size(28.dp))
                 }
@@ -261,14 +321,19 @@ fun FeedBottomBar(
                 }
             }
         // One fixed trailing slot: Share on Home, yellow pen on Chat.
-        BottomSideActionSlot(sideTransitionProgress) {
-            when {
-                showSideActions -> IconButton(onClick = onShareClick, enabled = sideActionsEnabled,
+        val trailingAction = when {
+            showSideActions -> SideAction.Share
+            showNewChatAction -> SideAction.NewChat
+            else -> SideAction.None
+        }
+        BottomSideActionSlot(trailingAction, sideTransitionProgress, trailingShapeDuringGesture) { displayed ->
+            when (displayed) {
+                SideAction.Share -> IconButton(onClick = onShareClick, enabled = sideActionsEnabled && trailingAction == displayed,
                     modifier = Modifier.fillMaxSize().glassEffect(LocketSideNavigationGlass, CircleShape)) {
                     Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White, modifier = Modifier.size(25.dp))
                 }
-                showNewChatAction -> FloatingActionButton(
-                    onClick = { if (sideActionsEnabled) onNewChatClick() },
+                SideAction.NewChat -> FloatingActionButton(
+                    onClick = { if (sideActionsEnabled && trailingAction == displayed) onNewChatClick() },
                     containerColor = LocketYellow,
                     contentColor = LocketOnYellow,
                     shape = CircleShape,
@@ -276,6 +341,7 @@ fun FeedBottomBar(
                 ) {
                     Icon(Icons.Default.Edit, "Tin nhắn mới", tint = Color.Black, modifier = Modifier.size(24.dp))
                 }
+                else -> Unit
             }
         }
     }
