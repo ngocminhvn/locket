@@ -885,8 +885,7 @@ fun CameraScreen(
             if (sharedHeaderHeight != null || review != null) {
                 val height = reviewHeaderHeight
                 Box(Modifier.fillMaxWidth().height(height)) {
-                    AnimatedVisibility(visible = review != null && !editingCaption,
-                        enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+                    ReviewChromeFade(visible = review != null && !editingCaption) {
                         review?.header?.invoke()
                     }
                 }
@@ -1179,8 +1178,7 @@ fun CameraScreen(
 
             // Identical measured slots in both modes; never replace weighted children on IME transitions.
             Box(Modifier.weight(if (review == null) 1.25f else 1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                AnimatedVisibility(visible = review != null && !editingCaption,
-                    enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+                ReviewChromeFade(visible = review != null && !editingCaption) {
                     review?.indicators?.invoke()
                 }
             }
@@ -1188,8 +1186,7 @@ fun CameraScreen(
             // Shutter and review controls occupy the same 98 dp row.
             if (review != null) {
                 Box(Modifier.fillMaxWidth().height(98.dp), contentAlignment = Alignment.Center) {
-                    AnimatedVisibility(visible = !editingCaption,
-                        enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+                    ReviewChromeFade(visible = !editingCaption) {
                         review.controls()
                     }
                 }
@@ -1289,12 +1286,24 @@ fun CameraScreen(
 
         if (review != null) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 54.dp)) {
-                AnimatedVisibility(visible = !editingCaption,
-                    enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+                ReviewChromeFade(visible = !editingCaption) {
                     review.recipients()
                 }
             }
         }
+    }
+}
+
+// Keep the non-scope AnimatedVisibility overload outside ColumnScope/BoxScope.
+// This avoids the Compose layout DSL's implicit-receiver restriction.
+@Composable
+private fun ReviewChromeFade(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(120))
+    ) {
+        content()
     }
 }
 
