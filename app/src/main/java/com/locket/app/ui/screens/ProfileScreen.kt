@@ -408,8 +408,9 @@ fun ProfileScreen(
                 icon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = Color.White) },
                 title = "Đăng xuất",
                 onClick = {
-                    viewModel.logout()
-                    Toast.makeText(context, "Đã đăng xuất", Toast.LENGTH_SHORT).show()
+                    viewModel.logout {
+                        Toast.makeText(context, "Đã đăng xuất", Toast.LENGTH_SHORT).show()
+                    }
                 }
             )
         }
