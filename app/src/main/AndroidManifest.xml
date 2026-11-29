@@ -263,7 +263,7 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_file_paths" />
         </provider>
 
-        <!-- No automatic registration or analytics. Only configured Dev builds enable the receiver. -->
+        <!-- No automatic registration or analytics. Only configured builds enable the receiver. -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
         <service android:name=".push.LocketPushService" android:exported="false"

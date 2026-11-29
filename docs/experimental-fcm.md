@@ -1,4 +1,4 @@
-# Experimental FCM (Dev only)
+# Experimental FCM (Release and Dev)
 
 This experiment keeps com.locket.app and the existing 15-minute non-wakeup RTC alarm.
 It does not add a persistent connection, foreground service, or new polling loop.
@@ -6,11 +6,11 @@ It does not add a persistent connection, foreground service, or new polling loop
 ## Configure
 
 1. Register an Android app with package com.locket.app in a Firebase project you control or are authorized to use. Enable Cloud Messaging.
-2. Download its real google-services.json. For a local Dev build put it in app/google-services.json (gitignored). For CI set repository Actions secret LOCKET_FCM_CONFIG to the JSON contents. Do not use a service-account key or put private sender credentials into an APK.
-3. Explicitly build Dev. Config is embedded as public client configuration in the generated APK; configured Dev builds may be published by the existing Pages workflow. Release ignores the config and excludes the Firebase SDK.
+2. Download its real google-services.json. For a local build put it in app/google-services.json (gitignored). For CI set repository Actions secret LOCKET_FCM_CONFIG to the JSON contents. Do not use a service-account key or put private sender credentials into an APK.
+3. Explicitly build Release or Dev. Config is embedded as public client configuration in the generated APK; configured builds may be published by the existing Pages workflow. Published Release CI requires the configuration secret and fails if it is missing.
 4. Install and sign in with a test account, then open the app once. Do not use a production account for the initial registration experiment; backend behavior with two installations is unknown.
 
-Without config the Dev build does not register a token. No fake or copied token is used.
+Without config local and optional Dev builds exclude the Firebase SDK and do not register a token. No fake or copied token is used.
 
 ## Verify
 ```sh

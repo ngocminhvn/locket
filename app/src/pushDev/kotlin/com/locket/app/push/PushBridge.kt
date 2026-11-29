@@ -10,7 +10,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.locket.app.LocketApplication
 import java.util.UUID
 
-/** Experimental, opt-in per configured Dev build. No periodic registration job. */
+/** Experimental, enabled for configured builds. No periodic registration job. */
 internal object PushBridge {
     const val TAG = "LocketPush"
     private const val JOB_ID = 41204

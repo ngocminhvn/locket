@@ -41,15 +41,18 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Configure experimental FCM (Dev only)
-        if: env.LOCKET_CHANNEL == 'dev'
+      - name: Configure FCM (Release and Dev)
         env:
           LOCKET_FCM_CONFIG: ${{ secrets.LOCKET_FCM_CONFIG }}
         run: |
           if [[ -n "$LOCKET_FCM_CONFIG" ]]; then
             umask 077
             printf '%s' "$LOCKET_FCM_CONFIG" > app/google-services.json
-            echo "Experimental Firebase configuration supplied."
+            python3 -c 'import json; d=json.load(open("app/google-services.json")); assert any(c["client_info"]["android_client_info"]["package_name"] == "com.locket.app" for c in d["client"]), "Firebase config has no com.locket.app client"'
+            echo "Firebase configuration supplied for $LOCKET_CHANNEL."
+          elif [[ "$LOCKET_CHANNEL" == release && "${{ inputs.verify_only }}" != true ]]; then
+            echo "::error::Release FCM requires the LOCKET_FCM_CONFIG repository secret."
+            exit 1
           else
             echo "FCM disabled: no Firebase configuration supplied."
           fi

@@ -4,14 +4,13 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// Dev and Release both assemble the release variant; select by distribution channel.
-val experimentalPush = providers.environmentVariable("LOCKET_CHANNEL").orNull != "release"
-val pushConfigured = experimentalPush && file("google-services.json").isFile
+// Both distribution channels enable FCM when a real Firebase config is supplied.
+val pushConfigured = file("google-services.json").isFile
 if (pushConfigured) apply(plugin = "com.google.gms.google-services")
 
 android {
     sourceSets.named("main") {
-        kotlin.directories += if (experimentalPush) "src/pushDev/kotlin" else "src/pushDisabled/kotlin"
+        kotlin.directories += if (pushConfigured) "src/pushDev/kotlin" else "src/pushDisabled/kotlin"
     }
     namespace = "com.locket.app"
     compileSdk {
@@ -66,7 +65,7 @@ android {
 
 dependencies {
     // Keep the legacy registration-token API for compatibility with the observed callable.
-    if (experimentalPush) {
+    if (pushConfigured) {
         implementation("com.google.firebase:firebase-messaging:25.0.2")
         // FCM transitively resolves a legacy Fragment; Activity Result lint requires >= 1.3.
         implementation("androidx.fragment:fragment:1.8.9")

@@ -7,7 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 
-// Release contains neither Firebase SDK nor enabled push components.
+// Unconfigured builds contain neither Firebase SDK nor enabled push components.
 internal object PushBridge {
     fun schedule(context: Context) = Unit
     fun beforeLogout(context: Context) = Unit

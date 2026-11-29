@@ -1,1 +1,1 @@
-Build Release: widget edge frame and multiline captions (36ed0ec)
+Build Release: enable configured FCM (2026-11-29)
