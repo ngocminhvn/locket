@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Network-constrained one-shot refresh. Inexact alarm and widget events enqueue it. */
+/** Network-constrained one-shot refresh. Only manual widget taps enqueue network work. */
 class WidgetRefreshJob : JobService() {
     private val jobs = mutableMapOf<Int, Job>()
 
@@ -22,14 +22,15 @@ class WidgetRefreshJob : JobService() {
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { false }
             jobs.remove(params.jobId)
-            jobFinished(params, !success)
+            android.util.Log.i("LocketWidget", if (success) "Manual refresh complete" else "Manual refresh failed; tap to retry")
+            jobFinished(params, false)
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
         jobs.remove(params.jobId)?.cancel()
-        return true
+        return false
     }
 
     override fun onDestroy() {
@@ -44,17 +45,17 @@ class WidgetRefreshJob : JobService() {
         fun schedule(context: Context, immediate: Boolean = false) {
             val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
             val service = ComponentName(context, WidgetRefreshJob::class.java)
-            // Remove the old 30-minute job on upgrade. The app-widget provider
-            // requests a daily fallback; the original-style non-wakeup alarm repeats every 15 minutes.
+            // Cancel legacy automatic scheduling on upgrade.
             scheduler.cancel(PERIODIC)
+            WidgetRefreshReceiver.cancelAlarm(context)
             if (!WidgetRefreshReceiver.hasWidgets(context)) {
                 cancel(context)
                 return
             }
-            WidgetRefreshReceiver.ensureAlarm(context)
             if (immediate && scheduler.getPendingJob(IMMEDIATE) == null) {
                 scheduler.schedule(JobInfo.Builder(IMMEDIATE, service)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build())
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setOverrideDeadline(15_000L).build())
             }
         }
 
