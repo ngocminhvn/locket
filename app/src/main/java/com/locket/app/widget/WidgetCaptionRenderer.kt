@@ -10,6 +10,8 @@ import android.graphics.RectF
 import android.graphics.Paint
 import android.graphics.Path
 import com.locket.app.ui.theme.FontStylePrefs
+import android.text.Layout
+import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import com.locket.app.model.Moment
@@ -20,6 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
+    const val RENDER_VERSION = 2
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -59,9 +62,26 @@ internal object WidgetCaptionRenderer {
             this.color = 0xFFFFFFFF.toInt()
         }
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)
-        val clipped = TextUtils.ellipsize(label, paint, (limit - 16f).coerceAtLeast(1f), TextUtils.TruncateAt.END).toString()
-        val width = (if (review) maxOf(100f, paint.measureText(clipped) + 16f) else paint.measureText(clipped) + 16f).coerceIn(12f, limit)
-        val height = if (review && comment.isNotBlank()) 42f else 30f
+        // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
+        val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 16f
+        val width = (if (review) maxOf(100f, desiredWidth) else desiredWidth).coerceIn(12f, limit)
+        val horizontalPadding = minOf(8f, (width - 1f) / 2f)
+        val textWidth = (width - 2 * horizontalPadding).toInt().coerceAtLeast(1)
+        val wraps = label.contains('\n') || Layout.getDesiredWidth(label, paint) > textWidth
+        val textLayout = if (label.isNotBlank()) StaticLayout.Builder.obtain(label, 0, label.length, paint, textWidth)
+            .setAlignment(if (wraps) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            .setMaxLines(3)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .build() else null
+        val multiline = (textLayout?.lineCount ?: 0) > 1
+        val textHeight = (textLayout?.height ?: 0).toFloat()
+        val height = when {
+            review && comment.isNotBlank() -> maxOf(42f, 26f + textHeight + 6f)
+            review -> 30f
+            else -> maxOf(30f, textHeight + 16f)
+        }
+        val cornerRadius = if (multiline) 15f else height / 2f
         val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         bitmap.density = context.resources.displayMetrics.densityDpi
         val canvas = Canvas(bitmap)
@@ -69,7 +89,7 @@ internal object WidgetCaptionRenderer {
         if (photo != null && photoSide > 0f) {
             val captionHeight = height * captionScale
             val top = photoSide - bottom - (maxOf(avatarSize, captionHeight) + captionHeight) / 2f
-            drawBackdrop(canvas, photo, photoSide, left, top, width, height, captionScale)
+            drawBackdrop(canvas, photo, photoSide, left, top, width, height, captionScale, cornerRadius)
         }
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (review) 0xB3000000.toInt() else 0x40000000.toInt()
@@ -77,10 +97,10 @@ internal object WidgetCaptionRenderer {
                 shader = LinearGradient(0f, 0f, 0f, height, data.colors.toIntArray(), null, Shader.TileMode.CLAMP)
             } else if (type == "weather" && data != null && data.colors.isNotEmpty()) color = data.colors.first()
         }
-        canvas.drawRoundRect(0f, 0f, width, height, height / 2f, height / 2f, bg)
+        canvas.drawRoundRect(0f, 0f, width, height, cornerRadius, cornerRadius, bg)
         if (type == "weather" && data != null) {
             val save = canvas.save()
-            val clip = Path().apply { addRoundRect(RectF(0f, 0f, width, height), height / 2f, height / 2f, Path.Direction.CW) }
+            val clip = Path().apply { addRoundRect(RectF(0f, 0f, width, height), cornerRadius, cornerRadius, Path.Direction.CW) }
             canvas.clipPath(clip)
             val cover = data.cloudCover ?: 0f
             if (cover > 0f) {
@@ -99,7 +119,6 @@ internal object WidgetCaptionRenderer {
             }
             canvas.restoreToCount(save)
         }
-        paint.textAlign = Paint.Align.CENTER
         if (review) {
             val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.color = 0xFFFFC107.toInt()
@@ -140,9 +159,14 @@ internal object WidgetCaptionRenderer {
                     canvas.restoreToCount(save)
                 }
             }
-            if (comment.isNotBlank()) canvas.drawText(clipped, width / 2f, 35f, paint)
-        } else {
-            canvas.drawText(clipped, width / 2f, height / 2f - (paint.ascent() + paint.descent()) / 2f, paint)
+        }
+        if (textLayout != null) {
+            val top = if (review) 26f + (height - 26f - textHeight) / 2f
+                else (height - textHeight) / 2f
+            val save = canvas.save()
+            canvas.translate(horizontalPadding, top)
+            textLayout.draw(canvas)
+            canvas.restoreToCount(save)
         }
         return bitmap
     }
@@ -152,7 +176,7 @@ internal object WidgetCaptionRenderer {
      */
     private fun drawBackdrop(
         canvas: Canvas, photo: Bitmap, photoSide: Float, left: Float, top: Float,
-        width: Float, height: Float, widgetScale: Float
+        width: Float, height: Float, widgetScale: Float, cornerRadius: Float
     ) {
         val cropSide = minOf(photo.width, photo.height).toFloat()
         val originX = (photo.width - cropSide) / 2f
@@ -172,7 +196,7 @@ internal object WidgetCaptionRenderer {
             RectF(0f, 0f, tiny.width.toFloat(), tiny.height.toFloat()), filter)
         val save = canvas.save()
         val clip = Path().apply {
-            addRoundRect(RectF(0f, 0f, width, height), height / 2f, height / 2f, Path.Direction.CW)
+            addRoundRect(RectF(0f, 0f, width, height), cornerRadius, cornerRadius, Path.Direction.CW)
         }
         canvas.clipPath(clip)
         canvas.drawBitmap(tiny, null, RectF(0f, 0f, width, height), filter)

@@ -180,7 +180,8 @@ object LocketWidgetUpdater {
             val signature = gson.toJson(listOf(selection, named?.id, named?.thumbnailUrl,
                 named?.caption, named?.overlaysJson, avatarUrl, newCount, side,
                 com.locket.app.ui.screens.AppearancePrefs.frameResource(context),
-                context.resources.displayMetrics.densityDpi, WidgetFrameRenderer.RENDER_VERSION))
+                context.resources.displayMetrics.densityDpi, WidgetFrameRenderer.RENDER_VERSION,
+                WidgetCaptionRenderer.RENDER_VERSION))
             if (network && active() && session.readAux(owner, renderKey) == signature) continue
             val (views, complete) = buildViews(context, named, scale, side, avatarUrl, newCount)
             if (session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty() != owner ||
@@ -309,13 +310,13 @@ object LocketWidgetUpdater {
             val side = minOf(avatar.width, avatar.height)
             val shader = android.graphics.BitmapShader(avatar, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
             val factor = avatarSize.toFloat() / side
-            val top = (height - avatarSize) / 2f
+            val top = (height - avatarSize).toFloat()
             shader.setLocalMatrix(android.graphics.Matrix().apply {
                 setScale(factor, factor)
                 postTranslate((side - avatar.width) * factor / 2f, top + (side - avatar.height) * factor / 2f)
             })
             paint.shader = shader
-            canvas.drawCircle(avatarSize / 2f, height / 2f, avatarSize / 2f, paint)
+            canvas.drawCircle(avatarSize / 2f, top + avatarSize / 2f, avatarSize / 2f, paint)
             paint.shader = null
         }
         if (caption != null) {
