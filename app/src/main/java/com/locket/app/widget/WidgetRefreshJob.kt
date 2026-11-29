@@ -54,8 +54,7 @@ class WidgetRefreshJob : JobService() {
             }
             if (immediate && scheduler.getPendingJob(IMMEDIATE) == null) {
                 scheduler.schedule(JobInfo.Builder(IMMEDIATE, service)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setOverrideDeadline(15_000L).build())
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build())
             }
         }
 
