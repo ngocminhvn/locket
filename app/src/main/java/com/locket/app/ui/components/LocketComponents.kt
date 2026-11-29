@@ -170,35 +170,17 @@ fun LocketBottomBar(
     currentScreen: String,
     onNavigate: (String) -> Unit
 ) {
-    Box(
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            modifier = Modifier
-                .liquidGlassEffect(RoundedCornerShape(32.dp))
-                .padding(horizontal = 7.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // All three slots have the same fixed dimensions regardless of
-            // selection. Only the background and icon tint change.
-            listOf(
-                Triple("history", ReferenceGlyph.Calendar, "Kỷ niệm"),
-                Triple("camera", ReferenceGlyph.Home, "Camera"),
-                Triple("chat", ReferenceGlyph.Chat, "Trò chuyện")
-            ).forEach { (screen, icon, label) ->
-                val active = currentScreen == screen
-                Box(
-                    Modifier.size(width = 64.dp, height = 46.dp)
-                        .clip(CircleShape)
-                        .background(if (active) Color(0x33FFFFFF) else Color.Transparent)
-                        .clickable { onNavigate(screen) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    ReferenceIcon(icon, label, if (active) Color.White else LocketTextDim, Modifier.size(26.dp))
-                }
-            }
-        }
+    com.locket.app.ui.glass.LocketNavigationGlassTheme(background = LocketBlack) {
+        FeedBottomBar(
+            onGridClick = {},
+            onHistoryClick = { onNavigate("history") },
+            onShutterClick = { onNavigate("camera") },
+            onChatClick = { onNavigate("chat") },
+            onShareClick = {},
+            separated = true,
+            currentScreen = currentScreen,
+            showSideActions = false
+        )
     }
 }
 
@@ -224,7 +206,7 @@ fun FeedBottomBar(
     onShutterClick: () -> Unit,
     onChatClick: () -> Unit,
     onShareClick: () -> Unit,
-    separated: Boolean = false,
+    separated: Boolean = true,
     currentScreen: String = "camera",
     showSideActions: Boolean = true,
     unreadConversations: Int = 0,
@@ -328,19 +310,8 @@ fun FeedBottomBar(
                     modifier = Modifier.size(24.dp)
                 )
             }
-            // Center yellow shutter circle
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .border(3.dp, LocketYellow, CircleShape)
-                    .clickable(onClick = onShutterClick),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .background(Color.White, CircleShape)
-                )
+            IconButton(onClick = onShutterClick, modifier = Modifier.size(44.dp)) {
+                ReferenceIcon(ReferenceGlyph.Home, "Trang chủ", Color.White, Modifier.size(25.dp))
             }
             // Chat bubble
             Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
