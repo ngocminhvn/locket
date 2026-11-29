@@ -81,6 +81,16 @@ class FirestoreListenStateTest {
         assertFalse(diagnostic.contains("private test content"))
     }
 
+    @Test fun persistentFailuresUseSlowRetryInsteadOfNetworkRetryStorms() {
+        assertTrue(slowListenRetry(ListenFailure("target_removed", 9)))
+        assertTrue(slowListenRetry(ListenFailure("target_removed", 7)))
+        assertTrue(slowListenRetry(io.grpc.Status.RESOURCE_EXHAUSTED.asRuntimeException()))
+        assertTrue(slowListenRetry(ListenFailure("transport_disabled_after_linkage_error")))
+        assertFalse(slowListenRetry(io.grpc.Status.UNAVAILABLE.asRuntimeException()))
+        assertFalse(slowListenRetry(io.grpc.Status.DEADLINE_EXCEEDED.asRuntimeException()))
+        assertFalse(slowListenRetry(ListenFailure("existence_filter_mismatch")))
+    }
+
     private fun change(doc: Document): ListenResponse = ListenResponse.newBuilder()
         .setDocumentChange(DocumentChange.newBuilder().setDocument(doc).addTargetIds(1)).build()
 
