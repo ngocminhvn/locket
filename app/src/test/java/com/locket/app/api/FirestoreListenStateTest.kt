@@ -35,17 +35,50 @@ class FirestoreListenStateTest {
     @Test fun evictionIsNotADeletionAndKnownDeleteUsesCanonicalId() {
         val state = FirestoreListenState(bounded = true)
         state.accept(change(document))
+        state.accept(target(TargetChange.TargetChangeType.CURRENT))
         val deleted = ListenResponse.newBuilder().setDocumentDelete(DocumentDelete.newBuilder().setDocument(document.name)).build()
         assertEquals(setOf("canonical"), state.accept(deleted)?.deletedIds)
         state.accept(change(document))
         val evicted = ListenResponse.newBuilder().setDocumentRemove(DocumentRemove.newBuilder().setDocument(document.name)).build()
         assertNull(state.accept(evicted))
-        assertTrue(state.accept(target(TargetChange.TargetChangeType.CURRENT))?.documents.orEmpty().isEmpty())
+        assertNull(state.accept(target(TargetChange.TargetChangeType.CURRENT)))
         val unbounded = FirestoreListenState(bounded = false)
         unbounded.accept(change(document))
+        unbounded.accept(target(TargetChange.TargetChangeType.CURRENT))
         val removal = requireNotNull(unbounded.accept(evicted))
         assertEquals(setOf("canonical"), removal.removedIds)
         assertTrue(removal.deletedIds.isEmpty())
+    }
+
+    @Test fun repeatedCurrentDoesNotReplaceLiveSnapshotWithEmptyList() {
+        val state = FirestoreListenState(bounded = false)
+        state.accept(change(document))
+        assertEquals(listOf(document), state.accept(target(TargetChange.TargetChangeType.CURRENT))?.documents)
+        assertNull(state.accept(target(TargetChange.TargetChangeType.CURRENT)))
+    }
+
+    @Test fun initialRemovalDoesNotPublishPartialSnapshot() {
+        val state = FirestoreListenState(bounded = false)
+        state.accept(change(document))
+        val removal = ListenResponse.newBuilder().setDocumentRemove(DocumentRemove.newBuilder().setDocument(document.name)).build()
+        assertNull(state.accept(removal))
+        val ready = requireNotNull(state.accept(target(TargetChange.TargetChangeType.CURRENT)))
+        assertTrue(ready.ready)
+        assertTrue(ready.documents.isEmpty())
+    }
+
+    @Test fun targetRemovalRetainsStatusWithoutLoggingServerDescription() {
+        val state = FirestoreListenState(bounded = false)
+        val response = ListenResponse.newBuilder().setTargetChange(
+            TargetChange.newBuilder().setTargetChangeType(TargetChange.TargetChangeType.REMOVE)
+                .addTargetIds(1).setCause(com.google.rpc.Status.newBuilder().setCode(7).setMessage("private test content"))
+        ).build()
+        val error = assertThrows(ListenFailure::class.java) { state.accept(response) }
+        assertEquals("target_removed", error.reason)
+        assertEquals(7, error.status)
+        val diagnostic = listenDiagnostic(error)
+        assertTrue(diagnostic.contains("PERMISSION_DENIED"))
+        assertFalse(diagnostic.contains("private test content"))
     }
 
     private fun change(doc: Document): ListenResponse = ListenResponse.newBuilder()
