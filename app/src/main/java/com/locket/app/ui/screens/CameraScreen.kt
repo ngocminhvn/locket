@@ -68,10 +68,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -848,21 +852,31 @@ fun CameraScreen(
         )
     }
 
-    val editingCaption = review?.editingCaption == true
+    val captionIme = WindowInsets.ime
+    val density = LocalDensity.current
+    val imeVisible by remember(captionIme, density) {
+        derivedStateOf { captionIme.getBottom(density) > 0 }
+    }
+    // Keep review chrome hidden until the keyboard has actually finished closing.
+    val editingCaption = review?.editingCaption == true || (review != null && imeVisible)
+    var cameraLayoutSize by remember { mutableStateOf(IntSize.Zero) }
+    val reviewHeaderHeight = sharedHeaderHeight ?: (66.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+    val reviewFooterHeight = sharedFooterHeight ?: (70.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { cameraLayoutSize = it }
             .then(if (editingCaption) Modifier.background(Color.Black)
                 else if (sharedHeaderHeight == null) Modifier.background(AppearancePrefs.cameraBrush(AppearancePrefs.cameraTheme(context))) else Modifier)
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().then(if (editingCaption) Modifier.imePadding().statusBarsPadding() else Modifier),
+            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Top Bar (Matches 02-camera.jpg with real friend count and user avatar)
             val friendsLabel = "${friends.size} Bạn bè"
             if (sharedHeaderHeight != null || review != null) {
-                val height = if (editingCaption) 0.dp else sharedHeaderHeight ?: (66.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+                val height = reviewHeaderHeight
                 Box(Modifier.fillMaxWidth().height(height)) {
                     if (!editingCaption) review?.header?.invoke()
                 }
@@ -877,13 +891,33 @@ fun CameraScreen(
                 onAvatarClick = onOpenProfile
             )
 
-            Spacer(modifier = Modifier.weight(if (editingCaption) 1f else 0.55f))
+            Spacer(modifier = Modifier.weight(0.55f))
 
             // Main Squircle Camera Viewfinder (Matches 02-camera.jpg)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.0f)
+                    .then(if (review != null) Modifier.offset {
+                        // Reserve the normal review geometry even while typing. Only
+                        // move the photo by the amount actually covered by the IME.
+                        // The three normal review spacers have weights .55 / 1 / .55.
+                        val imeBottom = captionIme.getBottom(this)
+                        val root = cameraLayoutSize
+                        if (imeBottom == 0 || root == IntSize.Zero) {
+                            IntOffset.Zero
+                        } else {
+                            val header = reviewHeaderHeight.roundToPx()
+                            val footer = reviewFooterHeight.roundToPx()
+                            val controls = 98.dp.roundToPx()
+                            val frameHeight = root.width.coerceAtMost((root.height - header).coerceAtLeast(0))
+                            val free = (root.height - header - footer - controls - frameHeight).coerceAtLeast(0)
+                            val frameTop = header + (free * (0.55f / 2.1f)).roundToInt()
+                            val keyboardTop = root.height - imeBottom
+                            val overlap = (frameTop + frameHeight + 12.dp.roundToPx() - keyboardTop).coerceAtLeast(0)
+                            IntOffset(0, -overlap.coerceAtMost(frameTop.coerceAtLeast(0)))
+                        }
+                    } else Modifier)
                     .clip(RoundedCornerShape(48.dp))
                     .background(Color(0xFF1E1E1E))
             ) {
@@ -1134,7 +1168,11 @@ fun CameraScreen(
             }
 
             if (editingCaption) {
+                // Match the normal review's measured slots without composing its controls.
                 Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(98.dp))
+                Spacer(Modifier.weight(0.55f))
+                Spacer(Modifier.height(reviewFooterHeight))
             } else {
             Box(Modifier.weight(if (review == null) 1.25f else 1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 review?.indicators?.invoke()
@@ -1230,7 +1268,7 @@ fun CameraScreen(
 
             // Bottom Navigation Bar
             if (sharedFooterHeight != null || review != null) {
-                Spacer(Modifier.height(sharedFooterHeight ?: (70.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())))
+                Spacer(Modifier.height(reviewFooterHeight))
             } else LocketBottomBar(
                 currentScreen = "camera",
                 onNavigate = onNavigate
