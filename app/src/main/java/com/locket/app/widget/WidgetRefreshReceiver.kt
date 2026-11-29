@@ -9,7 +9,7 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * Match the original Android app's inexact non-wakeup RTC alarm (8 minutes).
+ * Use an original-style inexact non-wakeup RTC alarm at a 15-minute interval.
  * Choose this single local scheduling path; do not also run a periodic job.
  * No exact-alarm permission, foreground service or Doze bypass.
  */
@@ -30,7 +30,7 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
     companion object {
         const val ALARM_WIDGET_UPDATE = "ALARM_WIDGET_UPDATE"
         const val NOTIFICATION_WIDGET_UPDATE = "NOTIFICATION_WIDGET_UPDATE"
-        private const val INTERVAL_MS = 480_000L
+        private const val INTERVAL_MS = 900_000L
         private const val REQUEST_CODE = 41203
         private val lock = Any()
 
