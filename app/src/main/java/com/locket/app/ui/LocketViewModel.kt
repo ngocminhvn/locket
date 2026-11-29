@@ -2304,6 +2304,7 @@ class LocketViewModel(
         _historyHasMore.value = true
         _historyError.value = null
         _historyLoading.value = false
+        com.locket.app.push.PushBridge.beforeLogout(LocketApplication.instance)
         sessionManager.logout()
         LocketApplication.instance.clearMessageNotifications()
         LocketApplication.instance.ownAvatarStore.hide(oldOwner)

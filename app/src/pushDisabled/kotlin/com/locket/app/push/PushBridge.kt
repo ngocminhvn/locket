@@ -1,0 +1,23 @@
+package com.locket.app.push
+
+import android.app.Service
+import android.app.job.JobParameters
+import android.app.job.JobService
+import android.content.Context
+import android.content.Intent
+import android.os.IBinder
+
+// Release contains neither Firebase SDK nor enabled push components.
+internal object PushBridge {
+    fun schedule(context: Context) = Unit
+    fun beforeLogout(context: Context) = Unit
+}
+
+class LocketPushService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+
+class PushRegistrationJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean = false
+    override fun onStopJob(params: JobParameters): Boolean = false
+}

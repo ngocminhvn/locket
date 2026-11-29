@@ -4,7 +4,15 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Dev and Release both assemble the release variant; select by distribution channel.
+val experimentalPush = providers.environmentVariable("LOCKET_CHANNEL").orNull != "release"
+val pushConfigured = experimentalPush && file("google-services.json").isFile
+if (pushConfigured) apply(plugin = "com.google.gms.google-services")
+
 android {
+    sourceSets.named("main") {
+        kotlin.directories += if (experimentalPush) "src/pushDev/kotlin" else "src/pushDisabled/kotlin"
+    }
     namespace = "com.locket.app"
     compileSdk {
         version = release(37) {
@@ -14,6 +22,7 @@ android {
 
     defaultConfig {
         applicationId = "com.locket.app"
+        manifestPlaceholders["locketFcmEnabled"] = pushConfigured.toString()
         minSdk = 26
         targetSdk = 34
         val buildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -56,6 +65,10 @@ android {
 }
 
 dependencies {
+    // Keep the legacy registration-token API for compatibility with the observed callable.
+    if (experimentalPush) {
+        implementation("com.google.firebase:firebase-messaging:25.0.2")
+    }
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")

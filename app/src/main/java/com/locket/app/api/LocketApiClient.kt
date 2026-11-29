@@ -2442,6 +2442,47 @@ class LocketApiClient(
         return Result.failure(Exception(detail ?: fallback))
     }
 
+    /**
+     * Experimental: fields verified statically in docs/locket-api-1.247.3.json.
+     * No live response fixture yet. Reject ambiguous acknowledgements instead of
+     * treating any non-error JSON as success. Never log the FCM token or body.
+     */
+    internal suspend fun registerNotificationToken(
+        owner: String, token: String, installationId: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Invalid session" }
+            require(token.isNotBlank() && installationId.isNotBlank())
+            val payload = JsonObject().apply {
+                add("data", JsonObject().apply {
+                    addProperty("notification_token", token)
+                    addProperty("installation_id", installationId)
+                })
+            }
+            val bytes = checkNotNull(callEndpointBytes("setNotificationToken",
+                payload.toString().toByteArray(Charsets.UTF_8), propagateFailure = true,
+                cancellable = true, expectedUid = owner))
+            var node: com.google.gson.JsonElement? = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
+            var acknowledged = false
+            repeat(4) {
+                val obj = node?.takeIf { it.isJsonObject }?.asJsonObject ?: return@repeat
+                val status = obj.get("status")?.takeUnless { it.isJsonNull }?.let { runCatching { it.asInt }.getOrNull() }
+                val success = obj.get("success")?.takeUnless { it.isJsonNull }?.let { runCatching { it.asBoolean }.getOrNull() }
+                check(obj.get("error")?.let { !it.isJsonNull } != true &&
+                    obj.get("errors")?.let { !it.isJsonNull && (!it.isJsonArray || it.asJsonArray.size() > 0) } != true &&
+                    (status == null || status in 200..299) && success != false) { "Registration rejected" }
+                acknowledged = acknowledged || (status in 200..299) || success == true
+                node = obj.get("result") ?: obj.get("data")
+            }
+            check(acknowledged && getUid() == owner) { "Unverified registration acknowledgement" }
+            Result.success(Unit)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     private suspend fun callEndpoint(endpoint: String, payload: JsonObject): JsonObject? {
         val bytes = callEndpointBytes(endpoint, payload) ?: return null
         return try {

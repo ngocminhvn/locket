@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         com.locket.app.widget.LocketWidgetUpdater.markAppChecked(applicationContext)
         SpotifyNowPlaying.start(this)
+        com.locket.app.push.PushBridge.schedule(applicationContext)
     }
 
     override fun onStop() {
@@ -159,6 +160,7 @@ class MainActivity : ComponentActivity() {
                 val tabRoutes = remember { listOf("history", "camera", "chat") }
 
                 LaunchedEffect(isLoggedIn) {
+                    if (isLoggedIn) com.locket.app.push.PushBridge.schedule(applicationContext)
                     if (!isLoggedIn) {
                         currentScreen = "welcome"
                         tabStateHolder.removeState("history")

@@ -10,6 +10,7 @@
 .cxx
 *.apk
 *.aab
+/app/google-services.json
 Locket.apk
 video_frames/
 .kotlin/
