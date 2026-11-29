@@ -2248,7 +2248,22 @@ class LocketViewModel(
         onSuccess()
     }
 
+    private var logoutJob: Job? = null
+
     fun logout() {
+        if (logoutJob?.isActive == true) return
+        val owner = sessionManager.currentUser.uid
+        logoutJob = viewModelScope.launch {
+            try {
+                com.locket.app.push.PushBridge.beforeLogout(LocketApplication.instance)
+                if (sessionManager.currentUser.uid == owner) finishLogout()
+            } finally {
+                com.locket.app.push.PushBridge.afterLogout()
+            }
+        }
+    }
+
+    private fun finishLogout() {
         val oldOwner = sessionManager.currentUser.uid
         val oldUploadJob = uploadJob
         clearMomentUploads()
@@ -2304,7 +2319,6 @@ class LocketViewModel(
         _historyHasMore.value = true
         _historyError.value = null
         _historyLoading.value = false
-        com.locket.app.push.PushBridge.beforeLogout(LocketApplication.instance)
         sessionManager.logout()
         LocketApplication.instance.clearMessageNotifications()
         LocketApplication.instance.ownAvatarStore.hide(oldOwner)
