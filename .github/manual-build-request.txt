@@ -1,1 +1,1 @@
-Build Release: enable configured FCM (2026-11-29)
+Build Dev: FCM installation, inbox routing and diagnostics (2026-11-29)
