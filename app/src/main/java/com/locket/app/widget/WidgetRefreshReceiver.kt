@@ -9,7 +9,7 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * Battery-saving policy: an inexact hourly alarm (the original used 8 minutes).
+ * Match the original Android app's inexact non-wakeup RTC alarm (8 minutes).
  * Choose this single local scheduling path; do not also run a periodic job.
  * No exact-alarm permission, foreground service or Doze bypass.
  */
@@ -30,7 +30,7 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
     companion object {
         const val ALARM_WIDGET_UPDATE = "ALARM_WIDGET_UPDATE"
         const val NOTIFICATION_WIDGET_UPDATE = "NOTIFICATION_WIDGET_UPDATE"
-        private const val INTERVAL_MS = 3_600_000L
+        private const val INTERVAL_MS = 480_000L
         private const val REQUEST_CODE = 41203
         private val lock = Any()
 
@@ -48,7 +48,7 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
                     PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) != null) return@synchronized
             val pending = PendingIntent.getBroadcast(context, REQUEST_CODE, alarmIntent(context),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            manager.setInexactRepeating(AlarmManager.RTC_WAKEUP,
+            manager.setInexactRepeating(AlarmManager.RTC,
                 System.currentTimeMillis() + INTERVAL_MS, INTERVAL_MS, pending)
         }
 
