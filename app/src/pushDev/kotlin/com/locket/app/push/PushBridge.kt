@@ -8,6 +8,7 @@ import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.locket.app.LocketApplication
+import com.locket.app.BuildConfig
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import com.locket.app.api.LocketApiClient
@@ -46,6 +47,12 @@ internal object PushBridge {
 
     suspend fun beforeLogout(context: Context) {
         loggingOut = true
+        if (BuildConfig.FCM_DIAGNOSTIC) {
+            context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
+            FriendRequestPushJob.cancel(context)
+            Log.i(TAG, "DIAG logout; push registration left unchanged")
+            return
+        }
         try {
             context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
             FriendRequestPushJob.cancel(context)
