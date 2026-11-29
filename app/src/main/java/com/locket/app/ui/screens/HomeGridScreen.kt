@@ -37,7 +37,8 @@ fun HomeGridScreen(
     onNavigate: (String) -> Unit,
     onOpenFriends: () -> Unit,
     onOpenProfile: () -> Unit,
-    gridState: LazyGridState = rememberLazyGridState()
+    gridState: LazyGridState = rememberLazyGridState(),
+    sharedChrome: Boolean = false
 ) {
     val moments by viewModel.filteredMoments.collectAsState()
     val friends by viewModel.friends.collectAsState()
@@ -83,7 +84,8 @@ fun HomeGridScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Top Bar (Matches 09-home-grid.jpg)
-            LocketTopBar(
+            if (sharedChrome) Spacer(Modifier.statusBarsPadding().height(66.dp))
+            else LocketTopBar(
                 title = topBarTitle,
                 showDropdownArrow = true,
                 avatarUrl = currentUser.profilePictureUrl,
@@ -168,7 +170,7 @@ fun HomeGridScreen(
 
         // Reuse the same floating navigation, selector and unread badge as the main tabs.
         val conversations by viewModel.conversations.collectAsState()
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        if (!sharedChrome) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             FeedBottomBar(
                 onGridClick = {},
                 onHistoryClick = { onNavigate("history") },
@@ -183,7 +185,7 @@ fun HomeGridScreen(
         }
 
         // Friend Filter Bottom Sheet
-        if (showFriendFilter) {
+        if (!sharedChrome && showFriendFilter) {
             com.locket.app.ui.components.FriendFilterSheet(
                 friends = friends,
                 selectedFriend = selectedFriend,
