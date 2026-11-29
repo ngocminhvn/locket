@@ -53,7 +53,7 @@ internal object PushBridge {
             val session = app.sessionManager
             val owner = session.currentUser.uid
             fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner
-            val fcm = messaging(context) ?: return
+            if (messaging(context) == null) return
             // Original Android clears the server registration with JSON null, bounded to 3 seconds.
             val cleared = withTimeoutOrNull(3_000L) {
                 registrationLock.withLock {
@@ -83,12 +83,14 @@ internal object PushBridge {
         finally {
             val app = context.applicationContext as LocketApplication
             app.sessionManager.writeAux(app.sessionManager.currentUser.uid, ACK, null)
-            messaging(context)?.let { fcm ->
-                fcm.isAutoInitEnabled = false
-                fcm.deleteToken().addOnCompleteListener { task ->
-                    Log.i(TAG, if (task.isSuccessful) "Local token revoked" else "Local token revocation failed")
+            runCatching {
+                messaging(context)?.let { fcm ->
+                    fcm.isAutoInitEnabled = false
+                    fcm.deleteToken().addOnCompleteListener { task ->
+                        Log.i(TAG, if (task.isSuccessful) "Local token revoked" else "Local token revocation failed")
+                    }
                 }
-            }
+            }.onFailure { Log.w(TAG, "Local token revocation could not start") }
         }
     }
 
