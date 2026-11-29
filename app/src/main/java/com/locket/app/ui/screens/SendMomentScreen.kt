@@ -87,7 +87,50 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class CaptionKind { TEXT, REVIEW, LOCATION, WEATHER, TIME, MUSIC, LINK, STREAK, PARTY, OOTD, MISS, MORNING, NIGHT }
+private enum class CaptionKind { TEXT, REVIEW, LOCATION, WEATHER, TIME, MUSIC, LINK, STREAK, PARTY, OOTD, MISS, MORNING, NIGHT, FEELING_CUTE, COFFEE_TIME, CINEMA_TIME, DATING_TIME, LOCKET_TIME, SHOPPING_TIME }
+
+/* Selected decorative preset data adapted from locketlam, commit 1cc48f80.
+ * https://github.com/leanhminh2104/locketlam/blob/1cc48f80a3ad59e1ecbecacbd5358af6f03b55b5/locketlam/caption_presets.json
+ * MIT License
+ * 
+ * Copyright (c) 2026 LAMDev x DaLyMMO.com
+ * 
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ * 
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ * 
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+private data class DecorativePreset(val id: String, val text: String, val emoji: String, val colors: List<String>, val textColor: String) {
+    val label: String get() = "$emoji $text"
+}
+
+private val additionalDecorativePresets = linkedMapOf(
+    CaptionKind.FEELING_CUTE to DecorativePreset("caption:feeling_cute", "Feeling Cute", "🌷", listOf("#F8BBD0", "#E91E63"), "#FFFFFFE5"),
+    CaptionKind.COFFEE_TIME to DecorativePreset("caption:coffee_time", "Coffee Time!", "☕", listOf("#4E342E", "#8D6E63"), "#FFFFFFE6"),
+    CaptionKind.CINEMA_TIME to DecorativePreset("caption:cinema_time", "Cinema Time!", "🎬", listOf("#1A237E", "#455A64"), "#FFFFFFE6"),
+    CaptionKind.DATING_TIME to DecorativePreset("caption:dating_time", "Dating Time!", "💕", listOf("#E91E63", "#F44336"), "#FFFFFFE6"),
+    CaptionKind.LOCKET_TIME to DecorativePreset("caption:locket_time", "Locket Time!", "📷", listOf("#ECEFF1", "#B3E5FC"), "#000000E6"),
+    CaptionKind.SHOPPING_TIME to DecorativePreset("caption:shopping_time", "Shopping Time!", "🛍️", listOf("#B3E5FC", "#FFFFFF"), "#000000E6")
+)
+
+private fun presetColor(value: String): Color {
+    val hex = value.removePrefix("#")
+    val argb = if (hex.length == 8) hex.takeLast(2) + hex.take(6) else "FF$hex"
+    return Color(argb.toLong(16).toInt())
+}
 
 internal class MomentReviewSlots(
     val editingCaption: Boolean,
@@ -182,6 +225,7 @@ internal fun rememberMomentReviewSlots(
             if (hour >= 5f && hour < 10f) add(CaptionKind.MORNING)
             if (hour >= 19.5f) add(CaptionKind.NIGHT)
             addAll(listOf(CaptionKind.OOTD, CaptionKind.MISS))
+            addAll(additionalDecorativePresets.keys)
         }
     }
     val pager = rememberPagerState(pageCount = { general.size })
@@ -201,6 +245,7 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.MISS -> "🥰 Miss you"
         CaptionKind.MORNING -> "☀️ Good morning"
         CaptionKind.NIGHT -> "🌙 Goodnight"
+        else -> additionalDecorativePresets.getValue(k).label
     }
 
     fun overlay(k: CaptionKind): com.google.gson.JsonObject? {
@@ -232,6 +277,7 @@ internal fun rememberMomentReviewSlots(
             CaptionKind.MISS -> preset("caption:miss_you", "Miss you", "🥰", listOf("#EC0C00", "#FF493F"), "#FFFFFFDB")
             CaptionKind.MORNING -> preset("caption:good_morning", "Good morning", "☀️", listOf("#EF7402", "#EABF0F"), "#FFFFFFE5")
             CaptionKind.NIGHT -> preset("caption:goodnight", "Goodnight", "🌙", listOf("#370C6F", "#575CD4"), "#FFFFFFE6")
+            else -> additionalDecorativePresets.getValue(k).let { preset(it.id, it.text, it.emoji, it.colors, it.textColor) }
         }
     }
 
@@ -629,6 +675,10 @@ internal fun rememberMomentReviewSlots(
                             gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDDDDD)))) { choose(CaptionKind.OOTD) }
                         CaptionChip("🥰 Miss you", gradient = Brush.verticalGradient(
                             listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { choose(CaptionKind.MISS) }
+                        additionalDecorativePresets.forEach { (kind, item) ->
+                            CaptionChip(item.label, foreground = presetColor(item.textColor),
+                                gradient = Brush.verticalGradient(item.colors.map(::presetColor))) { choose(kind) }
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     Text("Thời tiết: Open-Meteo · Địa điểm: OpenStreetMap / Photon. Tọa độ được gửi khi mở Location.",
