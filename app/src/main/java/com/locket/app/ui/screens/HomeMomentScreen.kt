@@ -114,6 +114,9 @@ fun HomeMomentScreen(
     var pinching by remember(currentMoment?.id) { mutableStateOf(false) }
     val zoomScope = rememberCoroutineScope()
     var zoomReturn by remember(currentMoment?.id) { mutableStateOf<Job?>(null) }
+    DisposableEffect(currentMoment?.id) {
+        onDispose { zoomReturn?.cancel() }
+    }
     fun returnZoom() {
         zoomReturn?.cancel()
         val startZoom = zoom
@@ -144,7 +147,7 @@ fun HomeMomentScreen(
             menuAction = null
         }
     }
-    androidx.activity.compose.BackHandler(isActive && (pinching || zoom > 1f)) { returnZoom() }
+    androidx.activity.compose.BackHandler(isActive && pinching) { returnZoom() }
 
     Box(
         modifier = Modifier
