@@ -22,7 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 3
+    const val RENDER_VERSION = 4
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -30,6 +30,8 @@ internal object WidgetCaptionRenderer {
     ): Bitmap? {
         val data = moment.overlay
         val type = data?.kind.orEmpty()
+        val styledCaption = type == "standard" || type == "static_content"
+        val colors = if (styledCaption || type == "weather") data?.colors.orEmpty() else emptyList()
         val rating = data?.rating ?: 0f
         val review = type == "review" && rating > 0f
         val comment = data?.comment.orEmpty()
@@ -59,7 +61,7 @@ internal object WidgetCaptionRenderer {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 14f
             typeface = FontStylePrefs.widgetTypeface(context)
-            this.color = 0xFFFFFFFF.toInt()
+            this.color = data?.foreground?.takeIf { styledCaption } ?: 0xFFFFFFFF.toInt()
         }
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
@@ -94,7 +96,7 @@ internal object WidgetCaptionRenderer {
         val canvas = Canvas(bitmap)
         canvas.scale(scale, scale)
         // The sample's long text card is translucent, not a pixelated resampling of the photo.
-        if (photo != null && photoSide > 0f && !multiline) {
+        if (photo != null && photoSide > 0f && !multiline && (!styledCaption || colors.isEmpty())) {
             val captionHeight = height * captionScale
             val top = photoSide - bottom - (maxOf(avatarSize, captionHeight) + captionHeight) / 2f
             drawBackdrop(canvas, photo, photoSide, left, top, width, height, captionScale, cornerRadius)
@@ -105,9 +107,9 @@ internal object WidgetCaptionRenderer {
                 multiline -> 0x59000000.toInt()
                 else -> 0x40000000.toInt()
             }
-            if (type == "weather" && data != null && data.colors.size >= 2) {
-                shader = LinearGradient(0f, 0f, 0f, height, data.colors.toIntArray(), null, Shader.TileMode.CLAMP)
-            } else if (type == "weather" && data != null && data.colors.isNotEmpty()) color = data.colors.first()
+            if (colors.size >= 2) {
+                shader = LinearGradient(0f, 0f, 0f, height, colors.toIntArray(), null, Shader.TileMode.CLAMP)
+            } else if (colors.isNotEmpty()) color = colors.first()
         }
         canvas.drawRoundRect(0f, 0f, width, height, cornerRadius, cornerRadius, bg)
         if (type == "weather" && data != null) {
