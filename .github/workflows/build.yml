@@ -36,6 +36,7 @@ jobs:
       pages_enabled: ${{ steps.pages_status.outputs.enabled }}
 
     env:
+      LOCKET_FCM_DIAGNOSTIC: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[fcm diagnostic]') && !contains(github.event.head_commit.message, '[release build]') }}
       LOCKET_CHANNEL: ${{ ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release build]'))) && 'release' || 'dev' }}
     steps:
       - name: Checkout Repository
@@ -44,8 +45,17 @@ jobs:
       - name: Configure FCM (Release and Dev)
         env:
           LOCKET_FCM_CONFIG: ${{ secrets.LOCKET_FCM_CONFIG }}
+          LOCKET_NATIVE_FCM_CONFIG: ${{ secrets.LOCKET_NATIVE_FCM_CONFIG }}
         run: |
-          if [[ -n "$LOCKET_FCM_CONFIG" ]]; then
+          if [[ "$LOCKET_FCM_DIAGNOSTIC" == true && -n "$LOCKET_NATIVE_FCM_CONFIG" ]]; then
+            umask 077
+            printf '%s' "$LOCKET_NATIVE_FCM_CONFIG" > app/google-services.json
+            python3 -c 'import json; d=json.load(open("app/google-services.json")); assert d["project_info"]["project_id"] == "locket-4252a" and str(d["project_info"]["project_number"]) == "641029076083", "Expected authorized Locket project"; assert any(c["client_info"]["android_client_info"]["package_name"] == "com.locket.app" for c in d["client"]), "Expected an authorized configuration for com.locket.app"'
+            echo "Native-project diagnostic configuration supplied."
+          elif [[ -n "$LOCKET_FCM_CONFIG" ]]; then
+            if [[ "$LOCKET_FCM_DIAGNOSTIC" == true ]]; then
+              echo "::warning::Native-project config unavailable; diagnostic will use the existing private-project baseline."
+            fi
             umask 077
             printf '%s' "$LOCKET_FCM_CONFIG" > app/google-services.json
             python3 -c 'import json; d=json.load(open("app/google-services.json")); assert any(c["client_info"]["android_client_info"]["package_name"] == "com.locket.app" for c in d["client"]), "Firebase config has no com.locket.app client"'
@@ -191,13 +201,15 @@ jobs:
           mkdir -p output
           cp "$apk" "output/Locket-$version.apk"
           xz -T0 -6 -c "output/Locket-$version.apk" > "output/Locket-$version.apk.xz"
-          python3 scripts/prepare-pages-update.py
+          if [[ "$LOCKET_FCM_DIAGNOSTIC" != true ]]; then
+            python3 scripts/prepare-pages-update.py
+          fi
 
       - name: Upload APK Artifact
         if: ${{ !inputs.verify_only }}
         uses: actions/upload-artifact@v4
         with:
-          name: locket-signed-apk-${{ env.LOCKET_CHANNEL }}
+          name: locket-signed-apk-${{ env.LOCKET_FCM_DIAGNOSTIC == 'true' && 'fcm-diagnostic' || env.LOCKET_CHANNEL }}
           path: |
             output/
             app/build/outputs/mapping/release/mapping.txt
@@ -207,7 +219,7 @@ jobs:
 
       - name: Prepare GitHub Pages update
         id: pages_status
-        if: ${{ !inputs.verify_only && github.ref == 'refs/heads/main' }}
+        if: ${{ !inputs.verify_only && github.ref == 'refs/heads/main' && env.LOCKET_FCM_DIAGNOSTIC != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
