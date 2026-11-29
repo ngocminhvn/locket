@@ -1,0 +1,19 @@
+package com.locket.app.model
+
+import com.google.gson.JsonObject
+import java.time.MonthDay
+
+internal fun decodeBirthday(mdd: Int?): MonthDay? = mdd?.let {
+    runCatching { MonthDay.of(it / 100, it % 100) }.getOrNull()
+}
+
+internal fun parseBirthday(user: JsonObject, requireShared: Boolean): Int? = runCatching {
+    if (requireShared) {
+        val visible = user.get("available_birthday")
+        if (visible == null || !visible.isJsonPrimitive ||
+            !visible.asJsonPrimitive.isBoolean || !visible.asBoolean) return null
+    }
+    val value = user.getAsJsonObject("birthday").get("encoded_mdd")
+    if (!value.isJsonPrimitive) return null
+    value.asString.toIntOrNull()?.takeIf { decodeBirthday(it) != null }
+}.getOrNull()

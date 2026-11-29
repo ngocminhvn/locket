@@ -2136,6 +2136,47 @@ class LocketViewModel(
         }
     }
 
+    internal data class BirthdaySnapshot(val ids: List<String>, val values: Map<String, Int>, val expiresAt: Long)
+    private val birthdayLock = Mutex()
+
+    internal suspend fun calendarBirthdays(owner: String, friendIds: List<String>): BirthdaySnapshot = birthdayLock.withLock {
+        val ids = friendIds.distinct().sorted()
+        val now = System.currentTimeMillis()
+        fun empty(retryAt: Long) = BirthdaySnapshot(ids, emptyMap(), retryAt)
+        if (!activeAccount(owner) || ids.isEmpty()) return@withLock empty(now + 3_600_000L)
+        if (ids != _friends.value.map { it.uid }.distinct().sorted()) return@withLock empty(now + 300_000L)
+        val cached = runCatching {
+            auxGson.fromJson(sessionManager.readAux(owner, "calendar_birthdays"), BirthdaySnapshot::class.java)
+        }.getOrNull()
+        if (cached != null && cached.ids == ids && cached.expiresAt in (now + 1)..(now + 3_600_000L)) {
+            return@withLock cached
+        }
+        sessionManager.writeAux(owner, "calendar_birthdays", null)
+        val fetched = apiClient.fetchSharedBirthdays(owner, ids)
+        if (!activeAccount(owner) || ids != _friends.value.map { it.uid }.distinct().sorted()) {
+            return@withLock empty(System.currentTimeMillis() + 300_000L)
+        }
+        val values = fetched.getOrNull() ?: return@withLock empty(System.currentTimeMillis() + 300_000L)
+        BirthdaySnapshot(ids, values, System.currentTimeMillis() + 3_600_000L).also {
+            sessionManager.writeAux(owner, "calendar_birthdays", auxGson.toJson(it))
+        }
+    }
+
+    fun updateBirthday(mdd: Int, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        val owner = _currentUser.value.uid
+        if (!activeAccount(owner)) { onError("Chưa đăng nhập"); return }
+        viewModelScope.launch {
+            val result = apiClient.updateBirthday(owner, mdd)
+            if (!activeAccount(owner)) return@launch
+            if (result.isSuccess) {
+                val user = _currentUser.value.copy(birthdayMdd = mdd)
+                _currentUser.value = user
+                sessionManager.currentUser = user
+                onSuccess()
+            } else onError(result.exceptionOrNull()?.message ?: "Không thể lưu sinh nhật")
+        }
+    }
+
     fun refreshProfile(onDone: () -> Unit = {}) = refreshProfileInternal(onDone, false)
 
     private fun refreshProfileInternal(onDone: () -> Unit, forceAvatar: Boolean) {

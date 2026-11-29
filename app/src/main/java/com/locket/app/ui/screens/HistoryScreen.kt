@@ -58,6 +58,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.model.Moment
+import com.locket.app.model.decodeBirthday
+import kotlinx.coroutines.delay
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.MomentVideo
 import com.locket.app.ui.components.liquidGlassEffect
@@ -76,6 +78,30 @@ fun HistoryScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val sharedIndex by viewModel.momentIndex.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
+    val friends by viewModel.friends.collectAsState()
+    val birthdayIds = remember(friends) { friends.map { it.uid }.distinct().sorted() }
+    var sharedBirthdays by remember(currentUser.uid, birthdayIds) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    LaunchedEffect(currentUser.uid, birthdayIds) {
+        if (currentUser.uid.isBlank() || birthdayIds.isEmpty()) return@LaunchedEffect
+        while (true) {
+            sharedBirthdays = emptyMap()
+            val snapshot = viewModel.calendarBirthdays(currentUser.uid, birthdayIds)
+            sharedBirthdays = snapshot.values
+            delay((snapshot.expiresAt - System.currentTimeMillis()).coerceAtLeast(1000L))
+        }
+    }
+    val birthdays = remember(currentUser, friends, sharedBirthdays) {
+        buildList {
+            decodeBirthday(currentUser.birthdayMdd)?.let {
+                add(CalendarBirthday("Bạn", currentUser.profilePictureUrl, it, true))
+            }
+            friends.distinctBy { it.uid }.forEach { friend ->
+                decodeBirthday(sharedBirthdays[friend.uid])?.let {
+                    add(CalendarBirthday(friend.displayName, friend.avatarUrl, it))
+                }
+            }
+        }.groupBy { it.date.monthValue }
+    }
     val todayAndZone = rememberHistoryDate()
     val (today, zone) = todayAndZone
     LaunchedEffect(zone) { viewModel.updateMomentIndexZone(zone) }
@@ -158,6 +184,7 @@ fun HistoryScreen(
                 MonthCardDynamic(
                     monthData = monthData,
                     historyIndex = index,
+                    birthdays = birthdays[monthData.month].orEmpty().groupBy { it.date.dayOfMonth },
                     today = today,
                     isLoading = monthLoading,
                     shimmer = shimmer,
@@ -260,6 +287,7 @@ data class CalendarMonthData(
 private fun MonthCardDynamic(
     monthData: CalendarMonthData,
     historyIndex: HistoryIndex,
+    birthdays: Map<Int, List<CalendarBirthday>>,
     today: java.time.LocalDate,
     isLoading: Boolean = false,
     shimmer: Float = 0f,
@@ -320,9 +348,69 @@ private fun MonthCardDynamic(
                                 holiday != null -> Text(holiday, fontSize = 20.sp)
                                 else -> Box(Modifier.size(12.dp).background(dotColor, CircleShape))
                             }
+                            val dayBirthdays = if (valid) birthdays[day].orEmpty() else emptyList()
+                            if (dayBirthdays.isNotEmpty()) {
+                                val hasOtherContent = ownMoment != null || isToday || holiday != null
+                                if (!hasOtherContent) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(dayColor))
+                                CalendarBirthdayBadge(
+                                    dayBirthdays, compact = hasOtherContent,
+                                    modifier = Modifier.align(if (hasOtherContent) Alignment.BottomEnd else Alignment.Center)
+                                )
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+private data class CalendarBirthday(
+    val name: String, val avatar: String, val date: java.time.MonthDay, val own: Boolean = false
+)
+
+private val birthdayBadgeShape = androidx.compose.foundation.shape.GenericShape { size, _ ->
+    for (i in 0..96) {
+        val angle = i * 2.0 * Math.PI / 96.0
+        val radius = (0.44 + 0.045 * kotlin.math.cos(angle * 8)) * minOf(size.width, size.height)
+        val x = size.width / 2 + (radius * kotlin.math.cos(angle)).toFloat()
+        val y = size.height / 2 + (radius * kotlin.math.sin(angle)).toFloat()
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+@Composable
+private fun CalendarBirthdayBadge(people: List<CalendarBirthday>, compact: Boolean, modifier: Modifier = Modifier) {
+    var expanded by remember(people) { mutableStateOf(false) }
+    val first = people.first()
+    Box(modifier) {
+        Box(Modifier.size(if (compact) 22.dp else 34.dp)
+            .clip(birthdayBadgeShape).background(Color(0xFF6B5744))
+            .border(1.5.dp, Color(0xFFFFDE83), birthdayBadgeShape)
+            .clickable(onClickLabel = "Xem sinh nhật") { expanded = true }, contentAlignment = Alignment.Center) {
+            if (first.own) Text("🎂", fontSize = if (compact) 12.sp else 20.sp)
+            else if (first.avatar.isNotBlank()) SkeletonAsyncImage(
+                rememberCalendarPhotoRequest(first.avatar), "Sinh nhật của ${first.name}",
+                Modifier.fillMaxSize().padding(2.dp).clip(birthdayBadgeShape), contentScale = ContentScale.Crop
+            )
+            else Text(first.name.trim().take(2).uppercase(), color = Color.White, fontSize = if (compact) 9.sp else 12.sp)
+        }
+        if (people.size > 1) Text("+${people.size - 1}", color = Color(0xFF251E16), fontSize = 9.sp,
+            fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomEnd)
+                .background(Color(0xFFFFDE83), RoundedCornerShape(6.dp)).padding(horizontal = 2.dp))
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            people.forEach { person ->
+                DropdownMenuItem(
+                    text = { Text(if (person.own) "Sinh nhật của bạn!" else "Sinh nhật của ${person.name}!") },
+                    leadingIcon = {
+                        if (!person.own && person.avatar.isNotBlank()) SkeletonAsyncImage(
+                            rememberCalendarPhotoRequest(person.avatar), null, Modifier.size(28.dp).clip(CircleShape),
+                            contentScale = ContentScale.Crop
+                        ) else Text("🎂")
+                    },
+                    onClick = { expanded = false }
+                )
             }
         }
     }

@@ -14,6 +14,8 @@ import com.locket.app.model.FriendRequest
 import com.locket.app.model.RecommendedFriend
 import com.locket.app.model.Moment
 import com.locket.app.model.User
+import com.locket.app.model.parseBirthday
+import com.locket.app.model.decodeBirthday
 import com.locket.app.rust.RustLocketCore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -355,7 +357,8 @@ class LocketApiClient(
                     username = optString(u, "username"),
                     displayName = displayName,
                     profilePictureUrl = optString(u, "profile_picture_url"),
-                    badge = optString(u, "badge").ifBlank { "gold" }
+                    badge = optString(u, "badge").ifBlank { "gold" },
+                    birthdayMdd = parseBirthday(u, requireShared = false)
                 )
                 return@withContext Result.success(user)
             }
@@ -578,6 +581,54 @@ class LocketApiClient(
      * dung 2 field nhu callsite goc duy nhat doi ten (decompiled.js
      * ~1456708: trim() ca 2 truoc khi gui, khong gui field nao khac).
      */
+    suspend fun updateBirthday(owner: String, mdd: Int): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            require(decodeBirthday(mdd) != null) { "Ngày sinh không hợp lệ" }
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            val payload = JsonObject().apply {
+                add("data", JsonObject().apply {
+                    add("birthday", JsonObject().apply { addProperty("encoded_mdd", mdd) })
+                })
+            }
+            val resp = callEndpoint("changeProfileInfo", payload)
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            if (callableSuccess(resp)) Result.success(true)
+            else Result.failure(Exception(callableError(resp, "Không thể lưu sinh nhật")))
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
+    // Only use birthdays explicitly exposed by fetchUsers; never read private user documents.
+    suspend fun fetchSharedBirthdays(owner: String, ids: List<String>): Result<Map<String, Int>> = withContext(Dispatchers.IO) {
+        try {
+            val result = linkedMapOf<String, Int>()
+            for (batch in ids.distinct().chunked(20)) {
+                check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+                val payload = JsonObject().apply {
+                    add("data", JsonObject().apply { add("user_uids", gson.toJsonTree(batch)) })
+                }
+                val data = callEndpoint("fetchUsers", payload)?.get("data")
+                val rows = when {
+                    data?.isJsonArray == true -> data.asJsonArray
+                    data?.isJsonObject == true -> listOf("users", "data").firstNotNullOfOrNull { key ->
+                        data.asJsonObject.get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+                    }
+                    else -> null
+                } ?: error("Không thể tải sinh nhật bạn bè")
+                for (row in rows) {
+                    if (!row.isJsonObject) continue
+                    val user = row.asJsonObject
+                    val uid = optString(user, "uid")
+                    if (uid !in batch) continue
+                    parseBirthday(user, requireShared = true)?.let { result[uid] = it }
+                }
+            }
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            Result.success(result)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
     suspend fun changeProfileInfo(firstName: String, lastName: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val payload = JsonObject().apply {

@@ -6,7 +6,8 @@ data class User(
     val displayName: String = "",
     val email: String = "",
     val profilePictureUrl: String = "",
-    val badge: String = "gold"
+    val badge: String = "gold",
+    val birthdayMdd: Int? = null
 )
 
 data class Moment(
