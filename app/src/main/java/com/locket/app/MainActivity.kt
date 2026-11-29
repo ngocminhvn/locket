@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
                 // A different account or friend filter starts with a fresh position.
                 val gridOwner by viewModel.currentUser.collectAsState()
                 val gridFilter by viewModel.selectedFriend.collectAsState()
+                var lastViewedMomentId by remember(isLoggedIn, gridOwner.uid, gridFilter?.uid) { mutableStateOf<String?>(null) }
                 val homeGridState = key(isLoggedIn, gridOwner.uid, gridFilter?.uid) {
                     rememberLazyGridState()
                 }
@@ -292,6 +293,20 @@ class MainActivity : ComponentActivity() {
                             val homeSettled = pager.settledPage == 1
                             val headerPage = pager.currentPage
                             val feedChrome = isGrid || homeNavFeed
+                            fun returnToViewedMoment() {
+                                val id = lastViewedMomentId
+                                selectedGridIndex = viewModel.filteredMoments.value.indexOfFirst { it.id == id }
+                                    .takeIf { it >= 0 } ?: 0
+                                homeNavFeed = true
+                                homeNavVisible = true
+                                homeVerticalProgress = 1f
+                                homeFilterOpen = false
+                                currentScreen = "feed"
+                            }
+                            fun openPhotoGrid() {
+                                homeFilterOpen = false
+                                currentScreen = "grid"
+                            }
                             LocketScaffold(
                                 topBar = {
                             if (isGrid || headerPage != 1 || homeNavVisible || homeFilterOpen) {
@@ -302,6 +317,11 @@ class MainActivity : ComponentActivity() {
                                                 else if (selectedFriend?.uid == profile.uid) "Bạn"
                                                 else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                                             showDropdownArrow = feedChrome,
+                                            onLeadingBack = if (feedChrome) { {
+                                                if (!pager.isScrollInProgress && (isGrid || homeVerticalProgress >= 0.999f)) {
+                                                    if (isGrid) returnToViewedMoment() else openPhotoGrid()
+                                                }
+                                            } } else null,
                                             onSpeakerClick = { if (!pager.isScrollInProgress) viewModel.syncAllData() },
                                             onTitleClick = { if (!pager.isScrollInProgress) {
                                                 if (isGrid || homeVerticalProgress >= 0.999f) {
@@ -335,19 +355,11 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                                     FeedBottomBar(
-                                        onGridClick = { if (!pager.isScrollInProgress) {
-                                            homeFilterOpen = false
-                                            currentScreen = "grid"
-                                        } },
+                                        onGridClick = { if (!pager.isScrollInProgress) openPhotoGrid() },
                                         onHistoryClick = { currentScreen = "history" },
                                         onShutterClick = {
                                             if (isGrid) {
-                                                selectedGridIndex = 0
-                                                homeNavFeed = true
-                                                homeNavVisible = true
-                                                homeVerticalProgress = 1f
-                                                homeFilterOpen = false
-                                                currentScreen = "feed"
+                                                returnToViewedMoment()
                                             } else if (homeSettled && mainTab == 1 && !pager.isScrollInProgress) {
                                                 homeCameraRequest++
                                             } else {
@@ -412,7 +424,8 @@ class MainActivity : ComponentActivity() {
                                             HomeGridScreen(
                                                 viewModel = viewModel,
                                                 gridState = homeGridState,
-                                                onMomentClick = { index ->
+                                                onMomentClick = { index, id ->
+                                                    lastViewedMomentId = id
                                                     selectedGridIndex = index
                                                     homeNavFeed = true
                                                     homeNavVisible = true
@@ -447,7 +460,8 @@ class MainActivity : ComponentActivity() {
                                                 sharedFriendFilterOpen = homeFilterOpen,
                                                 onSharedFriendFilterChange = { homeFilterOpen = it },
                                                 tabTransitionProgress = homeChromeProgress,
-                                                onVerticalChromeProgress = { homeVerticalProgress = it }
+                                                onVerticalChromeProgress = { homeVerticalProgress = it },
+                                                onSettledMoment = { lastViewedMomentId = it }
                                             )
                                             }
                                         }
