@@ -2,6 +2,10 @@
 
 [![Build Locket Android APK](https://github.com/ngocminhvn/locket/actions/workflows/build.yml/badge.svg)](https://github.com/ngocminhvn/locket/actions/workflows/build.yml)
 
+[![Download APK](https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white)](https://ngocminhvn.github.io/locket/)
+
+Download the latest Release or Dev APK from the download page. No GitHub account or ZIP extraction required.
+
 A native Android client clone of **Locket Camera** built with **Kotlin**, **Jetpack Compose**, **Material 3 Expressive**, **CameraX**, and **Liquid Glass** UI effects.
 
 Directly integrates with the live Locket production protocol:
