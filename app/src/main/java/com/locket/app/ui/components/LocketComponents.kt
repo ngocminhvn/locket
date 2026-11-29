@@ -178,7 +178,6 @@ fun LocketBottomBar(
             onShutterClick = { onNavigate("camera") },
             onChatClick = { onNavigate("chat") },
             onShareClick = {},
-            separated = true,
             currentScreen = currentScreen,
             showSideActions = false
         )
@@ -207,7 +206,6 @@ fun FeedBottomBar(
     onShutterClick: () -> Unit,
     onChatClick: () -> Unit,
     onShareClick: () -> Unit,
-    separated: Boolean = true,
     currentScreen: String = "camera",
     showSideActions: Boolean = true,
     unreadConversations: Int = 0,
@@ -216,127 +214,67 @@ fun FeedBottomBar(
     sideTransitionProgress: () -> Float = { 1f },
     sideActionsEnabled: Boolean = true
 ) {
-    if (separated) {
-        val inactive = Color.White.copy(alpha = 0.52f)
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 11.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BottomSideActionSlot(sideTransitionProgress) {
-                if (showSideActions) {
-                    IconButton(onClick = onGridClick, enabled = sideActionsEnabled,
-                        modifier = Modifier.fillMaxSize().glassEffect(LocketSideNavigationGlass, CircleShape)) {
-                        Icon(Icons.Outlined.GridView, "Lưới", tint = Color.White, modifier = Modifier.size(28.dp))
-                    }
-                }
-            }
-            // Same Calm selector/held lens and release-to-select gesture as TKB SV.
-            // The upstream bar owns touch dispatch; its items must not add IconButtons.
-            val selected = when (currentScreen) { "history" -> 0; "chat" -> 2; else -> 1 }
-            LocketGlassTabBar(
-                    itemCount = 3,
-                    selectedIndex = selected,
-                    onSelected = { index ->
-                        when (index) {
-                            0 -> onHistoryClick()
-                            1 -> onShutterClick()
-                            2 -> onChatClick()
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { index, isSelected ->
-                    val tint = if (isSelected) Color.White else inactive
-                    when (index) {
-                        0 -> ReferenceIcon(ReferenceGlyph.Calendar, "Kỷ niệm", tint, Modifier.size(24.dp))
-                        1 -> ReferenceIcon(ReferenceGlyph.Home, "Trang chủ", tint, Modifier.size(25.dp))
-                        2 -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                            ReferenceIcon(ReferenceGlyph.Chat,
-                                if (unreadConversations > 0) "Trò chuyện, $unreadConversations cuộc trò chuyện chưa đọc" else "Trò chuyện",
-                                tint, Modifier.size(25.dp))
-                            UnreadConversationBadge(unreadConversations, Modifier.align(Alignment.TopEnd))
-                        }
-                    }
-                }
-            // One fixed trailing slot: Share on Home, yellow pen on Chat.
-            BottomSideActionSlot(sideTransitionProgress) {
-                when {
-                    showSideActions -> IconButton(onClick = onShareClick, enabled = sideActionsEnabled,
-                        modifier = Modifier.fillMaxSize().glassEffect(LocketSideNavigationGlass, CircleShape)) {
-                        Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White, modifier = Modifier.size(25.dp))
-                    }
-                    showNewChatAction -> FloatingActionButton(
-                        onClick = { if (sideActionsEnabled) onNewChatClick() },
-                        containerColor = LocketYellow,
-                        contentColor = LocketOnYellow,
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Icon(Icons.Default.Edit, "Tin nhắn mới", tint = Color.Black, modifier = Modifier.size(24.dp))
-                    }
-                }
-            }
-        }
-        return
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(bottom = 16.dp),
-        contentAlignment = Alignment.Center
+    val inactive = Color.White.copy(alpha = 0.52f)
+    Row(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .liquidGlassEffect(RoundedCornerShape(32.dp))
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(22.dp)
-        ) {
-            // 4-squares grid icon
-            IconButton(onClick = onGridClick, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    imageVector = Icons.Outlined.GridView,
-                    contentDescription = "Lưới",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            // 9-dots calendar icon
-            IconButton(onClick = onHistoryClick, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Apps,
-                    contentDescription = "Kỷ niệm",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            IconButton(onClick = onShutterClick, modifier = Modifier.size(44.dp)) {
-                ReferenceIcon(ReferenceGlyph.Home, "Trang chủ", Color.White, Modifier.size(25.dp))
-            }
-            // Chat bubble
-            Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                IconButton(onClick = onChatClick, modifier = Modifier.fillMaxSize()) {
-                    Icon(
-                        imageVector = Icons.Default.ChatBubble,
-                        contentDescription = if (unreadConversations > 0) "Trò chuyện, $unreadConversations cuộc trò chuyện chưa đọc" else "Trò chuyện",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
+        BottomSideActionSlot(sideTransitionProgress) {
+            if (showSideActions) {
+                IconButton(onClick = onGridClick, enabled = sideActionsEnabled,
+                    modifier = Modifier.fillMaxSize().glassEffect(LocketSideNavigationGlass, CircleShape)) {
+                    Icon(Icons.Outlined.GridView, "Lưới", tint = Color.White, modifier = Modifier.size(28.dp))
                 }
-                UnreadConversationBadge(unreadConversations, Modifier.align(Alignment.TopEnd))
             }
-            // Share icon
-            IconButton(onClick = onShareClick, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Share,
-                    contentDescription = "Chia sẻ",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
-                )
+        }
+        // Same Calm selector/held lens and release-to-select gesture as TKB SV.
+        // The upstream bar owns touch dispatch; its items must not add IconButtons.
+        val selected = when (currentScreen) { "history" -> 0; "chat" -> 2; else -> 1 }
+        LocketGlassTabBar(
+                itemCount = 3,
+                selectedIndex = selected,
+                onSelected = { index ->
+                    when (index) {
+                        0 -> onHistoryClick()
+                        1 -> onShutterClick()
+                        2 -> onChatClick()
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) { index, isSelected ->
+                val tint = if (isSelected) Color.White else inactive
+                when (index) {
+                    0 -> ReferenceIcon(ReferenceGlyph.Calendar, "Kỷ niệm", tint, Modifier.size(24.dp))
+                    1 -> ReferenceIcon(ReferenceGlyph.Home, "Trang chủ", tint, Modifier.size(25.dp))
+                    2 -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                        ReferenceIcon(ReferenceGlyph.Chat,
+                            if (unreadConversations > 0) "Trò chuyện, $unreadConversations cuộc trò chuyện chưa đọc" else "Trò chuyện",
+                            tint, Modifier.size(25.dp))
+                        UnreadConversationBadge(unreadConversations, Modifier.align(Alignment.TopEnd))
+                    }
+                }
+            }
+        // One fixed trailing slot: Share on Home, yellow pen on Chat.
+        BottomSideActionSlot(sideTransitionProgress) {
+            when {
+                showSideActions -> IconButton(onClick = onShareClick, enabled = sideActionsEnabled,
+                    modifier = Modifier.fillMaxSize().glassEffect(LocketSideNavigationGlass, CircleShape)) {
+                    Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White, modifier = Modifier.size(25.dp))
+                }
+                showNewChatAction -> FloatingActionButton(
+                    onClick = { if (sideActionsEnabled) onNewChatClick() },
+                    containerColor = LocketYellow,
+                    contentColor = LocketOnYellow,
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Icon(Icons.Default.Edit, "Tin nhắn mới", tint = Color.Black, modifier = Modifier.size(24.dp))
+                }
             }
         }
     }
+
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
