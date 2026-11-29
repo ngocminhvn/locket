@@ -180,7 +180,7 @@ object LocketWidgetUpdater {
             val signature = gson.toJson(listOf(selection, named?.id, named?.thumbnailUrl,
                 named?.caption, named?.overlaysJson, avatarUrl, newCount, side,
                 com.locket.app.ui.screens.AppearancePrefs.frameResource(context),
-                context.resources.displayMetrics.densityDpi))
+                context.resources.displayMetrics.densityDpi, WidgetFrameRenderer.RENDER_VERSION))
             if (network && active() && session.readAux(owner, renderKey) == signature) continue
             val (views, complete) = buildViews(context, named, scale, side, avatarUrl, newCount)
             if (session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty() != owner ||
@@ -200,9 +200,15 @@ object LocketWidgetUpdater {
             views.setViewLayoutWidth(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
             views.setViewLayoutHeight(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
         }
-        val frame = com.locket.app.ui.screens.AppearancePrefs.frameResource(context)
+        val frame = com.locket.app.ui.screens.AppearancePrefs.frame(context)
         views.setViewVisibility(R.id.widget_custom_frame, if (frame == 0) View.GONE else View.VISIBLE)
-        if (frame != 0) views.setImageViewResource(R.id.widget_custom_frame, frame)
+        if (frame != 0) {
+            val density = context.resources.displayMetrics.density
+            val radius = (context.getDrawable(R.drawable.widget_background) as? android.graphics.drawable.GradientDrawable)
+                ?.cornerRadius ?: (24f * density)
+            val frameBitmap = WidgetFrameRenderer.render(frame, width * density, radius)
+            views.setImageViewBitmap(R.id.widget_custom_frame, frameBitmap)
+        }
 
         // Bam widget -> mo app dung man Home
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -338,5 +344,49 @@ object LocketWidgetUpdater {
         } catch (e: Exception) {
             null
         }
+    }
+}
+
+/** Edge-to-edge gradient ring. The host's existing rounded outline clips the outside,
+ * and the inner cutout uses the same radius minus the border thickness.
+ * Shared with the appearance preview; no second, inset outline over the photo.
+ */
+internal object WidgetFrameRenderer {
+    const val RENDER_VERSION = 2
+
+    // Original gradient presets, in AppearancePrefs.frames order.
+    private val colors = arrayOf(
+        0xFF9DB9 to 0xFF477A, 0xFFD78F to 0xFF801E,
+        0xFFF9B0 to 0xF5E724, 0xBAFFAD to 0x59D05F,
+        0x8EFFE4 to 0x1CB8B5, 0x52C9FF to 0x4161FF,
+        0xCE9EFF to 0x922AFF, 0xECD7FF to 0xC9A3F4,
+        0xFFFDE7 to 0xFFEAB0, 0xE6FFE9 to 0xA8E4BC,
+        0xD9F6FF to 0x9DDBFF
+    )
+
+    fun render(frame: Int, sidePx: Float, cornerRadiusPx: Float): Bitmap {
+        val size = sidePx.toInt().coerceIn(1, 512)
+        val side = size.toFloat()
+        val radius = (cornerRadiusPx * side / sidePx.coerceAtLeast(1f)).coerceIn(0f, side / 2f)
+        val thickness = side * 3f / 108f
+        val innerRadius = (radius - thickness).coerceAtLeast(0f)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val (start, end) = colors[frame - 1]
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+                0f, 0f, side, side,
+                start or 0xFF000000.toInt(), end or 0xFF000000.toInt(),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+        }
+        // Fill all the way to the host edges (including behind the clipped corners).
+        val ring = android.graphics.Path().apply {
+            fillType = android.graphics.Path.FillType.EVEN_ODD
+            addRect(0f, 0f, side, side, android.graphics.Path.Direction.CW)
+            addRoundRect(thickness, thickness, side - thickness, side - thickness,
+                innerRadius, innerRadius, android.graphics.Path.Direction.CW)
+        }
+        android.graphics.Canvas(bitmap).drawPath(ring, paint)
+        return bitmap
     }
 }

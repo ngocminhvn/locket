@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import com.locket.app.widget.WidgetFrameRenderer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -129,7 +131,7 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                 "widget" -> {
                     Box(Modifier.padding(top = 12.dp).size(146.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF303030))) {
                         if (photo != null && photo.thumbnailUrl.isNotBlank()) SkeletonAsyncImage(photo.thumbnailUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        if (frame != 0) Image(painterResource(AppearancePrefs.frames[frame]), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                        if (frame != 0) WidgetFramePreview(frame, 24.dp, null)
                     }
                     Text("Mọi người", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(20.dp))
                     LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.weight(1f),
@@ -138,7 +140,7 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                             Column(Modifier.clickable { frame = i; AppearancePrefs.setFrame(context, i) }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(22.dp)).background(LocketSheetSurface), contentAlignment = Alignment.Center) {
                                     if (i == 0) Text("Không có", color = Color.White, fontWeight = FontWeight.Bold)
-                                    else Image(painterResource(AppearancePrefs.frames[i]), "Khung ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                                    else WidgetFramePreview(i, 22.dp, "Khung ${i + 1}")
                                 }
                                 Spacer(Modifier.height(8.dp)); AppearanceCheck(frame == i)
                             }
@@ -264,6 +266,21 @@ private fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                     Text("GitHub · Miễn phí", color = Color(0xFFC8B98B), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WidgetFramePreview(frame: Int, cornerRadius: androidx.compose.ui.unit.Dp, description: String?) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val sidePx = with(density) { minOf(maxWidth, maxHeight).toPx() }
+        val radiusPx = with(density) { cornerRadius.toPx() }
+        if (sidePx > 0f) {
+            val bitmap = remember(frame, sidePx, radiusPx) {
+                WidgetFrameRenderer.render(frame, sidePx, radiusPx).asImageBitmap()
+            }
+            Image(bitmap, description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         }
     }
 }
