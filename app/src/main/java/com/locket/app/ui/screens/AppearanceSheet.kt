@@ -10,6 +10,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.core.graphics.drawable.toBitmap
+import coil.imageLoader
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +24,7 @@ import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,12 +56,11 @@ import com.locket.app.widget.LocketWidgetUpdater
 
 internal object AppearancePrefs {
     val icons = intArrayOf(R.mipmap.ic_launcher, R.drawable.custom_icon_1, R.drawable.custom_icon_2, R.drawable.custom_icon_3, R.drawable.custom_icon_4, R.drawable.custom_icon_5, R.drawable.custom_icon_6, R.drawable.custom_icon_7, R.drawable.custom_icon_8, R.drawable.custom_icon_9, R.drawable.custom_icon_10, R.drawable.custom_icon_11, R.drawable.custom_icon_12, R.drawable.custom_icon_13, R.drawable.custom_icon_14, R.drawable.custom_icon_15, R.drawable.custom_icon_16, R.drawable.custom_icon_17, R.drawable.custom_icon_18, R.drawable.custom_icon_19, R.drawable.custom_icon_20, R.drawable.custom_icon_21, R.drawable.custom_icon_22, R.drawable.custom_icon_23, R.drawable.custom_icon_24, R.drawable.custom_icon_25, R.drawable.custom_icon_26, R.drawable.custom_icon_27, R.drawable.custom_icon_28, R.drawable.custom_icon_29, R.drawable.custom_icon_30, R.drawable.custom_icon_31, R.drawable.custom_icon_32, R.drawable.custom_icon_33, R.drawable.custom_icon_34, R.drawable.custom_icon_35)
-    val frames = intArrayOf(0, R.drawable.widget_frame_1, R.drawable.widget_frame_2, R.drawable.widget_frame_3, R.drawable.widget_frame_4, R.drawable.widget_frame_5, R.drawable.widget_frame_6, R.drawable.widget_frame_7, R.drawable.widget_frame_8, R.drawable.widget_frame_9, R.drawable.widget_frame_10, R.drawable.widget_frame_11)
+    val frames = WidgetFrameRenderer.names
     val themes = listOf("Mặc định", "Vàng", "Hồng", "Xanh dương", "Tím", "Xanh lá")
     private fun prefs(c: Context) = c.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     fun icon(c: Context) = prefs(c).getInt("icon", 0).coerceIn(0, icons.lastIndex)
     fun frame(c: Context) = prefs(c).getInt("frame", 0).coerceIn(0, frames.lastIndex)
-    fun frameResource(c: Context) = frames[frame(c)]
     fun cameraTheme(c: Context) = prefs(c).getInt("camera", 0).coerceIn(0, themes.lastIndex)
     fun badge(c: Context) = prefs(c).getBoolean("badge", true)
     fun setBadge(c: Context, v: Boolean) { prefs(c).edit().putBoolean("badge", v).apply() }
@@ -129,20 +130,55 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                     }
                 }
                 "widget" -> {
+                    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+                    val systemSettings = remember(context, configuration) { WidgetFrameRenderer.settings(context) }
+                    var start by remember { mutableIntStateOf(systemSettings.start) }
+                    var end by remember { mutableIntStateOf(systemSettings.end) }
+                    var thickness by remember { mutableIntStateOf(systemSettings.thickness) }
+                    val settings = systemSettings.copy(start = start, end = end, thickness = thickness)
+                    val previewPhoto by produceState<android.graphics.Bitmap?>(null, photo?.thumbnailUrl) {
+                        value = null
+                        val url = photo?.thumbnailUrl
+                        if (!url.isNullOrBlank()) {
+                            val request = coil.request.ImageRequest.Builder(context)
+                                .data(url).size(128, 128).allowHardware(false).build()
+                            val result = context.imageLoader.execute(request)
+                            value = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                        }
+                    }
                     Box(Modifier.padding(top = 12.dp).size(146.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF303030))) {
                         if (photo != null && photo.thumbnailUrl.isNotBlank()) SkeletonAsyncImage(photo.thumbnailUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        if (frame != 0) WidgetFramePreview(frame, 24.dp, null)
+                        if (frame != 0) WidgetFramePreview(frame, 24.dp, null, settings, previewPhoto)
                     }
-                    Text("Mọi người", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(20.dp))
+                    Text("Mọi người", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
+                    if (frame == WidgetFrameRenderer.CUSTOM) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Màu đầu", color = Color.White, modifier = Modifier.width(72.dp))
+                                FrameColorOptions(start) { start = it; WidgetFrameRenderer.setCustom(context, start, end, thickness) }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Màu cuối", color = Color.White, modifier = Modifier.width(72.dp))
+                                FrameColorOptions(end) { end = it; WidgetFrameRenderer.setCustom(context, start, end, thickness) }
+                            }
+                            Text("Độ dày", color = Color.White)
+                            Slider(value = thickness.toFloat(), onValueChange = { thickness = it.toInt() },
+                                valueRange = 1f..5f, steps = 3,
+                                onValueChangeFinished = { WidgetFrameRenderer.setCustom(context, start, end, thickness) })
+                        }
+                    }
                     LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         items(AppearancePrefs.frames.size) { i ->
                             Column(Modifier.clickable { frame = i; AppearancePrefs.setFrame(context, i) }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(22.dp)).background(LocketSheetSurface), contentAlignment = Alignment.Center) {
                                     if (i == 0) Text("Không có", color = Color.White, fontWeight = FontWeight.Bold)
-                                    else WidgetFramePreview(i, 22.dp, "Khung ${i + 1}")
+                                    else WidgetFramePreview(i, 22.dp, AppearancePrefs.frames[i], settings,
+                                        if (i == WidgetFrameRenderer.ADAPTIVE) previewPhoto else null)
                                 }
-                                Spacer(Modifier.height(8.dp)); AppearanceCheck(frame == i)
+                                Text(AppearancePrefs.frames[i], color = Color.White, fontSize = 12.sp, maxLines = 1,
+                                    modifier = Modifier.padding(top = 6.dp))
+                                Spacer(Modifier.height(4.dp)); AppearanceCheck(frame == i)
                             }
                         }
                     }
@@ -271,16 +307,29 @@ private fun FreeFeaturesScreen(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun WidgetFramePreview(frame: Int, cornerRadius: androidx.compose.ui.unit.Dp, description: String?) {
+private fun WidgetFramePreview(frame: Int, cornerRadius: androidx.compose.ui.unit.Dp, description: String?,
+    settings: WidgetFrameRenderer.Settings, photo: android.graphics.Bitmap?) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val sidePx = with(density) { minOf(maxWidth, maxHeight).toPx() }
         val radiusPx = with(density) { cornerRadius.toPx() }
         if (sidePx > 0f) {
-            val bitmap = remember(frame, sidePx, radiusPx) {
-                WidgetFrameRenderer.render(frame, sidePx, radiusPx).asImageBitmap()
+            val bitmap = remember(frame, sidePx, radiusPx, settings, photo) {
+                WidgetFrameRenderer.render(frame, sidePx, radiusPx, settings, photo).asImageBitmap()
             }
             Image(bitmap, description, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        }
+    }
+}
+
+@Composable
+private fun FrameColorOptions(selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().then(Modifier.horizontalScroll(rememberScrollState())),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        WidgetFrameRenderer.swatches.forEach { color ->
+            Box(Modifier.size(30.dp).clip(CircleShape).background(Color(color))
+                .border(if (color == selected) 3.dp else 1.dp, Color.White, CircleShape)
+                .clickable { onSelect(color) })
         }
     }
 }
