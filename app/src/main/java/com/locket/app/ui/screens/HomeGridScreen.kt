@@ -69,12 +69,9 @@ fun HomeGridScreen(
         }
     }
 
-    val topBarTitle = if (selectedFriend == null) {
-        "Tất cả bạn bè"
-    } else {
-        val firstName = selectedFriend!!.displayName.trim().split("\\s+".toRegex()).lastOrNull() ?: selectedFriend!!.displayName
-        "$firstName"
-    }
+    val topBarTitle = if (selectedFriend?.uid == currentUser.uid) "Bạn"
+        else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" }
+            ?: "Tất cả bạn bè"
 
     Box(
         modifier = Modifier
@@ -90,8 +87,11 @@ fun HomeGridScreen(
                 title = topBarTitle,
                 showDropdownArrow = true,
                 avatarUrl = currentUser.profilePictureUrl,
-                onTitleClick = { showFriendFilter = true },
-                onAvatarClick = onOpenProfile
+                onSpeakerClick = { viewModel.syncAllData() },
+                onTitleClick = { showFriendFilter = !showFriendFilter },
+                onAvatarClick = onOpenProfile,
+                dropdownExpanded = showFriendFilter,
+                adaptiveBackground = true
             )
 
             // 3-Column Moments Grid with Live Moments
