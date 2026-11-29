@@ -10,8 +10,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Keep native finger tracking and velocity-based fling. Only tune the final snap. */
-internal fun locketPageSnap() = tween<Float>(durationMillis = 210, easing = FastOutSlowInEasing)
-
 @Composable
 internal fun locketPagerFling(state: PagerState) = PagerDefaults.flingBehavior(
     state = state,
