@@ -54,6 +54,7 @@ fun FriendsScreen(
     val outboxState by viewModel.outgoingRequests.collectAsState()
     val outbox = outboxState.takeIf { it.account == currentUser.uid }
     val pendingSent = outbox?.requests.orEmpty()
+    val pendingIds = remember(pendingSent) { pendingSent.mapTo(hashSetOf()) { it.uid } }
     var outboxRefresh by remember(currentUser.uid) { mutableIntStateOf(0) }
     val cancelling = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
     LaunchedEffect(owner, currentUser.uid, outboxRefresh) {
@@ -199,6 +200,7 @@ fun FriendsScreen(
                                 }
                             }
                         },
+                        enabled = sUser.uid !in pendingIds,
                         colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
@@ -530,6 +532,7 @@ fun FriendsScreen(
                                         }
                                     }
                                 },
+                                enabled = rec.uid !in pendingIds,
                                 colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {

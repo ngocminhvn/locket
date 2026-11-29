@@ -1928,6 +1928,11 @@ class LocketViewModel(
 
         var retry = 1_000L
         while (activeAccount(account)) {
+            if (!hasRealtimeNetwork()) {
+                _outgoingRequests.value = _outgoingRequests.value.copy(loading = false, stale = true)
+                awaitRealtimeNetwork()
+                if (!activeAccount(account)) return
+            }
             try {
                 if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                 apiClient.listenOutgoingFriendRequests(account).collect { delta ->
@@ -1947,6 +1952,7 @@ class LocketViewModel(
                 if (com.locket.app.api.slowListenRetry(error)) retry = 120_000L
             }
             if (!activeAccount(account)) return
+            _outgoingRequests.value = _outgoingRequests.value.copy(loading = false, stale = true)
             try {
                 awaitRealtimeNetwork()
                 val remote = apiClient.fetchOutgoingFriendRequestIds(account)
@@ -1956,9 +1962,7 @@ class LocketViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                if (activeAccount(account)) {
-                    _outgoingRequests.value = _outgoingRequests.value.copy(loading = false, stale = true)
-                }
+                // Retain the last snapshot with the stale indicator while retrying.
             }
             kotlinx.coroutines.delay(retry)
             retry = (retry * 2).coerceAtMost(if (retry >= 120_000L) 120_000L else 30_000L)
@@ -1968,7 +1972,7 @@ class LocketViewModel(
     internal suspend fun cancelOutgoingFriendRequest(account: String, uid: String): Boolean {
         if (!activeAccount(account) || _outgoingRequests.value.account != account ||
             _outgoingRequests.value.stale || _outgoingRequests.value.requests.none { it.uid == uid }) return false
-        val confirmed = apiClient.cancelOutgoingFriendRequest(uid).getOrNull() == true
+        val confirmed = apiClient.cancelOutgoingFriendRequest(account, uid).getOrNull() == true
         return confirmed && activeAccount(account)
     }
 

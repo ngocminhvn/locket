@@ -1320,10 +1320,12 @@ class LocketApiClient(
     suspend fun declineFriendRequest(userUid: String): Result<Boolean> =
         deleteFriendRequest(userUid, "incoming", "Lỗi từ chối kết bạn")
 
-    suspend fun cancelOutgoingFriendRequest(userUid: String): Result<Boolean> =
-        deleteFriendRequest(userUid, "outgoing", "Lỗi hủy lời mời")
+    suspend fun cancelOutgoingFriendRequest(account: String, userUid: String): Result<Boolean> =
+        deleteFriendRequest(userUid, "outgoing", "Lỗi hủy lời mời", account)
 
-    private suspend fun deleteFriendRequest(userUid: String, direction: String, error: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    private suspend fun deleteFriendRequest(
+        userUid: String, direction: String, error: String, account: String? = getUid()
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val payload = JsonObject().apply {
                 add("data", JsonObject().apply {
@@ -1331,7 +1333,7 @@ class LocketApiClient(
                     addProperty("direction", direction)
                 })
             }
-            confirmDeletion("deleteFriendRequest", payload, userUid, error)
+            confirmDeletion("deleteFriendRequest", payload, userUid, error, expectedOwner = account)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
