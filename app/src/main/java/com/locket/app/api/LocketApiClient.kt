@@ -2296,6 +2296,28 @@ class LocketApiClient(
         }
     }
 
+    internal suspend fun uploadVideoResumable(file: File, expectedUid: String, objectId: String): UploadResult = withContext(Dispatchers.IO) {
+        requireValidMediaObjectId(objectId)
+        try {
+            val uploader = ResumableVideoUpload(
+                exchange = { request ->
+                    awaitHttp(request, nonReplayClient) { response ->
+                        ResumableVideoUpload.Reply(response.code, response.headers, response.body.string())
+                    }
+                },
+                auth = {
+                    check(getUid() == expectedUid && ensureFreshToken() && getUid() == expectedUid) { "Phiên đăng nhập không hợp lệ" }
+                    checkNotNull(getToken())
+                }
+            )
+            UploadResult(true, downloadUrl = uploader.upload(file, expectedUid, objectId))
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) {
+            // Never expose a resumable session URL or authorization material.
+            UploadResult(false, errorMessage = "Không tải được video thử nghiệm; vui lòng gửi lại")
+        }
+    }
+
     private fun requireValidMediaObjectId(id: String) {
         require(id.length == 20 && id.all { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' }) {
             "Định danh tệp tải lên không hợp lệ"

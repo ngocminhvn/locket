@@ -1536,7 +1536,14 @@ class LocketViewModel(
                     item.thumbnailUrl = upload.downloadUrl
                 }
                 MomentMediaPhase.VIDEO -> {
-                    val upload = apiClient.uploadMomentVideo(checkNotNull(item.video), item.owner, mediaId)
+                    val app = LocketApplication.instance
+                    val experimental = VideoUploadSettings.enabled(app)
+                    val source = AdaptiveVideoEncoding.prepare(app, checkNotNull(item.video), experimental)
+                    check(activeAccount(item.owner)) { "Phiên đăng nhập đã thay đổi" }
+                    val hasSession = java.io.File(item.directory, "video-session.json").exists() ||
+                        java.io.File(item.directory, "video-session.json.bak").exists()
+                    val upload = if (experimental || hasSession) apiClient.uploadVideoResumable(source, item.owner, mediaId)
+                        else apiClient.uploadMomentVideo(source, item.owner, mediaId)
                     check(upload.success && !upload.downloadUrl.isNullOrBlank()) { upload.errorMessage ?: "Lỗi tải video" }
                     item.videoUrl = upload.downloadUrl
                 }

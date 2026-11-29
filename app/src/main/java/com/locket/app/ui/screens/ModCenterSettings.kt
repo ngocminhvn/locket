@@ -338,6 +338,20 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
     )
     if (showCameraSettings) CameraSettingsDialog { showCameraSettings = false }
 
+    var experimentalVideo by remember { mutableStateOf(com.locket.app.ui.VideoUploadSettings.enabled(context)) }
+    fun setExperimentalVideo(value: Boolean) {
+        com.locket.app.ui.VideoUploadSettings.set(context, value)
+        experimentalVideo = value
+    }
+    ProfileSettingsRow(
+        icon = { Icon(Icons.Default.CameraAlt, null, tint = Color(0xFFCCCCCC)) },
+        title = "Tối ưu tải video (thử nghiệm)",
+        subtitle = "Nén thích ứng và tiếp tục tải khi mất mạng",
+        trailing = { Switch(checked = experimentalVideo, onCheckedChange = ::setExperimentalVideo,
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = LocketYellow)) },
+        onClick = { setExperimentalVideo(!experimentalVideo) }
+    )
+
     var showFontPicker by remember { mutableStateOf(false) }
     val fontStyle = LocalLocketFontStyle.current
     ProfileSettingsRow(

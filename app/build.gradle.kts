@@ -118,6 +118,7 @@ dependencies {
     implementation("io.grpc:grpc-okhttp:1.81.0")
     val media3Version = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
+    implementation("androidx.media3:media3-transformer:$media3Version")
     implementation("androidx.media3:media3-datasource:$media3Version")
     implementation("androidx.media3:media3-database:$media3Version")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
