@@ -790,7 +790,7 @@ class LocketViewModel(
             chatListenJob?.cancel(); chatListenJob = null
             friendsListenJob?.cancel(); friendsListenJob = null
             conversationsListenJob?.cancel(); conversationsListenJob = null
-        inboxListenJob?.cancel(); inboxListenJob = null
+            inboxListenJob?.cancel(); inboxListenJob = null
             friendsLive = false; conversationsLive = false
             _feedRealtime.value = false
             _chatRealtime.value = false
@@ -849,12 +849,25 @@ class LocketViewModel(
         }
     }
 
+    private fun hasRealtimeNetwork(): Boolean {
+        val manager = LocketApplication.instance.getSystemService(android.net.ConnectivityManager::class.java)
+            ?: return true
+        return manager.activeNetwork != null
+    }
+
+    // Only run while the foreground listener coroutine is alive. No radio
+    // requests, alarms or wake locks are needed while waiting for connectivity.
+    private suspend fun awaitRealtimeNetwork() {
+        while (!hasRealtimeNetwork()) kotlinx.coroutines.delay(2_000L)
+    }
+
     private fun startFeedListener() {
         val account = sessionManager.currentUser.uid
         if (!foreground || !cacheHydrated || !activeAccount(account) || account.isBlank() || feedListenJob?.isActive == true) return
         feedListenJob = viewModelScope.launch {
             var retry = 1_000L
             while (foreground && activeAccount(account)) {
+                awaitRealtimeNetwork()
                 try {
                     if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                     apiClient.listenFeed(account).collect { delta ->
@@ -867,14 +880,15 @@ class LocketViewModel(
                         }
                     }
                 } catch (e: CancellationException) { throw e }
-                catch (e: LinkageError) { listenerLinkageFailure(e) }
+                catch (e: LinkageError) { listenerLinkageFailure(e); retry = 120_000L }
                 catch (e: Exception) {
+                    if (com.locket.app.api.slowListenRetry(e)) retry = 120_000L
                     android.util.Log.w("LocketListen", "Feed Listen disconnected: " + com.locket.app.api.listenDiagnostic(e))
                 } finally { _feedRealtime.value = false }
                 if (foreground && activeAccount(account)) {
-                    refreshFeedNow(account)
-                    kotlinx.coroutines.delay(retry)
-                    retry = (retry * 2).coerceAtMost(30_000L)
+                    if (hasRealtimeNetwork()) refreshFeedNow(account)
+                    kotlinx.coroutines.delay(retry + kotlin.random.Random.nextLong(0L, retry / 4 + 1))
+                    retry = (retry * 2).coerceAtMost(if (retry >= 120_000L) 120_000L else 30_000L)
                 }
             }
         }
@@ -887,6 +901,7 @@ class LocketViewModel(
         chatListenJob = viewModelScope.launch {
             var retry = 1_000L
             while (foreground && activeAccount(account) && _activeConversationId.value == convId) {
+                awaitRealtimeNetwork()
                 try {
                     if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                     apiClient.listenChat(account, convId).collect { delta ->
@@ -904,13 +919,14 @@ class LocketViewModel(
                         }
                     }
                 } catch (e: CancellationException) { throw e }
-                catch (e: LinkageError) { listenerLinkageFailure(e) }
-                catch (e: Exception) { android.util.Log.w("LocketListen", "Chat Listen disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
+                catch (e: LinkageError) { listenerLinkageFailure(e); retry = 120_000L }
+                catch (e: Exception) { if (com.locket.app.api.slowListenRetry(e)) retry = 120_000L
+                    android.util.Log.w("LocketListen", "Chat Listen disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
                 finally { _chatRealtime.value = false }
                 if (foreground && activeAccount(account) && _activeConversationId.value == convId) {
-                    fetchChatMessagesAndMarkRead(convId, incremental = true)
-                    kotlinx.coroutines.delay(retry)
-                    retry = (retry * 2).coerceAtMost(30_000L)
+                    if (hasRealtimeNetwork()) fetchChatMessagesAndMarkRead(convId, incremental = true)
+                    kotlinx.coroutines.delay(retry + kotlin.random.Random.nextLong(0L, retry / 4 + 1))
+                    retry = (retry * 2).coerceAtMost(if (retry >= 120_000L) 120_000L else 30_000L)
                 }
             }
         }
@@ -944,6 +960,7 @@ class LocketViewModel(
         if (friendsListenJob?.isActive != true) friendsListenJob = viewModelScope.launch {
             var retry = 1_000L
             while (foreground && activeAccount(account)) {
+                awaitRealtimeNetwork()
                 try {
                     if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                     apiClient.listenFriends(account).collect { delta ->
@@ -966,18 +983,20 @@ class LocketViewModel(
                         }
                     }
                 } catch (e: CancellationException) { throw e }
-                catch (e: LinkageError) { listenerLinkageFailure(e) }
-                catch (e: Exception) { android.util.Log.w("LocketListen", "Friends disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
+                catch (e: LinkageError) { listenerLinkageFailure(e); retry = 120_000L }
+                catch (e: Exception) { if (com.locket.app.api.slowListenRetry(e)) retry = 120_000L
+                    android.util.Log.w("LocketListen", "Friends disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
                 finally { friendsLive = false }
                 if (foreground && activeAccount(account)) {
-                    refreshFriendsNow(account)
-                    kotlinx.coroutines.delay(retry); retry = (retry * 2).coerceAtMost(30_000L)
+                    if (hasRealtimeNetwork()) refreshFriendsNow(account)
+                    kotlinx.coroutines.delay(retry + kotlin.random.Random.nextLong(0L, retry / 4 + 1)); retry = (retry * 2).coerceAtMost(if (retry >= 120_000L) 120_000L else 30_000L)
                 }
             }
         }
         if (inboxListenJob?.isActive != true) inboxListenJob = viewModelScope.launch {
             var retry = 1_000L
             while (foreground && activeAccount(account)) {
+                awaitRealtimeNetwork()
                 try {
                     if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                     apiClient.listenInbox(account).collect { delta ->
@@ -999,18 +1018,20 @@ class LocketViewModel(
                         }
                     }
                 } catch (e: CancellationException) { throw e }
-                catch (e: LinkageError) { listenerLinkageFailure(e) }
-                catch (e: Exception) { android.util.Log.w("LocketListen", "Inbox disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
+                catch (e: LinkageError) { listenerLinkageFailure(e); retry = 120_000L }
+                catch (e: Exception) { if (com.locket.app.api.slowListenRetry(e)) retry = 120_000L
+                    android.util.Log.w("LocketListen", "Inbox disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
                 if (foreground && activeAccount(account)) {
-                    refreshIncomingFriendRequests()
-                    kotlinx.coroutines.delay(retry)
-                    retry = (retry * 2).coerceAtMost(30_000L)
+                    if (hasRealtimeNetwork()) refreshIncomingFriendRequests()
+                    kotlinx.coroutines.delay(retry + kotlin.random.Random.nextLong(0L, retry / 4 + 1))
+                    retry = (retry * 2).coerceAtMost(if (retry >= 120_000L) 120_000L else 30_000L)
                 }
             }
         }
         if (conversationsListenJob?.isActive != true) conversationsListenJob = viewModelScope.launch {
             var retry = 1_000L
             while (foreground && activeAccount(account)) {
+                awaitRealtimeNetwork()
                 try {
                     if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                     apiClient.listenConversations(account).collect { delta ->
@@ -1057,12 +1078,13 @@ class LocketViewModel(
                         }
                     }
                 } catch (e: CancellationException) { throw e }
-                catch (e: LinkageError) { listenerLinkageFailure(e) }
-                catch (e: Exception) { android.util.Log.w("LocketListen", "Conversations disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
+                catch (e: LinkageError) { listenerLinkageFailure(e); retry = 120_000L }
+                catch (e: Exception) { if (com.locket.app.api.slowListenRetry(e)) retry = 120_000L
+                    android.util.Log.w("LocketListen", "Conversations disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
                 finally { conversationsLive = false }
                 if (foreground && activeAccount(account)) {
-                    refreshConversations(force = true)
-                    kotlinx.coroutines.delay(retry); retry = (retry * 2).coerceAtMost(30_000L)
+                    if (hasRealtimeNetwork()) refreshConversations(force = true)
+                    kotlinx.coroutines.delay(retry + kotlin.random.Random.nextLong(0L, retry / 4 + 1)); retry = (retry * 2).coerceAtMost(if (retry >= 120_000L) 120_000L else 30_000L)
                 }
             }
         }
@@ -1279,7 +1301,7 @@ class LocketViewModel(
 
     fun refreshChat(conversationId: String? = _activeConversationId.value) {
         val convId = conversationId ?: return
-        if (chatPollJob?.isActive == true || chatOpenJob?.isActive == true || convId != _activeConversationId.value) return
+        if (_chatRealtime.value || chatPollJob?.isActive == true || chatOpenJob?.isActive == true || convId != _activeConversationId.value) return
         chatPollJob = viewModelScope.launch { fetchChatMessagesAndMarkRead(convId, incremental = true) }
     }
 
