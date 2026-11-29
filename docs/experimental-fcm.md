@@ -1,7 +1,7 @@
 # Experimental FCM (Release and Dev)
 
 This experiment keeps com.locket.app and the existing 15-minute non-wakeup RTC alarm.
-It does not add a persistent connection, foreground service, or new polling loop.
+It does not add a persistent background connection, foreground service, or new polling loop. Existing foreground Firestore inbox Listen is reused.
 
 ## Configure
 
@@ -16,12 +16,20 @@ Without config local and optional Dev builds exclude the Firebase SDK and do not
 ```sh
 logcat -v time -s LocketPush
 ```
-Expect "FCM token obtained", then "Server acknowledged token; delivery not yet verified" if the callable explicitly acknowledges the request. A successful token request is not proof of server delivery.
+Expect "FCM token obtained", "Firebase Installation ID obtained", then "Server acknowledged token; delivery not yet verified" if the callable explicitly acknowledges the request. A successful token request is not proof of server delivery.
 Send a Firebase Console test data message using authorized sender credentials to verify the client transport first. Then have a friend post a real moment without opening this app. Look for "FCM received; enqueue widget refresh" and verify the widget, including while the process is backgrounded. The app does not log tokens or message contents.
 
 ## Unknowns / limitations
-- setNotificationToken fields are statically documented, not live verified; the exact success envelope and installation_id format remain unverified. This experiment uses a stable random installation UUID, not a copied original installation ID.
+- setNotificationToken fields are statically documented, not live verified; the exact success envelope and installation_id format remain unverified. Registration now uses the SDK-generated Firebase Installation ID (FID). The existing per-account hash covers FID + token, so upgrading from the old UUID causes registration again. Old server-side UUID records are not automatically deleted because their semantics are not live verified.
 - Firebase sender authorization is required for delivery; a separate project may not receive pushes from Locket. A 2xx registration is insufficient evidence. Notification-only messages may be handled by Android/FCM without entering onMessageReceived.
-- Token deletion on logout is best effort; server-side unregister payload is not yet verified. Do not rely on logout alone to remove backend registrations; test with a dedicated account.
-- Push is only a widget invalidation signal; existing authenticated network fetch determines content. No new chat or friend notification rendering yet. JobScheduler may still delay refresh.
+- Logout now attempts setNotificationToken with explicit JSON null and the acknowledged FID (or SDK FID if unavailable), bounded to 3 seconds before local logout. The original Android callsite verifies the request schema, not the live server response. Local token revocation remains best effort. Verify with a dedicated account; do not rely on logout alone to remove backend registrations.
+- Known Android type friend-request enqueues an authenticated inbox refresh, with notifications deduplicated against the existing foreground Firestore inbox snapshots. Unknown messages retain widget invalidation. Moment notifications with SDK notification payload can be rendered in the service. Chat notification rendering continues to use the existing realtime notifier and SDK background display. Taps route friends, chat and moments using verified Android field names; missing/unloaded IDs fall back to the relevant screen. Unsupported group and other types do not invent routes. JobScheduler may still delay refresh. SDK-rendered notifications in background may bypass the service and duplicate a local notification in some timing cases.
 - Token renewal is handled when callbacks are delivered or the app is opened; no guaranteed periodic refresh of token registration.
+
+## Regression checklist
+- Test upgrade: existing UUID ACK -> new FID registration -> subsequent starts deduplicate.
+- Test on a dedicated account: logout emits `Server token clear acknowledged` or `Server token clear unconfirmed`; local logout still completes even on timeout; login registers again. Never log credentials or raw payload.
+- Send test push with `type=friend-request` from the authorized project; verify real pending inbox, no fabricated sender, tap opens Friends, repeated delivery does not repost while UID remains pending. Test accept/decline and re-invite.
+- Use real notifications with `type=chat-message` / `conversationId`, `type=moment` or `moment-reaction` / `moment`, and verify both cold-start and warm taps. Test unsupported type and missing IDs.
+- Android channel `high-priority` is configured as default; separate chat and friend channels remain. No change to 15-minute RTC alarm.
+- Unit tests: `PushRouteTest`, `NotificationTokenPayloadTest`. Server-to-private-project delivery remains unverified and requires sender authorization. Do not copy another app's Firebase credentials.
