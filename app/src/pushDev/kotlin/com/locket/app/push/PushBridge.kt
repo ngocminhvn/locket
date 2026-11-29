@@ -8,21 +8,22 @@ import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.locket.app.LocketApplication
-import java.util.UUID
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
+import com.locket.app.api.LocketApiClient
+import com.google.firebase.installations.FirebaseInstallations
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** Experimental, enabled for configured builds. No periodic registration job. */
 internal object PushBridge {
     const val TAG = "LocketPush"
     private const val JOB_ID = 41204
-    private const val PREFS = "locket_push_installation"
     internal const val ACK = "push_registration_ack"
-
-    internal fun installationId(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return prefs.getString("id", null) ?: UUID.randomUUID().toString().also {
-            check(prefs.edit().putString("id", it).commit())
-        }
-    }
+    internal const val REGISTERED_FID = "push_registered_fid"
+    @Volatile internal var loggingOut = false
+        private set
+    internal val registrationLock = kotlinx.coroutines.sync.Mutex()
 
     internal fun messaging(context: Context): FirebaseMessaging? {
         if (FirebaseApp.getApps(context).isEmpty()) return null
@@ -31,7 +32,7 @@ internal object PushBridge {
 
     fun schedule(context: Context) {
         val app = context.applicationContext as LocketApplication
-        if (!app.sessionManager.isLoggedIn || app.sessionManager.currentUser.uid.isBlank()) return
+        if (loggingOut || !app.sessionManager.isLoggedIn || app.sessionManager.currentUser.uid.isBlank()) return
         if (messaging(app) == null) {
             Log.i(TAG, "FCM not configured")
             return
@@ -43,15 +44,53 @@ internal object PushBridge {
         if (result != JobScheduler.RESULT_SUCCESS) Log.w(TAG, "Registration job not scheduled")
     }
 
-    fun beforeLogout(context: Context) {
-        context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
-        val app = context.applicationContext as LocketApplication
-        app.sessionManager.writeAux(app.sessionManager.currentUser.uid, ACK, null)
-        // Revoke the local token, not an unverified server-side sign-out payload.
-        val fcm = messaging(context) ?: return
-        fcm.isAutoInitEnabled = false
-        fcm.deleteToken().addOnCompleteListener { task ->
-            Log.i(TAG, if (task.isSuccessful) "Local token revoked" else "Local token revocation failed")
+    suspend fun beforeLogout(context: Context) {
+        loggingOut = true
+        try {
+            context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
+            FriendRequestPushJob.cancel(context)
+            val app = context.applicationContext as LocketApplication
+            val session = app.sessionManager
+            val owner = session.currentUser.uid
+            fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner
+            val fcm = messaging(context) ?: return
+            // Original Android clears the server registration with JSON null, bounded to 3 seconds.
+            val cleared = withTimeoutOrNull(3_000L) {
+                registrationLock.withLock {
+                    if (!active()) return@withLock false
+                    val fid = session.readAux(owner, REGISTERED_FID) ?: suspendCancellableCoroutine<String> { continuation ->
+                        FirebaseInstallations.getInstance().id.addOnCompleteListener { task ->
+                            if (continuation.isActive) {
+                                if (task.isSuccessful) continuation.resume(task.result)
+                                else continuation.resumeWithException(IllegalStateException("FID unavailable"))
+                            }
+                        }
+                    }
+                    val api = LocketApiClient(
+                        getToken = { session.idToken.takeIf { active() } },
+                        getUid = { owner.takeIf { active() } },
+                        getRefreshToken = { session.refreshToken.takeIf { active() } },
+                        isTokenStale = { session.isTokenStale },
+                        tokenRefreshLock = session.tokenRefreshLock,
+                        replaceTokens = session::replaceTokens
+                    )
+                    api.registerNotificationToken(owner, null, fid).isSuccess
+                }
+            }
+            Log.i(TAG, if (cleared == true) "Server token clear acknowledged" else "Server token clear unconfirmed")
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { Log.w(TAG, "Server token clear failed") }
+        finally {
+            val app = context.applicationContext as LocketApplication
+            app.sessionManager.writeAux(app.sessionManager.currentUser.uid, ACK, null)
+            messaging(context)?.let { fcm ->
+                fcm.isAutoInitEnabled = false
+                fcm.deleteToken().addOnCompleteListener { task ->
+                    Log.i(TAG, if (task.isSuccessful) "Local token revoked" else "Local token revocation failed")
+                }
+            }
         }
     }
+
+    fun afterLogout() { loggingOut = false }
 }
