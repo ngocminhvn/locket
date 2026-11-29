@@ -31,7 +31,7 @@ import com.locket.app.ui.LocketViewModel
 @Composable
 fun HomeGridScreen(
     viewModel: LocketViewModel,
-    onMomentClick: (Int) -> Unit,
+    onMomentClick: (Int, String) -> Unit,
     gridState: LazyGridState = rememberLazyGridState()
 ) {
     val moments by viewModel.filteredMoments.collectAsState()
@@ -92,7 +92,7 @@ fun HomeGridScreen(
                             .aspectRatio(1.0f)
                             .clip(RoundedCornerShape(18.dp))
                             .background(LocketJournalDayBg)
-                            .clickable { viewModel.prefetchThumbnails(listOf(moment.thumbnailUrl)); onMomentClick(index) }
+                            .clickable { viewModel.prefetchThumbnails(listOf(moment.thumbnailUrl)); onMomentClick(index, moment.id) }
                     ) {
                         SkeletonAsyncImage(
                             model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current).data(moment.thumbnailUrl).size(cellPx).build(),
