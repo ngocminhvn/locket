@@ -10,6 +10,7 @@ import com.google.firestore.v1.Document
 import com.google.firestore.v1.Value
 import io.grpc.Context
 import io.grpc.Metadata
+import io.grpc.ManagedChannel
 import io.grpc.Status
 import io.grpc.okhttp.OkHttpChannelBuilder
 import io.grpc.stub.MetadataUtils
@@ -54,6 +55,19 @@ internal fun buildListenQuery(collection: String, orderField: String, limit: Int
             if (limit != null) setLimit(com.google.protobuf.Int32Value.of(limit))
         }.build()
 
+/** Avoid retry storms on permission/index/configuration failures. */
+internal fun slowListenRetry(error: Throwable): Boolean {
+    val causes = generateSequence(error) { it.cause?.takeIf { cause -> cause !== it } }.take(8).toList()
+    if (causes.any { it is LinkageError }) return true
+    val failure = causes.filterIsInstance<ListenFailure>().firstOrNull()
+    if (failure?.reason == "transport_disabled_after_linkage_error") return true
+    val code = failure?.status?.let { Status.fromCodeValue(it).code }
+        ?: Status.fromThrowable(error).code
+    return code in setOf(Status.Code.PERMISSION_DENIED, Status.Code.FAILED_PRECONDITION,
+        Status.Code.INVALID_ARGUMENT, Status.Code.NOT_FOUND, Status.Code.UNIMPLEMENTED,
+        Status.Code.UNAUTHENTICATED, Status.Code.RESOURCE_EXHAUSTED)
+}
+
 internal fun listenDiagnostic(error: Throwable): String {
     val causes = generateSequence(error) { it.cause?.takeIf { cause -> cause !== it } }.take(8).toList()
     val known = causes.filterIsInstance<ListenFailure>().firstOrNull()
@@ -71,6 +85,28 @@ internal fun listenDiagnostic(error: Throwable): String {
 /** Firestore bidirectional Listen RPC, authenticated by the existing ID token.
  * Query removals (window eviction) are not document deletes. */
 internal class FirestoreListen {
+    // Share the HTTP/2 transport, not authentication or per-query state.
+    private val channelLock = Any()
+    private var sharedChannel: ManagedChannel? = null
+    private var channelUsers = 0
+
+    private fun acquireChannel(): ManagedChannel = synchronized(channelLock) {
+        val channel = sharedChannel ?: OkHttpChannelBuilder.forAddress("firestore.googleapis.com", 443)
+            .useTransportSecurity().build().also { sharedChannel = it }
+        channelUsers++
+        channel
+    }
+
+    private fun releaseChannel(channel: ManagedChannel) = synchronized(channelLock) {
+        check(sharedChannel === channel && channelUsers > 0)
+        channelUsers--
+        if (channelUsers == 0) {
+            sharedChannel = null
+            channel.shutdownNow()
+        }
+        Unit
+    }
+
     data class Delta(
         val documents: List<Document> = emptyList(),
         val deletedIds: Set<String> = emptySet(),
@@ -79,7 +115,7 @@ internal class FirestoreListen {
     )
 
     fun listen(database: String, parent: String, collection: String, orderField: String, limit: Int?, token: String) = callbackFlow {
-        val channel = OkHttpChannelBuilder.forAddress("firestore.googleapis.com", 443).useTransportSecurity().build()
+        val channel = acquireChannel()
         val rpcContext = Context.current().withCancellation()
         val headers = Metadata().apply {
             put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer $token")
@@ -142,7 +178,7 @@ internal class FirestoreListen {
             android.util.Log.w("LocketListen", "Setup $collection stage=$stage: " + listenDiagnostic(e))
             close(IllegalStateException("Firestore transport initialization failed", e))
         }
-        finally { rpcContext.cancel(null); channel.shutdownNow() }
+        finally { rpcContext.cancel(null); releaseChannel(channel) }
     }.buffer(256)
 
 }
