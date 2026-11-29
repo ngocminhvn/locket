@@ -1,6 +1,7 @@
 package com.locket.app.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +47,7 @@ private fun SocialStatus(loading: Boolean, error: String?, empty: Boolean, empty
     else if (empty) Text(emptyText)
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>, onDismiss: () -> Unit) {
     val api = viewModel.apiClient
@@ -64,6 +66,8 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
     var error by remember(owner) { mutableStateOf<String?>(null) }
     var revision by remember(owner) { mutableIntStateOf(0) }
     var busy by remember(owner) { mutableStateOf(false) }
+    var deleteCandidate by remember(owner, id) { mutableStateOf<String?>(null) }
+    var leaveConfirm by remember(owner, id) { mutableStateOf(false) }
     var cursor by remember(owner, id) { mutableStateOf<Long?>(null) }
     val group = groups.firstOrNull { it.string("id") == id }
     val members = group?.rows("users").orEmpty().mapNotNull { it.string("user_id") }
@@ -223,6 +227,7 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
                     LazyColumn(Modifier.weight(1f)) { items(members) { uid ->
                         Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { FriendFace(names[uid], Modifier.size(44.dp)); Text(name(uid), Modifier.padding(start = 12.dp), color = Color.White) }
                     } }
+                    TextButton(enabled = !busy && id != null, onClick = { leaveConfirm = true }) { Text("Rời nhóm", color = MaterialTheme.colorScheme.error) }
                 }
                 else -> {
                     if (screen == "draft") OutlinedTextField(groupName, { groupName = it }, Modifier.fillMaxWidth(), label = { Text("Tên nhóm") })
@@ -235,7 +240,7 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
                                 if (!own) FriendFace(names[m.string("user_id")], Modifier.size(34.dp))
                                 Column(Modifier.widthIn(max = 250.dp).padding(horizontal = 6.dp)) {
                                     if (!own) Text(name(m.string("user_id")), color = Color.Gray, fontSize = 12.sp)
-                                    Text(text(m), color = if (own) Color.Black else Color.White, modifier = Modifier.background(if (own) Color(0xFFE6E6E6) else Color(0xFF393939), RoundedCornerShape(20.dp)).padding(12.dp))
+                                    Text(text(m), color = if (own) Color.Black else Color.White, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (own) Color(0xFFE6E6E6) else Color(0xFF393939)).combinedClickable(onClick = {}, onLongClick = { if (own) deleteCandidate = m.string("id") }).padding(12.dp))
                                 }
                             }
                         }
@@ -253,6 +258,26 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = yellow)
         }
     }
+    deleteCandidate?.let { messageId ->
+        AlertDialog(onDismissRequest = { deleteCandidate = null }, title = { Text("Thu hồi tin nhắn?") },
+            confirmButton = { TextButton(enabled = !busy, onClick = {
+                val active = id ?: return@TextButton
+                deleteCandidate = null
+                write("groupChatOp", JsonObject().apply {
+                    addProperty("type", "deleteMessage"); addProperty("group_id", active); addProperty("message_id", messageId)
+                }) { records = records.filterNot { it.string("id") == messageId } }
+            }) { Text("Thu hồi") } }, dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Hủy") } })
+    }
+    if (leaveConfirm) AlertDialog(onDismissRequest = { leaveConfirm = false }, title = { Text("Rời nhóm?") },
+        text = { Text("Bạn sẽ không còn nhận tin nhắn từ nhóm này.") },
+        confirmButton = { TextButton(enabled = !busy, onClick = {
+            val active = id ?: return@TextButton
+            leaveConfirm = false
+            write("groupUserOp", JsonObject().apply {
+                addProperty("type", "removeUser"); addProperty("group_id", active); addProperty("user_id", owner)
+                addProperty("timestamp", System.currentTimeMillis()); addProperty("fully_remove_self", true)
+            }) { groups = groups.filterNot { it.string("id") == active }; id = null; screen = "list" }
+        }) { Text("Rời nhóm") } }, dismissButton = { TextButton(onClick = { leaveConfirm = false }) { Text("Hủy") } })
 }
 
 @Composable
