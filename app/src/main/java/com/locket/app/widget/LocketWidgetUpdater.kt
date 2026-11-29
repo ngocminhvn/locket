@@ -27,6 +27,25 @@ import kotlinx.coroutines.sync.withLock
 object LocketWidgetUpdater {
 
     private val renderLock = kotlinx.coroutines.sync.Mutex()
+    private val refreshViewLock = Any()
+    private var refreshLoading = false
+
+    private fun bindRefreshState(views: RemoteViews) {
+        views.setViewVisibility(R.id.widget_refresh, if (refreshLoading) View.INVISIBLE else View.VISIBLE)
+        views.setViewVisibility(R.id.widget_refresh_loading, if (refreshLoading) View.VISIBLE else View.GONE)
+    }
+
+    /** Only change the controls; retain the existing image and caption during network work. */
+    internal fun setRefreshLoading(context: Context, loading: Boolean) = synchronized(refreshViewLock) {
+        refreshLoading = loading
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java))
+        if (ids.isNotEmpty()) {
+            val views = RemoteViews(context.packageName, R.layout.widget_locket)
+            bindRefreshState(views)
+            manager.partiallyUpdateAppWidget(ids, views)
+        }
+    }
 
     private const val CHECKED_AT = "widget_checked_at_ms"
     private val gson = com.google.gson.Gson()
@@ -198,7 +217,10 @@ object LocketWidgetUpdater {
                 (active() && session.readAux(owner, CHECKED_AT) != checkedAt.toString()) ||
                 session.readAux(owner, "widget_friend:$id").orEmpty() != selection ||
                 id !in manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java))) continue
-            manager.updateAppWidget(id, views)
+            synchronized(refreshViewLock) {
+                bindRefreshState(views)
+                manager.updateAppWidget(id, views)
+            }
             if (active()) {
                 session.writeAux(owner, renderKey, if (complete) signature else null)
                 if (network && complete) {
@@ -243,6 +265,7 @@ object LocketWidgetUpdater {
         val refresh = PendingIntent.getBroadcast(context, 41205, refreshIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         views.setOnClickPendingIntent(R.id.widget_refresh, refresh)
+        views.setOnClickPendingIntent(R.id.widget_refresh_loading, refresh)
 
         views.setViewVisibility(R.id.widget_new_count, if (latest != null && newCount > 0) View.VISIBLE else View.GONE)
         if (latest != null && newCount > 0) {

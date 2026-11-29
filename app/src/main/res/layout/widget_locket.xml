@@ -61,5 +61,16 @@
             android:padding="6dp"
             android:src="@drawable/widget_refresh_icon"
             android:contentDescription="Làm mới widget" />
+        <ProgressBar
+            android:id="@+id/widget_refresh_loading"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="4dp"
+            android:padding="6dp"
+            android:indeterminateOnly="true"
+            android:indeterminateDrawable="@drawable/widget_refresh_spinner"
+            android:contentDescription="Đang làm mới widget"
+            android:visibility="gone" />
     </FrameLayout>
 </FrameLayout>
