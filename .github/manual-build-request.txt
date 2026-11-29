@@ -1,1 +1,1 @@
-Build Release: newest APK download page (2026-11-29)
+Build Release: widget edge frame and multiline captions (36ed0ec)
