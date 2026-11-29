@@ -72,7 +72,7 @@ internal object WidgetCaptionRenderer {
             drawBackdrop(canvas, photo, photoSide, left, top, width, height, captionScale)
         }
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (review) 0xB3000000.toInt() else 0x4D000000.toInt()
+            color = if (review) 0xB3000000.toInt() else 0x40000000.toInt()
             if (type == "weather" && data != null && data.colors.size >= 2) {
                 shader = LinearGradient(0f, 0f, 0f, height, data.colors.toIntArray(), null, Shader.TileMode.CLAMP)
             } else if (type == "weather" && data != null && data.colors.isNotEmpty()) color = data.colors.first()
