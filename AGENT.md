@@ -167,6 +167,11 @@ When modifying this repository:
 
 ### Navigation and release performance
 
+- The authenticated Camera, Feed, Grid, History and Chat routes share one persistent `LocketScaffold` in `MainActivity`. Keep its top/bottom/overlay slots outside the changing pager content; Grid must remain content-only. Do not add screen-local copies of the main navigation or friend filter.
+- Use the canonical `LocketTopBar`, `FeedBottomBar`, `LocketProfileAvatar` and `FeedFriendPopup`. Keep the home glyph, glass preset, fixed side slots and unread badge in the shared components. Detail/auth/review screens retain their intentional full-screen behavior.
+- Prefer existing shared inputs, caption sheets, caption rendering and skeleton components over duplicating visual implementations. Preserve per-feature semantics and the separate Android widget renderer.
+
+
 - Main tabs use one HorizontalPager with a monotonic tween; no second slide, fade, bounce, shake or stretch overscroll. Vertical HomePager remains independent. Do not animate the entire window or add vibration effects.
 - Release enables R8 and resource shrinking. Preserve Gson model fields, Room storage schema and JNI symbols. The checked-in baseline profile is a small manually authored startup seed, not a measured/generated benchmark profile. CI verifies that the compiled APK contains a baseline profile. Do not claim performance gains without measurement.
 - SDK 37.1, AGP 9.2.1, Gradle 9.4.1 and the November 2026 Compose BOM follow the TKB SV toolchain. Workflow stays manual-only.
