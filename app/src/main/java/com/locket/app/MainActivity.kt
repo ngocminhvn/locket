@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.LocketTopBar
+import com.locket.app.ui.components.animateLocketPage
+import com.locket.app.ui.components.locketPageSnap
 import com.locket.app.ui.components.locketHeaderTransition
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
@@ -245,6 +247,7 @@ class MainActivity : ComponentActivity() {
                             var homeNavVisible by remember { mutableStateOf(true) }
                             var homeNavFeed by remember { mutableStateOf(currentScreen == "feed" || isGrid) }
                             var homeVerticalProgress by remember { mutableFloatStateOf(1f) }
+                            val homeChromeReady by remember { derivedStateOf { homeVerticalProgress >= 0.999f } }
                             var homeCameraRequest by remember { mutableIntStateOf(0) }
                             var homeShareRequest by remember { mutableIntStateOf(0) }
                             var homeFilterOpen by remember { mutableStateOf(false) }
@@ -265,8 +268,7 @@ class MainActivity : ComponentActivity() {
                             // Programmatic taps and Android Back use the same pager motion.
                             LaunchedEffect(mainTab) {
                                 if (pager.currentPage != mainTab || pager.currentPageOffsetFraction != 0f) {
-                                    pager.animateScrollToPage(mainTab,
-                                        animationSpec = tween(230, easing = FastOutSlowInEasing))
+                                    pager.animateLocketPage(mainTab)
                                 }
                             }
                             // Do not write navigation state mid-drag; update once settled.
@@ -378,7 +380,7 @@ class MainActivity : ComponentActivity() {
                                         showNewChatAction = headerPage == 2,
                                         onNewChatClick = { newChatOpen = true },
                                         sideTransitionProgress = { headerProgress() * if (headerPage == 1 && !isGrid) homeVerticalProgress else 1f },
-                                        sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeVerticalProgress >= 0.999f),
+                                        sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeChromeReady),
                                         trailingShapeDuringGesture = {
                                             // Share and compose occupy the same 54 dp slot.
                                             // Only scale when a slot appears/disappears.
@@ -415,7 +417,7 @@ class MainActivity : ComponentActivity() {
                                 userScrollEnabled = !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
                                 flingBehavior = PagerDefaults.flingBehavior(
                                     state = pager,
-                                    snapAnimationSpec = tween(230, easing = FastOutSlowInEasing)
+                                    snapAnimationSpec = locketPageSnap()
                                 ),
                                 overscrollEffect = null
                             ) { page ->
