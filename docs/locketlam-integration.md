@@ -76,3 +76,10 @@ For every new endpoint or field document HTTP method, path, auth requirements (n
 Example test sequence (manual, own consenting accounts): authenticate -> load conversation -> send normal message -> confirm with Firestore -> test candidate share in controlled conversation -> verify dedup and rendering -> test disabled read receipt on both accounts -> confirm local and server unread status. Never run destructive calls automatically.
 
 Before declaring implementation complete: cargo test --manifest-path rust-core/Cargo.toml --locked; Kotlin compilation and Android unit tests with supported JDK/SDK; signed release device test when owner explicitly requests build. CI is manual-only per AGENT.md. This review environment has no Android SDK or Cargo and cannot resolve GitHub via git; connector source access is available. No live account tests were performed. All candidate behaviors remain unverified; this document is an implementation/validation guide, not proof that the remaining features have shipped.
+
+## Incremental source changes
+
+- Extracted five existing chat mutation methods into `api/ChatActionsApi.kt` (mark read, add/remove reaction, delete and report). The public facade signatures, JSON fields, response checks, dispatchers and deletion policies remain unchanged; the module uses the facade's existing transport rather than creating a new client. Send, Firestore Listen and message pagination remain in the facade for later tested extraction.
+- Moved the existing six decorative presets and their MIT attribution into `ui/screens/DecorativeCaptionCatalog.kt` without changing the catalog, selection, payload or rendering.
+- Adaptive video upload is already implemented as an opt-in experiment in commit 70564ba; see [experimental-video-upload.md](experimental-video-upload.md). No hard upload-limit claim or automatic activation.
+- Read-receipt privacy and moment-only sharing remain gated on live two-account verification as above. No candidate requests have been enabled or sent. Kotlin compilation and device tests remain pending.
