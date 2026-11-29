@@ -22,7 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 2
+    const val RENDER_VERSION = 3
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -64,13 +64,19 @@ internal object WidgetCaptionRenderer {
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
         val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 16f
-        val width = (if (review) maxOf(100f, desiredWidth) else desiredWidth).coerceIn(12f, limit)
+        // The reference uses a compact, left-aligned multiline card, roughly 60% of the photo.
+        val multilineCandidate = !review && (label.contains('\n') || desiredWidth > limit)
+        val widthLimit = if (multilineCandidate && photoSide > 0f)
+            minOf(limit, (photoSide * .60f / captionScale).coerceAtLeast(12f)) else limit
+        val width = (if (review) maxOf(100f, desiredWidth) else desiredWidth).coerceIn(12f, widthLimit)
         val horizontalPadding = minOf(8f, (width - 1f) / 2f)
         val textWidth = (width - 2 * horizontalPadding).toInt().coerceAtLeast(1)
         val wraps = label.contains('\n') || Layout.getDesiredWidth(label, paint) > textWidth
         val textLayout = if (label.isNotBlank()) StaticLayout.Builder.obtain(label, 0, label.length, paint, textWidth)
             .setAlignment(if (wraps) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_CENTER)
             .setIncludePad(false)
+            // Compact baseline spacing for long plain captions; retain the existing review layout.
+            .setLineSpacing(if (wraps && !review) -2f else 0f, 1f)
             .setMaxLines(3)
             .setEllipsize(TextUtils.TruncateAt.END)
             .build() else null
@@ -79,20 +85,26 @@ internal object WidgetCaptionRenderer {
         val height = when {
             review && comment.isNotBlank() -> maxOf(42f, 26f + textHeight + 6f)
             review -> 30f
+            multiline -> maxOf(30f, textHeight + 14f)
             else -> maxOf(30f, textHeight + 16f)
         }
-        val cornerRadius = if (multiline) 15f else height / 2f
+        val cornerRadius = if (multiline) minOf(18f, height / 2f) else height / 2f
         val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         bitmap.density = context.resources.displayMetrics.densityDpi
         val canvas = Canvas(bitmap)
         canvas.scale(scale, scale)
-        if (photo != null && photoSide > 0f) {
+        // The sample's long text card is translucent, not a pixelated resampling of the photo.
+        if (photo != null && photoSide > 0f && !multiline) {
             val captionHeight = height * captionScale
             val top = photoSide - bottom - (maxOf(avatarSize, captionHeight) + captionHeight) / 2f
             drawBackdrop(canvas, photo, photoSide, left, top, width, height, captionScale, cornerRadius)
         }
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (review) 0xB3000000.toInt() else 0x40000000.toInt()
+            color = when {
+                review -> 0xB3000000.toInt()
+                multiline -> 0x59000000.toInt()
+                else -> 0x40000000.toInt()
+            }
             if (type == "weather" && data != null && data.colors.size >= 2) {
                 shader = LinearGradient(0f, 0f, 0f, height, data.colors.toIntArray(), null, Shader.TileMode.CLAMP)
             } else if (type == "weather" && data != null && data.colors.isNotEmpty()) color = data.colors.first()
