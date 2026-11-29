@@ -62,7 +62,8 @@ fun HomePagerScreen(
     sharedFriendFilterOpen: Boolean? = null,
     onSharedFriendFilterChange: (Boolean) -> Unit = {},
     tabTransitionProgress: () -> Float = { 1f },
-    onVerticalChromeProgress: (Float) -> Unit = {}
+    onVerticalChromeProgress: (Float) -> Unit = {},
+    onSettledMoment: (String) -> Unit = {}
 ) {
     val allMoments by viewModel.moments.collectAsState()
     val selectedFriend by viewModel.selectedFriend.collectAsState()
@@ -178,6 +179,9 @@ fun HomePagerScreen(
         if (tabActive) {
             onNavigationState(showChrome && !showFriendFilter, !cameraChrome)
             onVerticalChromeProgress(verticalChromeProgress)
+            if (!pagerState.isScrollInProgress && !cameraChrome) {
+                activeMoment?.let { onSettledMoment(it.id) }
+            }
         }
         onTabSwipeEnabledChange(!showFriendFilter && !showShare && !zoomLocked && !pagerState.isScrollInProgress &&
             (!cameraSelected || (cameraSwipeEnabled && !cameraReviewVisible)))
