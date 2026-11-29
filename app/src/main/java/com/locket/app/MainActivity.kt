@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.drop
@@ -28,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.LocketTopBar
 import com.locket.app.ui.components.animateLocketPage
-import com.locket.app.ui.components.locketPageSnap
+import com.locket.app.ui.components.locketPagerFling
 import com.locket.app.ui.components.locketHeaderTransition
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
@@ -415,10 +414,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxSize(),
                                 beyondViewportPageCount = 0,
                                 userScrollEnabled = !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
-                                flingBehavior = PagerDefaults.flingBehavior(
-                                    state = pager,
-                                    snapAnimationSpec = locketPageSnap()
-                                ),
+                                flingBehavior = locketPagerFling(pager),
                                 overscrollEffect = null
                             ) { page ->
                                 when (page) {
