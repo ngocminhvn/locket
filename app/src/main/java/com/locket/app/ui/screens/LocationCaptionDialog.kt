@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,7 +129,7 @@ internal fun LocationCaptionDialog(
 
     CaptionPickerSheet(onDismiss = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp).imePadding(),
+            Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -142,13 +141,11 @@ internal fun LocationCaptionDialog(
             LocketInputField(
                 value = query,
                 onValueChange = { query = it.take(100) },
-                placeholder = { Text("Tìm địa điểm, quán ăn, cửa hàng…") },
+                placeholder = { Text("Tìm địa điểm…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Xóa tìm kiếm") }
-                    }
-                },
+                trailingIcon = if (query.isNotEmpty()) {
+                    { IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Xóa tìm kiếm") } }
+                } else null,
                 shape = RoundedCornerShape(24.dp),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -221,7 +218,7 @@ internal fun LocationCaptionDialog(
                     "Tọa độ gửi tới Photon để tìm gần bạn · © OpenStreetMap",
                     color = Color.White.copy(alpha = 0.42f),
                     fontSize = 10.sp,
-                    modifier = Modifier.align(Alignment.CenterVertically)
+                    modifier = Modifier.weight(1f).align(Alignment.CenterVertically)
                 )
                 TextButton(onClick = onDismiss) { Text("Hủy", color = Color.White) }
             }
