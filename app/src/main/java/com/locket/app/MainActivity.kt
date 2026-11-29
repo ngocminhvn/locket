@@ -420,11 +420,7 @@ class MainActivity : ComponentActivity() {
                                                     homeVerticalProgress = 1f
                                                     homeFilterOpen = false
                                                     currentScreen = "feed"
-                                                },
-                                                onNavigate = { currentScreen = it },
-                                                onOpenFriends = { showFriendsModal = true },
-                                                onOpenProfile = { showProfileScreen = true },
-                                                sharedChrome = true
+                                                }
                                             )
                                         } else if (pager.currentPage == 1 || pager.settledPage == 1 || pager.targetPage == 1) {
                                             key(widgetHomeGeneration) {
