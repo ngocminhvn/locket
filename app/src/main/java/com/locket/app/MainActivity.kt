@@ -358,7 +358,6 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onChatClick = { currentScreen = "chat" },
                                         onShareClick = { if (homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
-                                        separated = true,
                                         currentScreen = tabRoutes[mainTab],
                                         showSideActions = !isGrid && headerPage == 1 && feedChrome,
                                         unreadConversations = unreadConversations,
