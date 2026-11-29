@@ -53,6 +53,7 @@ fun ConversationsScreen(
 
     var localNewChatOpen by remember { mutableStateOf(false) }
     var groupsOpen by remember(currentUser.uid) { mutableStateOf(false) }
+    var createGroupOpen by remember(currentUser.uid) { mutableStateOf(false) }
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen
     fun setNewChatOpen(open: Boolean) {
         if (sharedNewChatOpen != null) onSharedNewChatChange(open) else localNewChatOpen = open
@@ -219,12 +220,13 @@ fun ConversationsScreen(
             )
         }
 
-        if (groupsOpen) GroupsBrowseDialog(viewModel, currentUser.uid, friends) { groupsOpen = false }
+        if (groupsOpen || createGroupOpen) GroupsBrowseDialog(viewModel, currentUser.uid, friends, startCreate = createGroupOpen) { groupsOpen = false; createGroupOpen = false }
 
         // New Chat Dialog
         if (showNewChatDialog) {
             NewChatDialog(
                 friends = friends,
+                onCreateGroup = { setNewChatOpen(false); createGroupOpen = true },
                 onSendMessage = { receiverUid, msg ->
                     // Chi bao "da gui" khi server tra 200; loi thi bao loi that.
                     viewModel.sendChatMessage(
@@ -267,6 +269,7 @@ private fun conversationDate(conv: Conversation): String {
 @Composable
 private fun NewChatDialog(
     friends: List<Friend>,
+    onCreateGroup: () -> Unit,
     onSendMessage: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -279,6 +282,7 @@ private fun NewChatDialog(
         title = { Text("Gửi tin nhắn mới", color = Color.White, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(onClick = onCreateGroup, modifier = Modifier.fillMaxWidth()) { Text("＋ Nhóm mới", color = LocketYellow, fontWeight = FontWeight.Bold) }
                 Text("Chọn bạn bè:", color = LocketTextDim)
                 if (friends.isNotEmpty()) {
                     Row(
