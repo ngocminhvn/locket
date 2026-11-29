@@ -3,11 +3,22 @@ package com.locket.app.ui.components
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.runtime.Composable
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Keep native finger tracking and velocity-based fling. Only tune the final snap. */
 internal fun locketPageSnap() = tween<Float>(durationMillis = 210, easing = FastOutSlowInEasing)
+
+@Composable
+internal fun locketPagerFling(state: PagerState) = PagerDefaults.flingBehavior(
+    state = state,
+    pagerSnapDistance = PagerSnapDistance.atMost(1),
+    snapAnimationSpec = tween<Float>(durationMillis = 210, easing = FastOutSlowInEasing),
+    snapPositionalThreshold = 0.40f
+)
 
 /** Short remaining distances settle faster; Compose cancels an older scroll on new input. */
 internal suspend fun PagerState.animateLocketPage(page: Int) {
