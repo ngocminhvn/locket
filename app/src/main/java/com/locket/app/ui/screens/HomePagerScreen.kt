@@ -27,6 +27,12 @@ import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.ui.draw.drawWithCache
+import com.locket.app.ui.components.animateLocketPage
+import com.locket.app.ui.components.locketPageSnap
+import com.locket.app.ui.components.TouchAxis
+import com.locket.app.ui.components.resolveTouchAxis
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -122,12 +128,12 @@ fun HomePagerScreen(
     // only the photo, caption and author scroll with the finger.
     val cameraSelected = pagerState.settledPage == 0
     val cameraChrome = pagerState.currentPage == 0
-    val feedProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+    val feedProgress by remember(pagerState) { derivedStateOf { (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f) } }
     val crossingCamera = pagerState.isScrollInProgress &&
         (pagerState.currentPage == 0 || pagerState.settledPage == 0 || pagerState.targetPage == 0)
-    val verticalChromeProgress = kotlin.math.abs(2f * feedProgress - 1f).coerceIn(0f, 1f)
-    val cameraControlProgress = (1f - 2f * feedProgress).coerceIn(0f, 1f)
-    val feedControlProgress = (2f * feedProgress - 1f).coerceIn(0f, 1f)
+    val verticalChromeProgress by remember { derivedStateOf { kotlin.math.abs(2f * feedProgress - 1f).coerceIn(0f, 1f) } }
+    val cameraControlProgress by remember { derivedStateOf { (1f - 2f * feedProgress).coerceIn(0f, 1f) } }
+    val feedControlProgress by remember { derivedStateOf { (2f * feedProgress - 1f).coerceIn(0f, 1f) } }
     // A loading/empty page has no active photo. Never target another moment.
     val activeMoment = moments.getOrNull(pagerState.settledPage - 1)
     LaunchedEffect(activeMoment?.id, tabActive, pagerState.isScrollInProgress, cameraChrome) {
@@ -145,11 +151,11 @@ fun HomePagerScreen(
         green = a.green + (b.green - a.green) * t,
         blue = a.blue + (b.blue - a.blue) * t
     )
-    val backgroundPalette = AmbientPalette(
+    val backgroundPalette by remember(cameraColors, palette) { derivedStateOf { AmbientPalette(
         mix(cameraColors.first(), palette.top, feedProgress),
         mix(mix(cameraColors.first(), cameraColors.last(), 0.48f), palette.middle, feedProgress),
         mix(cameraColors.last(), palette.bottom, feedProgress)
-    )
+    ) } }
     fun backgroundAt(position: Float): Color {
         val y = position.coerceIn(0f, 1f)
         return if (y <= 0.48f) mix(backgroundPalette.top, backgroundPalette.middle, y / 0.48f)
@@ -163,7 +169,7 @@ fun HomePagerScreen(
             handledCameraRequest = cameraRequest
             if (showChrome && !cameraReviewVisible) {
                 viewModel.setReplyToFriend(null)
-                if (pagerState.currentPage != 0) pagerState.animateScrollToPage(0)
+                if (pagerState.currentPage != 0) pagerState.animateLocketPage(0)
             }
         }
     }
@@ -175,10 +181,13 @@ fun HomePagerScreen(
     }
     LaunchedEffect(pagerState.settledPage) { zoomLocked = false; showShare = false }
     BackHandler(enabled = showFriendFilter) { setFriendFilter(false) }
+    val chromeProgressCallback by rememberUpdatedState(onVerticalChromeProgress)
+    LaunchedEffect(tabActive, pagerState) {
+        if (tabActive) snapshotFlow { verticalChromeProgress }.collect { chromeProgressCallback(it) }
+    }
     SideEffect {
         if (tabActive) {
             onNavigationState(showChrome && !showFriendFilter, !cameraChrome)
-            onVerticalChromeProgress(verticalChromeProgress)
             if (!pagerState.isScrollInProgress && !cameraChrome) {
                 activeMoment?.let { onSettledMoment(it.id) }
             }
@@ -252,7 +261,7 @@ fun HomePagerScreen(
     fun openLatest() {
         if (pagerState.currentPage == 0 && !cameraSwipeEnabled) return
         viewModel.selectFriend(null)
-        scope.launch { pagerState.animateScrollToPage(1) }
+        scope.launch { pagerState.animateLocketPage(1) }
     }
 
     val latestAction by rememberUpdatedState<() -> Unit>({ openLatest() })
@@ -262,15 +271,19 @@ fun HomePagerScreen(
 
     BackHandler(enabled = tabActive && pagerState.currentPage != 0) {
         viewModel.setReplyToFriend(null)
-        scope.launch { pagerState.animateScrollToPage(0) }
+        scope.launch { pagerState.animateLocketPage(0) }
     }
 
     // One stationary background for both pages. Blend only at the camera boundary;
     // the camera's own theme and the feed palette stay unchanged at rest.
-    Box(Modifier.fillMaxSize().background(backgroundPalette.brush()).clipToBounds()) {
+    Box(Modifier.fillMaxSize().drawWithCache {
+        val brush = backgroundPalette.brush()
+        onDrawBehind { drawRect(brush) }
+    }.clipToBounds()) {
     VerticalPager(
         state = pagerState,
         beyondViewportPageCount = 1,
+        flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = locketPageSnap()),
         overscrollEffect = null,
         // The placeholder belongs to its current position, not the moving end.
         // When a page arrives, its key disappears and the pager keeps the index.
@@ -285,13 +298,15 @@ fun HomePagerScreen(
                 val fromCamera = allowDownGesture
                 var delta = androidx.compose.ui.geometry.Offset.Zero
                 var multiTouch = false
+                var axis = TouchAxis.Undecided
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (event.changes.count { it.pressed } >= 2 || event.changes.any { it.id != down.id }) multiTouch = true
                     val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
                     delta = pointer.position - down.position
+                    if (axis == TouchAxis.Undecided) axis = resolveTouchAxis(delta.x, delta.y, viewConfiguration.touchSlop)
                     if (!pointer.pressed) {
-                        if (!multiTouch && fromCamera && allowDownGesture &&
+                        if (!multiTouch && axis == TouchAxis.Vertical && fromCamera && allowDownGesture &&
                             delta.y > 52.dp.toPx() && delta.y > abs(delta.x) * 1.3f) {
                             latestAction()
                         }
@@ -311,7 +326,7 @@ fun HomePagerScreen(
                         "latest" -> openLatest()
                         "feed" -> {
                             viewModel.selectFriend(null)
-                            scope.launch { pagerState.animateScrollToPage(1) }
+                            scope.launch { pagerState.animateLocketPage(1) }
                         }
                         "camera" -> Unit
                         else -> onNavigate(destination)
@@ -359,7 +374,7 @@ fun HomePagerScreen(
                 currentMoment = moments.getOrNull(page - 1),
                 onNavigate = { destination ->
                     if (destination == "camera") {
-                        scope.launch { pagerState.animateScrollToPage(0) }
+                        scope.launch { pagerState.animateLocketPage(0) }
                     } else onNavigate(destination)
                 },
                 onOpenFriends = onOpenFriends,
