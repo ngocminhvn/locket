@@ -331,7 +331,9 @@ class MainActivity : ComponentActivity() {
                                             dropdownExpanded = homeFilterOpen,
                                             adaptiveBackground = feedChrome,
                                             showAvatar = false,
-                                            transitionProgress = { headerProgress() * if (isGrid) 1f else homeVerticalProgress }
+                                            transitionProgress = { headerProgress() * if (isGrid) 1f else homeVerticalProgress },
+                                            leadingContainerProgress = headerProgress,
+                                            leadingIconProgress = { if (isGrid) 1f else homeVerticalProgress }
                                         )
                                     } else {
                                         Box(Modifier.fillMaxWidth().statusBarsPadding()
@@ -376,7 +378,13 @@ class MainActivity : ComponentActivity() {
                                         showNewChatAction = headerPage == 2,
                                         onNewChatClick = { newChatOpen = true },
                                         sideTransitionProgress = { headerProgress() * if (headerPage == 1 && !isGrid) homeVerticalProgress else 1f },
-                                        sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeVerticalProgress >= 0.999f)
+                                        sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeVerticalProgress >= 0.999f),
+                                        trailingShapeDuringGesture = {
+                                            // Share and compose occupy the same 54 dp slot.
+                                            // Only scale when a slot appears/disappears.
+                                            val position = pager.currentPage + pager.currentPageOffsetFraction
+                                            !(position > 1f && feedChrome && !isGrid)
+                                        }
                                     )
                                 }
                             }
