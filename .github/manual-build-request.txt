@@ -1,1 +1,1 @@
-Build Dev artifact only: FIS and FCM diagnostic (2026-11-29)
+Build normal Dev: hybrid cache and cancellable thumbnail windows (3e3d8d2)
