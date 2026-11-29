@@ -1,1 +1,1 @@
-Build Dev: Firestore realtime diagnostics and snapshot fixes (2026-11-29)
+Build Dev artifact only: FIS and FCM diagnostic (2026-11-29)
