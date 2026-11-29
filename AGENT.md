@@ -167,6 +167,8 @@ When modifying this repository:
 
 ### Navigation and release performance
 
+- Keep system refresh-rate selection untouched: never request a fixed/high display mode or force 120 Hz. Reuse native pager gesture/velocity handling and `LocketMotion.kt` for settling; defer swipe progress reads to drawing/graphics layers where possible. Do not increase offscreen page or image prefetch counts just for smoothness. Preserve image and Liquid Glass quality; no background camera/video playback for prewarming.
+
 - Navigation motion: fixed-size icon swaps use alpha-only Fade Through at fixed anchors; geometry changes or appearing/disappearing chrome use the reference fade plus 85–100% scale, driven by pager progress during gestures. Keep the profile avatar stationary and the Liquid Glass selector's original slide; never add spring, bounce, haptics or whole-window scaling.
 
 - The authenticated Camera, Feed, Grid, History and Chat routes share one persistent `LocketScaffold` in `MainActivity`. Keep its top/bottom/overlay slots outside the changing pager content; Grid must remain content-only. Do not add screen-local copies of the main navigation or friend filter.
