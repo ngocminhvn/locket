@@ -33,7 +33,7 @@ class FriendRequestPushJob : JobService() {
             try {
                 var work = params.dequeueWork()
                 while (work != null) {
-                    if (!refresh()) {
+                    if (!refresh(work.intent.getStringExtra("owner"))) {
                         retry = true
                         break
                     }
@@ -61,12 +61,12 @@ class FriendRequestPushJob : JobService() {
         super.onDestroy()
     }
 
-    private suspend fun refresh(): Boolean {
+    private suspend fun refresh(expectedOwner: String?): Boolean {
         val app = application as LocketApplication
         val session = app.sessionManager
         val owner = session.currentUser.uid
         fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner
-        if (!active()) return true
+        if (!active() || owner != expectedOwner) return true
         val api = LocketApiClient(
             getToken = { session.idToken.takeIf { active() } },
             getUid = { owner.takeIf { active() } },
@@ -79,20 +79,8 @@ class FriendRequestPushJob : JobService() {
         val requests = api.fetchIncomingFriendRequests().getOrNull() ?: return !active()
         currentCoroutineContext().ensureActive()
         if (!active()) return true
-        val gson = Gson()
-        val previous = session.readAux(owner, SEEN)?.let { raw ->
-            runCatching { gson.fromJson<Set<String>>(raw, object : TypeToken<Set<String>>() {}.type) }.getOrNull()
-        } ?: session.readAux(owner, "inbox")?.let { raw ->
-            runCatching { gson.fromJson<List<FriendRequest>>(raw, object : TypeToken<List<FriendRequest>>() {}.type)
-                .map { it.uid }.toSet() }.getOrNull()
-        }.orEmpty()
-        val current = requests.map { it.uid }.toSet()
-        val manager = app.getSystemService(NotificationManager::class.java) ?: return false
-        (previous - current).forEach { manager.cancel(tag(owner, it), NOTIFICATION_ID) }
-        requests.filter { it.uid !in previous }.distinctBy { it.uid }.forEach {
-            if (active()) notify(app, manager, owner, it)
-        }
-        if (active()) session.writeAux(owner, SEEN, gson.toJson(current))
+        reconcile(app, owner, requests, fromPush = true)
+        android.util.Log.i("LocketPush", "Friend request inbox refreshed")
         return true
     }
 
@@ -113,13 +101,40 @@ class FriendRequestPushJob : JobService() {
             )
         }
 
+        /** Shared by foreground Firestore/REST and the FCM job, all on Main.
+         * The first ordinary snapshot is a baseline, not a batch of new invites. */
+        fun reconcile(app: LocketApplication, owner: String, requests: List<FriendRequest>, fromPush: Boolean = false) {
+            val session = app.sessionManager
+            if (!session.isLoggedIn || session.currentUser.uid != owner || owner.isBlank()) return
+            val gson = Gson()
+            val previous = session.readAux(owner, SEEN)?.let { raw ->
+                runCatching { gson.fromJson<Set<String>>(raw, object : TypeToken<Set<String>>() {}.type) }.getOrNull()
+            } ?: session.readAux(owner, "inbox")?.let { raw ->
+                runCatching { gson.fromJson<List<FriendRequest>>(raw, object : TypeToken<List<FriendRequest>>() {}.type)
+                    .map { it.uid }.toSet() }.getOrNull()
+            }
+            val current = requests.map { it.uid }.filter { it.isNotBlank() }.toSet()
+            val manager = app.getSystemService(NotificationManager::class.java) ?: return
+            (previous.orEmpty() - current).forEach { manager.cancel(tag(owner, it), NOTIFICATION_ID) }
+            if (previous != null || fromPush) {
+                requests.filter { it.uid.isNotBlank() && it.uid !in previous.orEmpty() }.distinctBy { it.uid }.forEach {
+                    notify(app, manager, owner, it)
+                }
+            }
+            session.writeAux(owner, SEEN, gson.toJson(current))
+        }
+
         fun schedule(context: Context) {
+            val app = context.applicationContext as LocketApplication
+            val owner = app.sessionManager.currentUser.uid
+            if (!app.sessionManager.isLoggedIn || owner.isBlank()) return
             val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
             val info = JobInfo.Builder(JOB_ID, ComponentName(context, FriendRequestPushJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                 .build()
-            scheduler.enqueue(info, JobWorkItem(Intent()))
+            val result = scheduler.enqueue(info, JobWorkItem(Intent().putExtra("owner", owner)))
+            if (result != JobScheduler.RESULT_SUCCESS) android.util.Log.w("LocketPush", "Friend request job not scheduled")
         }
 
         fun cancel(context: Context) {
