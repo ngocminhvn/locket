@@ -7,12 +7,11 @@ import com.locket.app.storage.SessionManager
 
 class LocketWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
-        WidgetRefreshJob.schedule(context, immediate = true)
+        WidgetRefreshJob.schedule(context)
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        // Schedule first so the OS can complete the refresh even if it stops the receiver process.
-        WidgetRefreshJob.schedule(context, immediate = true)
+        WidgetRefreshJob.schedule(context)
         LocketWidgetUpdater.updateAll(context)
     }
 
@@ -24,7 +23,7 @@ class LocketWidgetProvider : AppWidgetProvider() {
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
         LocketWidgetUpdater.updateAll(context)
-        WidgetRefreshJob.schedule(context, immediate = true)
+        WidgetRefreshJob.schedule(context)
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
