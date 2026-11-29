@@ -68,6 +68,8 @@ dependencies {
     // Keep the legacy registration-token API for compatibility with the observed callable.
     if (experimentalPush) {
         implementation("com.google.firebase:firebase-messaging:25.0.2")
+        // FCM transitively resolves a legacy Fragment; Activity Result lint requires >= 1.3.
+        implementation("androidx.fragment:fragment:1.8.9")
     }
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
