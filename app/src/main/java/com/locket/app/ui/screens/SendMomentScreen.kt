@@ -645,7 +645,7 @@ internal fun rememberMomentReviewSlots(
         var url by remember { mutableStateOf(link?.url.orEmpty()) }
         val valid = LinkCaption.create(title, url)
         val invalidUrl = url.isNotBlank() && LinkCaption.validUrl(url.trim()) == null
-        CaptionPickerSheet(onDismiss = { linkPicker = false }) {
+        CaptionPickerSheet(onDismiss = { linkPicker = false }, compact = true) {
             Column(
                 Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 8.dp),
