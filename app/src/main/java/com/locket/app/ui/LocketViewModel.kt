@@ -380,17 +380,39 @@ class LocketViewModel(
      * prefetch thumbnail, KHONG tai file video. AsyncImage sau do doc tu
      * cache nen hien ngay (neu anh da kip tai ve truoc).
      */
+    private val thumbnailJobs = mutableSetOf<Job>()
+
     fun prefetchThumbnails(urls: List<String>, sizePx: Int = LocketApplication.instance.resources.displayMetrics.widthPixels) {
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            prefetchThumbnailWindow(urls, sizePx)
+        }
+        thumbnailJobs.add(job)
+        job.invokeOnCompletion { thumbnailJobs.remove(job) }
+        job.start()
+    }
+
+    /** A screen-owned, cancellable window rather than a queue for every scroll position. */
+    internal suspend fun prefetchThumbnailWindow(urls: List<String>, sizePx: Int) {
+        val owner = sessionManager.currentUser.uid
         val size = sizePx.coerceAtLeast(1)
-        val app = LocketApplication.instance
-        for (url in urls.distinct().filter { it.isNotBlank() && it != sessionManager.currentUser.profilePictureUrl }) {
-            val key = "$size:$url"
-            if (!prefetchedThumbnails.add(key)) continue
-            viewModelScope.launch {
-                try { preloadImage(url, size) }
-                finally { prefetchedThumbnails.remove(key) }
+        val candidates = urls.distinct().filter { it.isNotBlank() && it != sessionManager.currentUser.profilePictureUrl }
+        for (batch in candidates.chunked(3)) {
+            if (!foreground || !activeAccount(owner)) return
+            kotlinx.coroutines.coroutineScope {
+                batch.map { url ->
+                    async {
+                        val key = "$size:$url"
+                        if (!prefetchedThumbnails.add(key)) return@async
+                        try { preloadImage(url, size) }
+                        finally { prefetchedThumbnails.remove(key) }
+                    }
+                }.forEach { it.await() }
             }
         }
+    }
+
+    private fun cancelThumbnailJobs() {
+        thumbnailJobs.toList().forEach { it.cancel() }
     }
 
     private suspend fun preloadImage(url: String, size: Int, urgent: Boolean = false, photo: Boolean = true): Boolean {
@@ -773,6 +795,7 @@ class LocketViewModel(
             _feedRealtime.value = false
             _chatRealtime.value = false
             cancelMomentPrefetch()
+            cancelThumbnailJobs()
         }
     }
 
@@ -2317,7 +2340,7 @@ class LocketViewModel(
         chatSends.cancel()
         chatSends = kotlinx.coroutines.SupervisorJob(viewModelScope.coroutineContext[Job])
         apiClient.clearUserNameCache()
-        prefetchedThumbnails.clear()
+        cancelThumbnailJobs()
         cancelMomentPrefetch()
         viewedMomentUids.clear()
         _momentViewCounts.value = emptyMap()

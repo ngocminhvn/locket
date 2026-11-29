@@ -70,7 +70,7 @@ internal class OwnAvatarStore(private val context: Context, private val session:
                 _snapshot.value = Snapshot(owner, url, null, false)
                 folder.deleteRecursively()
                 prefs.edit().remove("$key:file").remove("$key:url").remove("$key:etag")
-                    .remove("$key:modified").apply()
+                    .remove("$key:modified").remove("$key:verifiedAt").apply()
                 return@withLock
             }
             var old = saved()
@@ -83,6 +83,9 @@ internal class OwnAvatarStore(private val context: Context, private val session:
             if (!force && old != null && owner == lastCheckedOwner && url == lastCheckedUrl &&
                 now - lastCheckedAt < TimeUnit.MINUTES.toMillis(15)) return@withLock
             val sameUrl = old != null && prefs.getString("$key:url", null) == url
+            val verifiedAt = prefs.getLong("$key:verifiedAt", 0L)
+            val age = System.currentTimeMillis() - verifiedAt
+            if (!force && sameUrl && verifiedAt > 0 && age in 0 until TimeUnit.MINUTES.toMillis(15)) return@withLock
             try {
                 val request = Request.Builder().url(url).header("Cache-Control", "no-cache").apply {
                     if (sameUrl && !force) {
@@ -93,6 +96,7 @@ internal class OwnAvatarStore(private val context: Context, private val session:
                 client.newCall(request).execute().use { response ->
                     if (!active(owner, url)) return@withLock
                     if (response.code == 304 && old != null) {
+                        prefs.edit().putLong("$key:verifiedAt", System.currentTimeMillis()).apply()
                         lastCheckedOwner = owner; lastCheckedUrl = url; lastCheckedAt = now
                         return@withLock
                     }
@@ -126,7 +130,8 @@ internal class OwnAvatarStore(private val context: Context, private val session:
                         val chosen = if (unchanged) checkNotNull(old) else next
                         check(prefs.edit().putString("$key:file", chosen.name).putString("$key:url", url)
                             .putString("$key:etag", response.header("ETag"))
-                            .putString("$key:modified", response.header("Last-Modified")).commit())
+                            .putString("$key:modified", response.header("Last-Modified"))
+                            .putLong("$key:verifiedAt", System.currentTimeMillis()).commit())
                         old = chosen
                         _snapshot.value = Snapshot(owner, url, chosen, false)
                         folder.listFiles()?.filter { it != chosen }?.forEach { it.delete() }
@@ -154,7 +159,7 @@ internal class OwnAvatarStore(private val context: Context, private val session:
             val key = ownerKey(owner)
             File(directory, key).deleteRecursively()
             prefs.edit().remove("$key:file").remove("$key:url").remove("$key:etag")
-                .remove("$key:modified").apply()
+                .remove("$key:modified").remove("$key:verifiedAt").apply()
             if (lastCheckedOwner == owner) { lastCheckedOwner = ""; lastCheckedUrl = ""; lastCheckedAt = 0L }
             hide(owner)
         }

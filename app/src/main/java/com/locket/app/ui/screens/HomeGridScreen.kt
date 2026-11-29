@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,8 +42,8 @@ fun HomeGridScreen(
     val historyError by viewModel.historyError.collectAsState()
     val cellPx = ((androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels - 12 * androidx.compose.ui.platform.LocalDensity.current.density) / 3).toInt().coerceAtLeast(1)
     LaunchedEffect(gridState, moments, cellPx) {
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collect { last ->
-            viewModel.prefetchThumbnails(moments.drop((last + 1).coerceAtLeast(0)).take(9).map { it.thumbnailUrl }, cellPx)
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collectLatest { last ->
+            viewModel.prefetchThumbnailWindow(moments.drop((last + 1).coerceAtLeast(0)).take(9).map { it.thumbnailUrl }, cellPx)
         }
     }
 

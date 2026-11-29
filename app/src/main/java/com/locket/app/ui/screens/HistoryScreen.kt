@@ -124,13 +124,13 @@ fun HistoryScreen(
     val topRampColor = ambient.top
     val bottomRampColor = ambient.bottom
     val cellPx = (context.resources.displayMetrics.widthPixels / 8).coerceAtLeast(1)
-    LaunchedEffect(oldestVisibleMonth, index) {
+    LaunchedEffect(oldestVisibleMonth, index, cellPx) {
         val monthIndex = calendarMonths.indexOf(oldestVisibleMonth)
         val months = calendarMonths.subList((monthIndex - 1).coerceAtLeast(0), (monthIndex + 2).coerceAtMost(calendarMonths.size))
         val urls = months.flatMap { month ->
             (1..month.daysCount).mapNotNull { day -> index.moment(month.year, month.month, day)?.thumbnailUrl }
         }
-        viewModel.prefetchThumbnails(urls, cellPx)
+        viewModel.prefetchThumbnailWindow(urls, cellPx)
     }
     val neededTs = remember(oldestVisibleMonth, zone) { monthStart(oldestVisibleMonth, zone) }
     val needsMore = viewModel.isLoggedIn && historyHasMore && historyError == null &&

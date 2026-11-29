@@ -52,7 +52,8 @@ internal fun SkeletonAsyncImage(
     val app = LocalContext.current.applicationContext as? LocketApplication
     // All friend/post images keep their normal Coil model and cache behavior.
     // Only a URL belonging to the signed-in user can resolve to the private file.
-    val snapshot = if (app != null && model is String) {
+    val snapshot = if (app != null && model is String && app.sessionManager.isLoggedIn &&
+        model == app.sessionManager.currentUser.profilePictureUrl) {
         val current by app.ownAvatarStore.snapshot.collectAsState()
         current
     } else null
