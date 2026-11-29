@@ -2,6 +2,9 @@ package com.locket.app.ui.screens
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +50,18 @@ fun FriendsScreen(
     val currentUser by viewModel.currentUser.collectAsState()
 
     LaunchedEffect(currentUser.uid) { viewModel.refreshFriendsScreen() }
+    val owner = LocalLifecycleOwner.current
+    val outboxState by viewModel.outgoingRequests.collectAsState()
+    val outbox = outboxState.takeIf { it.account == currentUser.uid }
+    val pendingSent = outbox?.requests.orEmpty()
+    var outboxRefresh by remember(currentUser.uid) { mutableIntStateOf(0) }
+    val cancelling = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(owner, currentUser.uid, outboxRefresh) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.observeOutgoingFriendRequests(currentUser.uid)
+        }
+    }
+
     var showQr by remember { mutableStateOf(false) }
     if (showQr) QrShareBottomSheet(currentUser, viewModel, onDismiss = { showQr = false })
 
@@ -177,6 +192,7 @@ fun FriendsScreen(
                             scope.launch {
                                 val res = viewModel.apiClient.sendFriendRequest(sUser.uid)
                                 if (res.isSuccess) {
+                                    if (outbox?.stale == true) outboxRefresh++
                                     Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
                                 } else {
                                     Toast.makeText(context, "Lỗi kết bạn: ${res.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
@@ -395,6 +411,53 @@ fun FriendsScreen(
                 Spacer(modifier = Modifier.height(20.dp))
             }
 
+            Text("Lời mời đã gửi", color = Color.White, fontSize = 17.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Start))
+            Spacer(Modifier.height(10.dp))
+            when {
+                outbox?.stale == true -> TextButton(onClick = { outboxRefresh++ }) {
+                    Text(if (outbox.loading) "Đang đồng bộ lời mời…" else "Chưa thể đồng bộ · Thử lại")
+                }
+                outbox?.loading != false -> Text("Đang tải…", color = LocketTextDim)
+                pendingSent.isEmpty() -> Text("Không có lời mời đang chờ", color = LocketTextDim)
+            }
+            pendingSent.forEach { request ->
+                key(request.uid) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(LocketAvatarBg),
+                            contentAlignment = Alignment.Center) {
+                            if (request.avatarUrl.isBlank()) Icon(Icons.Default.Person, null, tint = Color.White)
+                            else AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(request.displayName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                            val status = if (outbox?.stale == true) "Chưa đồng bộ" else "Đang chờ"
+                            val subtitle = listOfNotNull(request.username.takeIf { it.isNotBlank() }?.let { "@$it" }, status)
+                            Text(subtitle.joinToString(" · "), color = LocketTextDim, fontSize = 12.sp, maxLines = 1)
+                        }
+                        TextButton(
+                            enabled = outbox?.stale == false && !cancelling.containsKey(request.uid),
+                            onClick = {
+                                val account = currentUser.uid
+                                cancelling[request.uid] = true
+                                scope.launch {
+                                    try {
+                                        if (viewModel.cancelOutgoingFriendRequest(account, request.uid)) {
+                                            outboxRefresh++
+                                        } else {
+                                            Toast.makeText(context, "Chưa xác nhận được việc hủy lời mời", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } finally {
+                                        cancelling.remove(request.uid)
+                                    }
+                                }
+                            }
+                        ) { Text(if (cancelling.containsKey(request.uid)) "Đang hủy…" else "Hủy") }
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+
             // Goi y ket ban (Batch 6, defensive): chi hien khi server tra 200
             // (getFriendRecommendations). Loi/401 -> danh sach rong -> an han.
             if (recommendations.isNotEmpty()) {
@@ -460,6 +523,7 @@ fun FriendsScreen(
                                         val res = viewModel.apiClient.sendFriendRequest(rec.uid)
                                         if (res.isSuccess) {
                                             viewModel.dismissRecommendation(rec.uid)
+                                            if (outbox?.stale == true) outboxRefresh++
                                             Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
                                         } else {
                                             Toast.makeText(context, "Lỗi kết bạn: ${res.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()

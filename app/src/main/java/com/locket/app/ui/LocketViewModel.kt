@@ -1902,6 +1902,76 @@ class LocketViewModel(
         sessionManager.writeAux(owner, "inbox", auxGson.toJson(requests))
     }
 
+    internal data class OutgoingRequests(
+        val account: String = "",
+        val requests: List<FriendRequest> = emptyList(),
+        val loading: Boolean = true,
+        val stale: Boolean = false
+    )
+
+    private val _outgoingRequests = MutableStateFlow(OutgoingRequests())
+    internal val outgoingRequests = _outgoingRequests.asStateFlow()
+
+    internal suspend fun observeOutgoingFriendRequests(account: String) {
+        if (!activeAccount(account) || account.isBlank()) return
+        val cached = readAuxList<FriendRequest>(account, "outbox", inboxType)
+        _outgoingRequests.value = OutgoingRequests(account, cached, stale = cached.isNotEmpty())
+        val ids = linkedSetOf<String>()
+        suspend fun publish() {
+            val requests = apiClient.resolveOutgoingFriendRequests(account, ids.toList())
+            if (!activeAccount(account)) return
+            if (_outgoingRequests.value.requests != requests) {
+                sessionManager.writeAux(account, "outbox", auxGson.toJson(requests))
+            }
+            _outgoingRequests.value = OutgoingRequests(account, requests, loading = false)
+        }
+
+        var retry = 1_000L
+        while (activeAccount(account)) {
+            try {
+                if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
+                apiClient.listenOutgoingFriendRequests(account).collect { delta ->
+                    if (!activeAccount(account)) return@collect
+                    if (delta.ready) ids.clear()
+                    ids.removeAll(delta.deletedIds)
+                    ids.addAll(delta.upserts)
+                    publish()
+                    if (delta.ready) retry = 1_000L
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: LinkageError) {
+                listenerLinkageFailure(error)
+                retry = 120_000L
+            } catch (error: Exception) {
+                if (com.locket.app.api.slowListenRetry(error)) retry = 120_000L
+            }
+            if (!activeAccount(account)) return
+            try {
+                awaitRealtimeNetwork()
+                val remote = apiClient.fetchOutgoingFriendRequestIds(account)
+                ids.clear()
+                ids.addAll(remote)
+                publish()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                if (activeAccount(account)) {
+                    _outgoingRequests.value = _outgoingRequests.value.copy(loading = false, stale = true)
+                }
+            }
+            kotlinx.coroutines.delay(retry)
+            retry = (retry * 2).coerceAtMost(if (retry >= 120_000L) 120_000L else 30_000L)
+        }
+    }
+
+    internal suspend fun cancelOutgoingFriendRequest(account: String, uid: String): Boolean {
+        if (!activeAccount(account) || _outgoingRequests.value.account != account ||
+            _outgoingRequests.value.stale || _outgoingRequests.value.requests.none { it.uid == uid }) return false
+        val confirmed = apiClient.cancelOutgoingFriendRequest(uid).getOrNull() == true
+        return confirmed && activeAccount(account)
+    }
+
     fun refreshFriendsScreen() {
         val account = sessionManager.currentUser.uid
         if (!activeAccount(account)) return
@@ -2462,6 +2532,7 @@ class LocketViewModel(
         recommendationsJob?.cancel()
         recommendationsFetchedAt = 0L
         _incomingFriendRequests.value = emptyList()
+        _outgoingRequests.value = OutgoingRequests()
         _friendRecommendations.value = emptyList()
         _inviteLink.value = null
         _inviteLinkLoading.value = false

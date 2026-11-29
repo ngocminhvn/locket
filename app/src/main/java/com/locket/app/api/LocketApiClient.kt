@@ -85,7 +85,7 @@ class LocketApiClient(
             emit(delta)
         }
     }
-    private data class CachedName(val value: Pair<String, String>, val expiresAt: Long)
+    private data class CachedName(val value: Pair<String, String>, val expiresAt: Long, val username: String? = null)
     private val nameCache = java.util.concurrent.ConcurrentHashMap<String, CachedName>()
     private val nameResolveLock = kotlinx.coroutines.sync.Mutex()
     private fun nameKey(uid: String) = "${getUid().orEmpty()}:$uid"
@@ -96,16 +96,17 @@ class LocketApiClient(
         return runCatching {
             val raw = com.locket.app.LocketApplication.instance.sessionManager.readAux(account, "profile:$uid") ?: return null
             val obj = org.json.JSONObject(raw)
-            CachedName(obj.getString("name") to obj.getString("avatar"), obj.getLong("expires"))
+            CachedName(obj.getString("name") to obj.getString("avatar"), obj.getLong("expires"),
+                obj.optString("username").takeIf { obj.has("username") })
         }.getOrNull()
     }
-    private fun cacheName(uid: String, pair: Pair<String, String>, account: String? = getUid()) {
+    private fun cacheName(uid: String, pair: Pair<String, String>, account: String? = getUid(), username: String? = null) {
         if (account.isNullOrBlank() || getUid() != account || pair.first.isBlank() || pair.first == uid) return
-        val entry = CachedName(pair, nameNow() + 86_400_000L)
+        val entry = CachedName(pair, nameNow() + 86_400_000L, username ?: cachedName(uid)?.username)
         nameCache["$account:$uid"] = entry
         runCatching {
             com.locket.app.LocketApplication.instance.sessionManager.writeAux(account, "profile:$uid",
-                org.json.JSONObject().put("name", pair.first).put("avatar", pair.second).put("expires", entry.expiresAt).toString())
+                org.json.JSONObject().put("name", pair.first).put("avatar", pair.second).put("expires", entry.expiresAt).put("username", entry.username).toString())
         }
     }
     private fun cachedName(uid: String): CachedName? = nameCache[nameKey(uid)] ?: storedName(uid)?.also {
@@ -115,7 +116,7 @@ class LocketApiClient(
         for (friend in friends) {
             if (friend.uid.isBlank() || friend.displayName.isBlank() || friend.displayName == friend.uid) continue
             val key = nameKey(friend.uid)
-            if (fresh) cacheName(friend.uid, friend.displayName to friend.avatarUrl)
+            if (fresh) cacheName(friend.uid, friend.displayName to friend.avatarUrl, username = friend.username)
             else nameCache.putIfAbsent(key, storedName(friend.uid) ?: CachedName(friend.displayName to friend.avatarUrl, 0L))
         }
     }
@@ -949,13 +950,19 @@ class LocketApiClient(
      * Response that: data = [{uid, first_name, last_name, username, profile_picture_url, badge, temp}].
      * Fallback dung nhu app goc: "first last" -> username -> uid.
      */
-    suspend fun resolveUserNames(uids: List<String>): Map<String, Pair<String, String>> = withContext(Dispatchers.IO) {
+    suspend fun resolveUserNames(uids: List<String>): Map<String, Pair<String, String>> =
+        resolveUserNames(uids, needsUsername = false)
+
+    private suspend fun resolveUserNames(uids: List<String>, needsUsername: Boolean): Map<String, Pair<String, String>> = withContext(Dispatchers.IO) {
         val distinct = uids.filter { it.isNotBlank() }.distinct()
         if (distinct.isEmpty()) return@withContext emptyMap()
         nameResolveLock.withLock {
         val account = getUid()
         val result = cachedUserNames(distinct).toMutableMap()
-        val missing = distinct.filter { cachedName(it)?.expiresAt?.let { expiry -> expiry > nameNow() } != true }
+        fun needsProfile(uid: String): Boolean = cachedName(uid)?.let {
+            it.expiresAt <= nameNow() || (needsUsername && it.username == null)
+        } ?: true
+        val missing = distinct.filter(::needsProfile)
         // fetchUsers chi nhan toi da 20 uid/call (21+ server tra "Malformed request", da verify live)
         // -> chia nho moi batch 10 uid cho an toan.
         for (batch in missing.chunked(20)) {
@@ -992,7 +999,7 @@ class LocketApiClient(
                         if (displayName != uid) {
                             val pair = displayName to avatar
                             result[uid] = pair
-                            cacheName(uid, pair, account)
+                            cacheName(uid, pair, account, username)
                         }
                     }
                 }
@@ -1001,7 +1008,7 @@ class LocketApiClient(
                 // Keep known cached names if refresh fails.
             }
         }
-        val unresolved = missing.filter { cachedName(it)?.expiresAt?.let { expiry -> expiry > nameNow() } != true }
+        val unresolved = missing.filter(::needsProfile)
         val fallback = kotlinx.coroutines.coroutineScope {
             unresolved.chunked(4).flatMap { batch -> batch.map { uid -> async { fetchUserProfileFromDoc(uid) } }.mapNotNull { it.await() } }
         }
@@ -1009,7 +1016,7 @@ class LocketApiClient(
         fallback.filter { it.displayName != it.uid && it.displayName.isNotBlank() }.forEach { friend ->
             val pair = friend.displayName to friend.avatarUrl
             result[friend.uid] = pair
-            cacheName(friend.uid, pair, account)
+            cacheName(friend.uid, pair, account, friend.username)
         }
         result
         }
@@ -1310,15 +1317,21 @@ class LocketApiClient(
      * gui (~1612627, kem logRevokedFriendRequest) nen khong dung o day.
      * Spec JSON: verified static, request_fields [user_uid, direction].
      */
-    suspend fun declineFriendRequest(userUid: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun declineFriendRequest(userUid: String): Result<Boolean> =
+        deleteFriendRequest(userUid, "incoming", "Lỗi từ chối kết bạn")
+
+    suspend fun cancelOutgoingFriendRequest(userUid: String): Result<Boolean> =
+        deleteFriendRequest(userUid, "outgoing", "Lỗi hủy lời mời")
+
+    private suspend fun deleteFriendRequest(userUid: String, direction: String, error: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val payload = JsonObject().apply {
                 add("data", JsonObject().apply {
                     addProperty("user_uid", userUid)
-                    addProperty("direction", "incoming")
+                    addProperty("direction", direction)
                 })
             }
-            confirmDeletion("deleteFriendRequest", payload, userUid, "Lỗi từ chối kết bạn")
+            confirmDeletion("deleteFriendRequest", payload, userUid, error)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1969,10 +1982,30 @@ class LocketApiClient(
         }
     }
 
-    fun listenFriends(account: String): kotlinx.coroutines.flow.Flow<LiveDelta<String>> = kotlinx.coroutines.flow.flow {
-        check(account == getUid() && ensureFreshToken()) { "Phiên đăng nhập không hợp lệ" }
+    fun listenFriends(account: String) = listenSocialDocumentIds(account, "friends")
+
+    fun listenOutgoingFriendRequests(account: String) = listenSocialDocumentIds(account, FriendsApi.OUTGOING_COLLECTION)
+
+    suspend fun fetchOutgoingFriendRequestIds(account: String): List<String> = withContext(Dispatchers.IO) {
+        check(account == getUid() && ensureFreshToken() && account == getUid()) { "Phiên đăng nhập không hợp lệ" }
+        FriendsApi.listOutgoingIds(client, gson, FIRESTORE_BASE_URL, account, checkNotNull(getToken()))
+    }
+
+    suspend fun resolveOutgoingFriendRequests(account: String, ids: List<String>): List<FriendRequest> = withContext(Dispatchers.IO) {
+        check(account == getUid())
+        val names = resolveUserNames(ids, needsUsername = true)
+        check(account == getUid())
+        ids.map { uid ->
+            val name = names[uid]
+            FriendRequest(uid, username = cachedName(uid)?.username.orEmpty(),
+                displayName = name?.first ?: uid, avatarUrl = name?.second.orEmpty())
+        }
+    }
+
+    private fun listenSocialDocumentIds(account: String, collection: String): kotlinx.coroutines.flow.Flow<LiveDelta<String>> = kotlinx.coroutines.flow.flow {
+        check(account == getUid() && ensureFreshToken() && account == getUid()) { "Phiên đăng nhập không hợp lệ" }
         val db = "projects/locket-4252a/databases/(default)"
-        realtime.listen(db, "$db/documents/users/$account", "friends", "__name__", null, checkNotNull(getToken())).collect { event ->
+        realtime.listen(db, "$db/documents/users/$account", collection, "__name__", null, checkNotNull(getToken())).collect { event ->
             emit(LiveDelta(event.documents.map { it.name.substringAfterLast('/') }.filter { it.isNotBlank() }, event.deletedIds + event.removedIds, event.ready))
         }
     }
