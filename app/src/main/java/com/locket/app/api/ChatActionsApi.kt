@@ -67,7 +67,7 @@ internal class ChatActionsApi(
                     addProperty("emoji", emoji)
                 })
             }
-            confirmDeletion("removeChatMessageReaction", payload, messageId, "Lỗi gỡ reaction", DeleteConfirmation.Policy.STATUS_2XX")
+            confirmDeletion("removeChatMessageReaction", payload, messageId, "Lỗi gỡ reaction", DeleteConfirmation.Policy.STATUS_2XX)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
