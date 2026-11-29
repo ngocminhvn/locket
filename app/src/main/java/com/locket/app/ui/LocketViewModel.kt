@@ -179,7 +179,7 @@ class LocketViewModel(
     private var realtimeUnavailable = false
     private fun listenerLinkageFailure(error: LinkageError) {
         realtimeUnavailable = true
-        android.util.Log.e("LocketListen", "Realtime transport unavailable; using REST fallback", error)
+        android.util.Log.e("LocketListen", "Realtime transport unavailable; using REST fallback: " + com.locket.app.api.listenDiagnostic(error))
     }
     private var cacheHydrated = false
     private val cacheReady = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -817,7 +817,7 @@ class LocketViewModel(
             var retry = 1_000L
             while (foreground && activeAccount(account)) {
                 try {
-                    if (realtimeUnavailable) throw IllegalStateException("Realtime transport unavailable")
+                    if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                     apiClient.listenFeed(account).collect { delta ->
                         if (!activeAccount(account)) return@collect
                         applyFeed(account, delta.upserts, delta.deletedIds, live = true)
@@ -830,7 +830,7 @@ class LocketViewModel(
                 } catch (e: CancellationException) { throw e }
                 catch (e: LinkageError) { listenerLinkageFailure(e) }
                 catch (e: Exception) {
-                    android.util.Log.w("LocketListen", "Feed Listen disconnected: " + e.javaClass.simpleName)
+                    android.util.Log.w("LocketListen", "Feed Listen disconnected: " + com.locket.app.api.listenDiagnostic(e))
                 } finally { _feedRealtime.value = false }
                 if (foreground && activeAccount(account)) {
                     refreshFeedNow(account)
@@ -849,7 +849,7 @@ class LocketViewModel(
             var retry = 1_000L
             while (foreground && activeAccount(account) && _activeConversationId.value == convId) {
                 try {
-                    if (realtimeUnavailable) throw IllegalStateException("Realtime transport unavailable")
+                    if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                     apiClient.listenChat(account, convId).collect { delta ->
                         if (!activeAccount(account) || _activeConversationId.value != convId) return@collect
                         chatSyncLock.withLock {
@@ -866,7 +866,7 @@ class LocketViewModel(
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (e: LinkageError) { listenerLinkageFailure(e) }
-                catch (e: Exception) { android.util.Log.w("LocketListen", "Chat Listen disconnected: " + e.javaClass.simpleName) }
+                catch (e: Exception) { android.util.Log.w("LocketListen", "Chat Listen disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
                 finally { _chatRealtime.value = false }
                 if (foreground && activeAccount(account) && _activeConversationId.value == convId) {
                     fetchChatMessagesAndMarkRead(convId, incremental = true)
@@ -907,7 +907,7 @@ class LocketViewModel(
             var retry = 1_000L
             while (foreground && activeAccount(account)) {
                 try {
-                    if (realtimeUnavailable) throw IllegalStateException("Realtime transport unavailable")
+                    if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                     apiClient.listenFriends(account).collect { delta ->
                         if (!activeAccount(account)) return@collect
                         friendsSyncLock.withLock {
@@ -929,7 +929,7 @@ class LocketViewModel(
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (e: LinkageError) { listenerLinkageFailure(e) }
-                catch (e: Exception) { android.util.Log.w("LocketListen", "Friends disconnected: " + e.javaClass.simpleName) }
+                catch (e: Exception) { android.util.Log.w("LocketListen", "Friends disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
                 finally { friendsLive = false }
                 if (foreground && activeAccount(account)) {
                     refreshFriendsNow(account)
@@ -941,7 +941,7 @@ class LocketViewModel(
             var retry = 1_000L
             while (foreground && activeAccount(account)) {
                 try {
-                    if (realtimeUnavailable) throw IllegalStateException("Realtime transport unavailable")
+                    if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                     apiClient.listenInbox(account).collect { delta ->
                         if (!activeAccount(account)) return@collect
                         val known = _incomingFriendRequests.value.associateBy { it.uid }
@@ -962,7 +962,7 @@ class LocketViewModel(
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (e: LinkageError) { listenerLinkageFailure(e) }
-                catch (e: Exception) { android.util.Log.w("LocketListen", "Inbox disconnected: " + e.javaClass.simpleName) }
+                catch (e: Exception) { android.util.Log.w("LocketListen", "Inbox disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
                 if (foreground && activeAccount(account)) {
                     refreshIncomingFriendRequests()
                     kotlinx.coroutines.delay(retry)
@@ -974,7 +974,7 @@ class LocketViewModel(
             var retry = 1_000L
             while (foreground && activeAccount(account)) {
                 try {
-                    if (realtimeUnavailable) throw IllegalStateException("Realtime transport unavailable")
+                    if (realtimeUnavailable) throw com.locket.app.api.ListenFailure("transport_disabled_after_linkage_error")
                     apiClient.listenConversations(account).collect { delta ->
                         if (!activeAccount(account)) return@collect
                         conversationSyncLock.withLock {
@@ -1020,7 +1020,7 @@ class LocketViewModel(
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (e: LinkageError) { listenerLinkageFailure(e) }
-                catch (e: Exception) { android.util.Log.w("LocketListen", "Conversations disconnected: " + e.javaClass.simpleName) }
+                catch (e: Exception) { android.util.Log.w("LocketListen", "Conversations disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
                 finally { conversationsLive = false }
                 if (foreground && activeAccount(account)) {
                     refreshConversations(force = true)
