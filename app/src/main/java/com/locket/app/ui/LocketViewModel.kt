@@ -947,14 +947,18 @@ class LocketViewModel(
                         val known = _incomingFriendRequests.value.associateBy { it.uid }
                         val updated = if (delta.ready) linkedMapOf<String, FriendRequest>() else LinkedHashMap(known)
                         delta.deletedIds.forEach { updated.remove(it) }
-                        val names = apiClient.resolveUserNames(delta.upserts.filter { known[it]?.displayName.isNullOrBlank() || known[it]?.displayName == it })
+                        val missing = delta.upserts.filter { known[it]?.displayName.isNullOrBlank() || known[it]?.displayName == it }
+                        val names = if (missing.isEmpty()) emptyMap() else apiClient.resolveUserNames(missing)
                         if (!activeAccount(account)) return@collect
                         delta.upserts.forEach { uid ->
                             updated[uid] = names[uid]?.let { FriendRequest(uid, displayName = it.first, avatarUrl = it.second) }
                                 ?: known[uid] ?: FriendRequest(uid, displayName = uid)
                         }
                         publishInbox(account, updated.values.toList())
-                        if (delta.ready) retry = 1_000L
+                        if (delta.ready) {
+                            retry = 1_000L
+                            android.util.Log.i("LocketPush", "Friend request realtime snapshot ready")
+                        }
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (e: LinkageError) { listenerLinkageFailure(e) }
@@ -1826,6 +1830,7 @@ class LocketViewModel(
 
     private fun publishInbox(owner: String, requests: List<FriendRequest>) {
         if (!activeAccount(owner)) return
+        com.locket.app.push.FriendRequestPushJob.reconcile(LocketApplication.instance, owner, requests)
         _incomingFriendRequests.value = requests
         sessionManager.writeAux(owner, "inbox", auxGson.toJson(requests))
     }
@@ -2319,6 +2324,7 @@ class LocketViewModel(
         _historyHasMore.value = true
         _historyError.value = null
         _historyLoading.value = false
+        com.locket.app.push.FriendRequestPushJob.cancel(LocketApplication.instance)
         sessionManager.logout()
         LocketApplication.instance.clearMessageNotifications()
         LocketApplication.instance.ownAvatarStore.hide(oldOwner)
