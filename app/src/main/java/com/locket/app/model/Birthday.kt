@@ -11,9 +11,9 @@ internal fun parseBirthday(user: JsonObject, requireShared: Boolean): Int? = run
     if (requireShared) {
         val visible = user.get("available_birthday")
         if (visible == null || !visible.isJsonPrimitive ||
-            !visible.asJsonPrimitive.isBoolean || !visible.asBoolean) return null
+            !visible.asJsonPrimitive.isBoolean || !visible.asBoolean) return@runCatching null
     }
     val value = user.getAsJsonObject("birthday").get("encoded_mdd")
-    if (!value.isJsonPrimitive) return null
+    if (!value.isJsonPrimitive) return@runCatching null
     value.asString.toIntOrNull()?.takeIf { decodeBirthday(it) != null }
 }.getOrNull()
