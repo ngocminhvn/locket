@@ -96,9 +96,11 @@ fun CameraScreen(
     sharedHeaderHeight: Dp? = null,
     sharedFooterHeight: Dp? = null,
     onReviewVisibleChange: (Boolean) -> Unit = {},
-    chromeProgress: Float = 1f,
-    chromeOffsetPx: Float = 0f
+    chromeProgress: () -> Float = { 1f },
+    chromeOffsetPx: () -> Float = { 0f }
 ) {
+    val currentChromeProgress by rememberUpdatedState(chromeProgress)
+    val chromeReady by remember { derivedStateOf { currentChromeProgress() >= 0.999f } }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -1144,7 +1146,7 @@ fun CameraScreen(
             } else Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer { translationY = chromeOffsetPx }
+                    .graphicsLayer { translationY = chromeOffsetPx() }
                     .padding(horizontal = 40.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -1153,8 +1155,8 @@ fun CameraScreen(
                 Box(
                     modifier = Modifier
                         .size(56.dp)
-                        .locketHeaderTransition { chromeProgress }
-                        .clickable(enabled = chromeProgress >= 0.999f && !holdingShutter && recording == null && !processingVideo && !capturingPhoto) { galleryLauncher.launch(arrayOf("image/*", "video/*")) },
+                        .locketHeaderTransition(chromeProgress)
+                        .clickable(enabled = chromeReady && !holdingShutter && recording == null && !processingVideo && !capturingPhoto) { galleryLauncher.launch(arrayOf("image/*", "video/*")) },
                     contentAlignment = Alignment.Center
                 ) {
                     ReferenceIcon(ReferenceGlyph.Gallery, "Thư viện", Color.White, Modifier.size(48.dp))
@@ -1164,14 +1166,14 @@ fun CameraScreen(
                 Box(
                     modifier = Modifier
                         .size(98.dp)
-                        .locketHeaderTransition { chromeProgress }
+                        .locketHeaderTransition(chromeProgress)
                         .border(3.5.dp, Brush.linearGradient(if (recording != null || holdingShutter) listOf(Color.Red, Color.Red)
                             else listOf(Color(0xFFFFE49B), Color(0xFFFFD66B), Color(0xFFFFB928))), CircleShape)
                         .semantics {
                             contentDescription = "Chụp ảnh, giữ để quay video"
-                            onClick { if (chromeProgress >= 0.999f) { tapShutter(); true } else false }
+                            onClick { if (chromeReady) { tapShutter(); true } else false }
                         }
-                        .then(if (chromeProgress >= 0.999f) Modifier.pointerInput(Unit) {
+                        .then(if (chromeReady) Modifier.pointerInput(Unit) {
                             var held = false
                             detectTapGestures(
                                 onPress = {
@@ -1193,8 +1195,8 @@ fun CameraScreen(
                 Box(
                     modifier = Modifier
                         .size(56.dp)
-                        .locketHeaderTransition { chromeProgress }
-                        .clickable(enabled = chromeProgress >= 0.999f && !holdingShutter && recording == null && !processingVideo && !capturingPhoto) {
+                        .locketHeaderTransition(chromeProgress)
+                        .clickable(enabled = chromeReady && !holdingShutter && recording == null && !processingVideo && !capturingPhoto) {
                             frontCamera = !frontCamera
                             flashMode = ImageCapture.FLASH_MODE_OFF
                         },
@@ -1207,9 +1209,9 @@ fun CameraScreen(
             Spacer(modifier = Modifier.weight(if (review == null) 1.05f else 1f))
             Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
                 if (review == null) Row(
-                    modifier = Modifier.graphicsLayer { translationY = chromeOffsetPx }
-                        .locketHeaderTransition { chromeProgress }
-                        .clickable(enabled = chromeProgress >= 0.999f) { openLatest() }.padding(horizontal = 14.dp),
+                    modifier = Modifier.graphicsLayer { translationY = chromeOffsetPx() }
+                        .locketHeaderTransition(chromeProgress)
+                        .clickable(enabled = chromeReady) { openLatest() }.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
