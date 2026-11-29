@@ -51,7 +51,7 @@ internal object WidgetCaptionRenderer {
             .ifBlank { CaptionOverlays.label(moment) }
         if (!review && label.isBlank()) return null
         // Slightly smaller caption pill and text at every widget size; leave the avatar unchanged.
-        val captionScale = widgetScale * 0.94f
+        val captionScale = widgetScale * 0.89f
         val scale = context.resources.displayMetrics.density * captionScale
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 14f
