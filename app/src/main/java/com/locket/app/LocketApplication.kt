@@ -29,6 +29,10 @@ class LocketApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         instance = this
         createMessageChannel()
+        com.locket.app.push.FriendRequestPushJob.createChannel(this)
+        getSystemService(android.app.NotificationManager::class.java)?.createNotificationChannel(
+            android.app.NotificationChannel("high-priority", "Thông báo Locket", android.app.NotificationManager.IMPORTANCE_HIGH)
+        )
         sessionManager = SessionManager(this)
         ownAvatarStore = com.locket.app.storage.OwnAvatarStore(this, sessionManager)
         database = Room.databaseBuilder(this, LocketDatabase::class.java, "locket_cache.db")
