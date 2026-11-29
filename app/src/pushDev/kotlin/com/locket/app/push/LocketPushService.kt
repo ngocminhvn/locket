@@ -4,7 +4,6 @@ import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.locket.app.LocketApplication
-import com.locket.app.widget.WidgetRefreshJob
 
 /** Treat push only as an invalidation signal, never as authoritative feed content. */
 class LocketPushService : FirebaseMessagingService() {
@@ -24,10 +23,6 @@ class LocketPushService : FirebaseMessagingService() {
         if (route?.type == "friend-request") {
             FriendRequestPushJob.schedule(app)
             Log.i(PushBridge.TAG, "Friend request refresh enqueued")
-        } else {
-            // Preserve existing widget invalidation for all other messages.
-            WidgetRefreshJob.schedule(app, immediate = true)
-            Log.i(PushBridge.TAG, "FCM received; enqueue widget refresh")
         }
         // When FCM delivers a notification message to the service in foreground,
         // Android does not auto-render it. Leave chat to the existing realtime
@@ -57,8 +52,7 @@ class LocketPushService : FirebaseMessagingService() {
     override fun onDeletedMessages() {
         val app = application as LocketApplication
         if (app.sessionManager.isLoggedIn && !PushBridge.loggingOut) {
-            Log.i(PushBridge.TAG, "FCM deleted messages; reconcile widget and inbox")
-            WidgetRefreshJob.schedule(app, immediate = true)
+            Log.i(PushBridge.TAG, "FCM deleted messages; reconcile inbox only")
             FriendRequestPushJob.schedule(app)
         }
     }
