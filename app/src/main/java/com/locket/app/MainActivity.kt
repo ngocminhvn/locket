@@ -241,7 +241,7 @@ class MainActivity : ComponentActivity() {
                             val pager = rememberPagerState(initialPage = mainTab.coerceIn(0, 2)) { 3 }
                             val activeRoute by rememberUpdatedState(currentScreen)
                             var homeNavVisible by remember { mutableStateOf(true) }
-                            var homeNavFeed by remember { mutableStateOf(false) }
+                            var homeNavFeed by remember { mutableStateOf(currentScreen == "feed") }
                             var homeVerticalProgress by remember { mutableFloatStateOf(1f) }
                             var homeCameraRequest by remember { mutableIntStateOf(0) }
                             var homeShareRequest by remember { mutableIntStateOf(0) }
