@@ -2255,13 +2255,19 @@ class LocketViewModel(
 
     private var logoutJob: Job? = null
 
-    fun logout() {
+    fun logout(onDone: () -> Unit = {}) {
         if (logoutJob?.isActive == true) return
         val owner = sessionManager.currentUser.uid
         logoutJob = viewModelScope.launch {
             try {
-                com.locket.app.push.PushBridge.beforeLogout(LocketApplication.instance)
-                if (sessionManager.currentUser.uid == owner) finishLogout()
+                try {
+                    com.locket.app.push.PushBridge.beforeLogout(LocketApplication.instance)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { android.util.Log.w("LocketPush", "Push cleanup failed; continuing logout") }
+                if (sessionManager.currentUser.uid == owner) {
+                    finishLogout()
+                    onDone()
+                }
             } finally {
                 com.locket.app.push.PushBridge.afterLogout()
             }
