@@ -32,6 +32,8 @@ class LocketWidgetProvider : AppWidgetProvider() {
         appWidgetIds.forEach {
             session.writeAux(owner, "widget_friend:$it", null)
             session.writeAux(owner, "widget_render:$it", null)
+            session.writeAux(owner, "widget_manual_moment:$it", null)
+            session.writeAux(owner, "widget_manual_selection:$it", null)
         }
     }
 
