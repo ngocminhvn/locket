@@ -1,2 +1,3 @@
 Build requested: Dev APK with hourly widget background refresh and incremental counting.
 Source parent: 9e728c18847daa354865e7c5f09149a5d073c936
+Dev build requested: caption keyboard fix 2026-11-29
