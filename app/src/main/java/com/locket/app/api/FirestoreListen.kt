@@ -19,7 +19,40 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.buffer
 
 /** Only controlled stage/reason strings and numeric status codes may reach logcat. */
-internal class ListenFailure(val reason: String, val status: Int? = null) : IllegalStateException(reason)
+internal class ListenFailure(val reason: String, val status: Int? = null, val detail: String? = null) : IllegalStateException(reason)
+
+// Never print raw server descriptions: they can include document paths and IDs.
+internal fun classifyListenDescription(message: String?): String {
+    val value = message.orEmpty().lowercase(java.util.Locale.ROOT)
+    return when {
+        value.isBlank() -> "empty"
+        "index" in value && ("build" in value || "not ready" in value) -> "index_not_ready"
+        "index" in value && ("require" in value || "missing" in value || "not found" in value || "disabled" in value) -> "index_required_or_disabled"
+        "realtime" in value || "real-time" in value || "listen" in value && "not supported" in value -> "realtime_restriction"
+        "app check" in value || "appcheck" in value -> "app_check"
+        "database" in value && ("not found" in value || "does not exist" in value || "not enabled" in value || "disabled" in value || "mode" in value) -> "database_configuration"
+        "permission" in value || "security rules" in value -> "permission"
+        "order" in value || "sort" in value -> "query_order"
+        "query" in value -> "query_constraint"
+        else -> "other"
+    }
+}
+
+internal fun buildListenQuery(collection: String, orderField: String, limit: Int?): StructuredQuery =
+    StructuredQuery.newBuilder()
+        .addFrom(StructuredQuery.CollectionSelector.newBuilder().setCollectionId(collection))
+        .apply {
+            // Whole collections do not need descending document-ID ordering.
+            // Firestore defaults to ascending __name__ for an unordered collection.
+            if (orderField != "__name__" || limit != null) {
+                addOrderBy(StructuredQuery.Order.newBuilder().setField(StructuredQuery.FieldReference.newBuilder().setFieldPath(orderField))
+                    .setDirection(StructuredQuery.Direction.DESCENDING))
+                if (orderField != "__name__") addOrderBy(StructuredQuery.Order.newBuilder()
+                    .setField(StructuredQuery.FieldReference.newBuilder().setFieldPath("__name__"))
+                    .setDirection(StructuredQuery.Direction.DESCENDING))
+            }
+            if (limit != null) setLimit(com.google.protobuf.Int32Value.of(limit))
+        }.build()
 
 internal fun listenDiagnostic(error: Throwable): String {
     val causes = generateSequence(error) { it.cause?.takeIf { cause -> cause !== it } }.take(8).toList()
@@ -27,10 +60,11 @@ internal fun listenDiagnostic(error: Throwable): String {
     val grpc = causes.firstOrNull { it is io.grpc.StatusException || it is io.grpc.StatusRuntimeException }
     val code = known?.status?.let { Status.fromCodeValue(it).code.name }
         ?: grpc?.let { Status.fromThrowable(it).code.name }
+    val detail = known?.detail ?: grpc?.let { classifyListenDescription(Status.fromThrowable(it).description) }
     val origin = causes.last().stackTrace.firstOrNull()?.let {
         "${it.className}.${it.methodName}:${it.lineNumber}"
     } ?: "unknown"
-    return "reason=${known?.reason ?: "unclassified"}; grpc=${code ?: "none"}; " +
+    return "reason=${known?.reason ?: "unclassified"}; grpc=${code ?: "none"}; detail=${detail ?: "none"}; " +
         "classes=${causes.joinToString(" -> ") { it.javaClass.simpleName }}; at=$origin"
 }
 
@@ -64,23 +98,14 @@ internal class FirestoreListen {
                 catch (e: AssertionError) { close(IllegalStateException("Firestore response processing failed", e)) }
             }
             override fun onError(t: Throwable) {
-                android.util.Log.w("LocketListen", "RPC $collection: " + listenDiagnostic(t))
+                if (!rpcContext.isCancelled) android.util.Log.w("LocketListen", "RPC $collection: " + listenDiagnostic(t))
                 close(t)
             }
             override fun onCompleted() { close(ListenFailure("rpc_completed")) }
         }
         var stage = "query_build"
         try {
-            val query = StructuredQuery.newBuilder()
-                .addFrom(StructuredQuery.CollectionSelector.newBuilder().setCollectionId(collection))
-                .addOrderBy(StructuredQuery.Order.newBuilder().setField(StructuredQuery.FieldReference.newBuilder().setFieldPath(orderField))
-                    .setDirection(StructuredQuery.Direction.DESCENDING))
-                .apply {
-                    if (orderField != "__name__") addOrderBy(StructuredQuery.Order.newBuilder()
-                        .setField(StructuredQuery.FieldReference.newBuilder().setFieldPath("__name__"))
-                        .setDirection(StructuredQuery.Direction.DESCENDING))
-                    if (limit != null) setLimit(com.google.protobuf.Int32Value.of(limit))
-                }.build()
+            val query = buildListenQuery(collection, orderField, limit)
             val request = ListenRequest.newBuilder().setDatabase(database)
                 .setAddTarget(Target.newBuilder().setTargetId(LISTEN_TARGET_ID)
                     .setQuery(Target.QueryTarget.newBuilder().setParent(parent).setStructuredQuery(query))).build()
@@ -187,7 +212,8 @@ internal class FirestoreListenState(private val bounded: Boolean) {
                 active.clear()
                 null
             }
-            TargetChange.TargetChangeType.REMOVE -> throw ListenFailure("target_removed", if (change.hasCause()) change.cause.code else null)
+            TargetChange.TargetChangeType.REMOVE -> throw ListenFailure("target_removed", if (change.hasCause()) change.cause.code else null,
+                classifyListenDescription(if (change.hasCause()) change.cause.message else null))
             else -> null
         }
     }
