@@ -238,12 +238,12 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
     }
 
     CaptionPickerSheet(onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp).imePadding(),
+        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Chọn bài hát", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally))
             LocketInputField(value = query, onValueChange = { query = it.take(100) }, enabled = !isBusy,
-                placeholder = { Text("Tìm bài hát, nghệ sĩ…") }, leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }, enabled = !isBusy) { Icon(Icons.Default.Close, "Xóa tìm kiếm") } },
+                placeholder = { Text("Tìm bài hát, nghệ sĩ…", maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { query = "" }, enabled = !isBusy) { Icon(Icons.Default.Close, "Xóa tìm kiếm") } } } else null,
                 shape = RoundedCornerShape(24.dp), singleLine = true, modifier = Modifier.fillMaxWidth())
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (normalized.length < 2) {
