@@ -117,12 +117,20 @@ object LocketWidgetUpdater {
         for (id in ids) {
             val selection = session.readAux(owner, "widget_friend:$id").orEmpty()
             val friend = friends[selection]
-            val local = when {
+            val cachedMoment = when {
                 !active() -> null
                 selection.isEmpty() -> session.getWidgetMoment(owner)
                 friend != null -> app.cache.latestMomentByFriend(selection)
                 else -> null
             }
+            val manualKey = "widget_manual_moment:$id"
+            val manualMoment = if (active() && (selection.isEmpty() || friend != null) &&
+                session.readAux(owner, "widget_manual_selection:$id") == selection) {
+                session.readAux(owner, manualKey)?.let { raw ->
+                    runCatching { gson.fromJson(raw, Moment::class.java) }.getOrNull()
+                }
+            } else null
+            val local = listOfNotNull(cachedMoment, manualMoment).maxByOrNull { it.timestampSeconds }
             val latest = if (api != null && (selection.isEmpty() || friend != null)) {
                 val result = fetched[selection] ?: (if (selection.isEmpty()) {
                     api.fetchMomentsFeed(null).map { page -> page.moments.maxByOrNull { it.timestampSeconds } }
@@ -191,7 +199,13 @@ object LocketWidgetUpdater {
                 session.readAux(owner, "widget_friend:$id").orEmpty() != selection ||
                 id !in manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java))) continue
             manager.updateAppWidget(id, views)
-            if (active()) session.writeAux(owner, renderKey, if (complete) signature else null)
+            if (active()) {
+                session.writeAux(owner, renderKey, if (complete) signature else null)
+                if (network && complete) {
+                    session.writeAux(owner, manualKey, latest?.let { gson.toJson(it) })
+                    session.writeAux(owner, "widget_manual_selection:$id", selection)
+                }
+            }
         }
         success
     }
