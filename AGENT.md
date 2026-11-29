@@ -167,6 +167,8 @@ When modifying this repository:
 
 ### Navigation and release performance
 
+- Navigation motion: fixed-size icon swaps use alpha-only Fade Through at fixed anchors; geometry changes or appearing/disappearing chrome use the reference fade plus 85–100% scale, driven by pager progress during gestures. Keep the profile avatar stationary and the Liquid Glass selector's original slide; never add spring, bounce, haptics or whole-window scaling.
+
 - The authenticated Camera, Feed, Grid, History and Chat routes share one persistent `LocketScaffold` in `MainActivity`. Keep its top/bottom/overlay slots outside the changing pager content; Grid must remain content-only. Do not add screen-local copies of the main navigation or friend filter.
 - Use the canonical `LocketTopBar`, `FeedBottomBar`, `LocketProfileAvatar` and `FeedFriendPopup`. Keep the home glyph, glass preset, fixed side slots and unread badge in the shared components. Detail/auth/review screens retain their intentional full-screen behavior.
 - Prefer existing shared inputs, caption sheets, caption rendering and skeleton components over duplicating visual implementations. Preserve per-feature semantics and the separate Android widget renderer.
