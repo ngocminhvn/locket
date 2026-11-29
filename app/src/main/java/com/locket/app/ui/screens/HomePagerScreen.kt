@@ -434,7 +434,9 @@ fun HomePagerScreen(
                 adaptiveBackground = !cameraChrome,
                 onAvatarClick = onOpenProfile,
                 showAvatar = !sharedProfileAvatar,
-                transitionProgress = { verticalChromeProgress }
+                transitionProgress = { verticalChromeProgress },
+                leadingContainerProgress = { 1f },
+                leadingIconProgress = { verticalChromeProgress }
             )
         }
 
