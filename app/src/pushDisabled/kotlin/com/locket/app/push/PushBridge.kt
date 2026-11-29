@@ -10,7 +10,8 @@ import android.os.IBinder
 // Unconfigured builds contain neither Firebase SDK nor enabled push components.
 internal object PushBridge {
     fun schedule(context: Context) = Unit
-    fun beforeLogout(context: Context) = Unit
+    suspend fun beforeLogout(context: Context) = Unit
+    fun afterLogout() = Unit
 }
 
 class LocketPushService : Service() {
