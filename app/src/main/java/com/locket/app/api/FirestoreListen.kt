@@ -10,12 +10,29 @@ import com.google.firestore.v1.Document
 import com.google.firestore.v1.Value
 import io.grpc.Context
 import io.grpc.Metadata
+import io.grpc.Status
 import io.grpc.okhttp.OkHttpChannelBuilder
 import io.grpc.stub.MetadataUtils
 import io.grpc.stub.StreamObserver
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.buffer
+
+/** Only controlled stage/reason strings and numeric status codes may reach logcat. */
+internal class ListenFailure(val reason: String, val status: Int? = null) : IllegalStateException(reason)
+
+internal fun listenDiagnostic(error: Throwable): String {
+    val causes = generateSequence(error) { it.cause?.takeIf { cause -> cause !== it } }.take(8).toList()
+    val known = causes.filterIsInstance<ListenFailure>().firstOrNull()
+    val grpc = causes.firstOrNull { it is io.grpc.StatusException || it is io.grpc.StatusRuntimeException }
+    val code = known?.status?.let { Status.fromCodeValue(it).code.name }
+        ?: grpc?.let { Status.fromThrowable(it).code.name }
+    val origin = causes.last().stackTrace.firstOrNull()?.let {
+        "${it.className}.${it.methodName}:${it.lineNumber}"
+    } ?: "unknown"
+    return "reason=${known?.reason ?: "unclassified"}; grpc=${code ?: "none"}; " +
+        "classes=${causes.joinToString(" -> ") { it.javaClass.simpleName }}; at=$origin"
+}
 
 /** Firestore bidirectional Listen RPC, authenticated by the existing ID token.
  * Query removals (window eviction) are not document deletes. */
@@ -40,15 +57,19 @@ internal class FirestoreListen {
                 try {
                     val delta = snapshot.accept(value)
                     if (delta != null && trySend(delta).isFailure) {
-                        close(IllegalStateException("Firestore listener buffer closed"))
+                        close(ListenFailure("listener_buffer_closed"))
                     }
                 } catch (e: Exception) { close(e) }
                 catch (e: LinkageError) { close(e) }
                 catch (e: AssertionError) { close(IllegalStateException("Firestore response processing failed", e)) }
             }
-            override fun onError(t: Throwable) { close(t) }
-            override fun onCompleted() { close() }
+            override fun onError(t: Throwable) {
+                android.util.Log.w("LocketListen", "RPC $collection: " + listenDiagnostic(t))
+                close(t)
+            }
+            override fun onCompleted() { close(ListenFailure("rpc_completed")) }
         }
+        var stage = "query_build"
         try {
             val query = StructuredQuery.newBuilder()
                 .addFrom(StructuredQuery.CollectionSelector.newBuilder().setCollectionId(collection))
@@ -65,6 +86,7 @@ internal class FirestoreListen {
                     .setQuery(Target.QueryTarget.newBuilder().setParent(parent).setStructuredQuery(query))).build()
             // Initialize descriptor accessors on the caller before entering gRPC's
             // asynchronous executor. The request is real, not fabricated data.
+            stage = "descriptor_init"
             request.allFields
             Target.getDefaultInstance().allFields
             StructuredQuery.getDefaultInstance().allFields
@@ -73,17 +95,28 @@ internal class FirestoreListen {
             Value.getDefaultInstance().allFields
             TargetChange.getDefaultInstance().allFields
             FirestoreGrpc.getListenMethod()
+            stage = "rpc_start"
             rpcContext.run {
                 val stream = FirestoreGrpc.newStub(channel)
                     .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
                     .withDeadlineAfter(50, java.util.concurrent.TimeUnit.MINUTES).listen(observer)
                 stream.onNext(request)
             }
+            stage = "rpc_wait"
             awaitClose()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { close(e) }
-        catch (e: LinkageError) { close(e) }
-        catch (e: AssertionError) { close(IllegalStateException("Firestore transport initialization failed", e)) }
+        catch (e: Exception) {
+            android.util.Log.w("LocketListen", "Setup $collection stage=$stage: " + listenDiagnostic(e))
+            close(e)
+        }
+        catch (e: LinkageError) {
+            android.util.Log.w("LocketListen", "Setup $collection stage=$stage: " + listenDiagnostic(e))
+            close(e)
+        }
+        catch (e: AssertionError) {
+            android.util.Log.w("LocketListen", "Setup $collection stage=$stage: " + listenDiagnostic(e))
+            close(IllegalStateException("Firestore transport initialization failed", e))
+        }
         finally { rpcContext.cancel(null); channel.shutdownNow() }
     }.buffer(256)
 
@@ -120,8 +153,8 @@ internal class FirestoreListenState(private val bounded: Boolean) {
         ListenResponse.ResponseTypeCase.TARGET_CHANGE -> targetChange(value.targetChange)
         ListenResponse.ResponseTypeCase.FILTER -> {
             val filter = value.filter
-            check(filter.targetId != LISTEN_TARGET_ID || filter.count == active.size) {
-                "Firestore requested target reconciliation"
+            if (filter.targetId == LISTEN_TARGET_ID && filter.count != active.size) {
+                throw ListenFailure("existence_filter_mismatch")
             }
             null
         }
@@ -131,6 +164,7 @@ internal class FirestoreListenState(private val bounded: Boolean) {
     private fun remove(name: String, deleted: Boolean): FirestoreListen.Delta? {
         initial.remove(name)
         val id = active.remove(name) ?: name.substringAfterLast('/')
+        if (!current) return null
         return when {
             deleted -> FirestoreListen.Delta(deletedIds = setOf(id))
             !bounded -> FirestoreListen.Delta(removedIds = setOf(id))
@@ -142,8 +176,10 @@ internal class FirestoreListenState(private val bounded: Boolean) {
         if (change.targetIdsCount != 0 && LISTEN_TARGET_ID !in change.targetIdsList) return null
         return when (change.targetChangeType) {
             TargetChange.TargetChangeType.CURRENT -> {
-                current = true
-                FirestoreListen.Delta(documents = initial.values.toList(), ready = true).also { initial.clear() }
+                if (current) null else {
+                    current = true
+                    FirestoreListen.Delta(documents = initial.values.toList(), ready = true).also { initial.clear() }
+                }
             }
             TargetChange.TargetChangeType.RESET -> {
                 current = false
@@ -151,7 +187,7 @@ internal class FirestoreListenState(private val bounded: Boolean) {
                 active.clear()
                 null
             }
-            TargetChange.TargetChangeType.REMOVE -> error("Firestore removed the target")
+            TargetChange.TargetChangeType.REMOVE -> throw ListenFailure("target_removed", if (change.hasCause()) change.cause.code else null)
             else -> null
         }
     }
