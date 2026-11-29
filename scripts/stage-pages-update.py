@@ -141,8 +141,40 @@ latest = max((name for name in names if channels[name] is not None),
 data = {"schemaVersion": 1, "latestStatus": latest, **channels}
 index.write_text(json.dumps(data, indent=2) + "\n")
 (pages / ".nojekyll").touch()
+# Keep both channels visible, but present the newest actual build first.
+ordered = sorted(
+    (name for name in names if channels[name] is not None),
+    key=lambda name: channels[name]["versionCode"], reverse=True,
+)
+cards = []
+for name in ordered:
+    entry = channels[name]
+    label = "Release" if name == "release" else "Dev"
+    badges = ('<span class="badge latest">Mới nhất</span>' if name == latest else "")
+    badges += ('<span class="badge">Ổn định</span>' if name == "release" else
+               '<span class="badge">Thử nghiệm</span>')
+    cards.append(
+        f'<section><div class="heading"><strong>{label}</strong>{badges}</div>'
+        f'<p>{entry["versionName"]}</p>'
+        f'<a class="download" href="{entry["apkFile"]}">Tải APK</a></section>'
+    )
 (pages / "index.html").write_text(
-    '<!doctype html><meta charset="utf-8"><title>Locket downloads</title><h1>Locket</h1>'
-    + "".join(f'<p><a href="{entry["apkFile"]}">{name}: {entry["versionName"]}</a></p>'
-              for name, entry in channels.items() if entry is not None))
+    """<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Locket downloads</title><style>
+:root{color-scheme:light dark;font-family:system-ui,sans-serif}
+body{max-width:480px;margin:0 auto;padding:24px}
+h1{margin-bottom:6px} .intro{opacity:.75;margin-bottom:24px}
+section{border:1px solid #8886;border-radius:16px;padding:18px;margin:12px 0}
+.heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.badge{font-size:.75rem;padding:4px 8px;border-radius:20px;background:#8882}
+.latest{background:#ffb703;color:#171717}
+.download{display:block;background:#ffb703;color:#171717;border-radius:10px;
+padding:12px;text-align:center;text-decoration:none;font-weight:700}
+.download:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+</style></head><body><main><h1>Locket</h1>
+<p class="intro">Tải bản Android mới nhất hoặc chọn bản ổn định.</p>"""
+    + "".join(cards) + "</main></body></html>",
+    encoding="utf-8",
+)
 print(json.dumps(data, indent=2))
