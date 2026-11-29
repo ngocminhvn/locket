@@ -27,27 +27,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.ui.LocketViewModel
-import com.locket.app.ui.components.LocketTopBar
-import com.locket.app.ui.components.FeedBottomBar
 
 @Composable
 fun HomeGridScreen(
     viewModel: LocketViewModel,
     onMomentClick: (Int) -> Unit,
-    onNavigate: (String) -> Unit,
-    onOpenFriends: () -> Unit,
-    onOpenProfile: () -> Unit,
-    gridState: LazyGridState = rememberLazyGridState(),
-    sharedChrome: Boolean = false
+    gridState: LazyGridState = rememberLazyGridState()
 ) {
     val moments by viewModel.filteredMoments.collectAsState()
-    val friends by viewModel.friends.collectAsState()
-    val selectedFriend by viewModel.selectedFriend.collectAsState()
-    val currentUser by viewModel.currentUser.collectAsState()
     val historyLoading by viewModel.historyLoading.collectAsState()
     val historyHasMore by viewModel.historyHasMore.collectAsState()
     val historyError by viewModel.historyError.collectAsState()
-    var showFriendFilter by remember { androidx.compose.runtime.mutableStateOf(false) }
     val cellPx = ((androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels - 12 * androidx.compose.ui.platform.LocalDensity.current.density) / 3).toInt().coerceAtLeast(1)
     LaunchedEffect(gridState, moments, cellPx) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collect { last ->
@@ -70,10 +60,6 @@ fun HomeGridScreen(
         }
     }
 
-    val topBarTitle = if (selectedFriend?.uid == currentUser.uid) "Bạn"
-        else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" }
-            ?: "Tất cả bạn bè"
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -83,18 +69,8 @@ fun HomeGridScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top Bar (Matches 09-home-grid.jpg)
-            if (sharedChrome) Spacer(Modifier.statusBarsPadding().height(66.dp))
-            else LocketTopBar(
-                title = topBarTitle,
-                showDropdownArrow = true,
-                avatarUrl = currentUser.profilePictureUrl,
-                onSpeakerClick = { viewModel.syncAllData() },
-                onTitleClick = { showFriendFilter = !showFriendFilter },
-                onAvatarClick = onOpenProfile,
-                dropdownExpanded = showFriendFilter,
-                adaptiveBackground = true
-            )
+            // Space reserved for LocketScaffold's stationary top bar.
+            Spacer(Modifier.statusBarsPadding().height(66.dp))
 
             // 3-Column Moments Grid with Live Moments
             LazyVerticalGrid(
@@ -168,30 +144,5 @@ fun HomeGridScreen(
 
         }
 
-        // Reuse the same floating navigation, selector and unread badge as the main tabs.
-        val conversations by viewModel.conversations.collectAsState()
-        if (!sharedChrome) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            FeedBottomBar(
-                onGridClick = {},
-                onHistoryClick = { onNavigate("history") },
-                onShutterClick = { onNavigate("feed") },
-                onChatClick = { onNavigate("chat") },
-                onShareClick = {},
-                separated = true,
-                currentScreen = "feed",
-                showSideActions = false,
-                unreadConversations = conversations.count { it.unreadCount > 0 }
-            )
-        }
-
-        // Friend Filter Bottom Sheet
-        if (!sharedChrome && showFriendFilter) {
-            com.locket.app.ui.components.FriendFilterSheet(
-                friends = friends,
-                selectedFriend = selectedFriend,
-                onSelectFriend = { viewModel.selectFriend(it) },
-                onDismiss = { showFriendFilter = false }
-            )
-        }
     }
 }
