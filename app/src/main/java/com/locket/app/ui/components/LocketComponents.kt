@@ -104,7 +104,7 @@ fun LocketTopBar(
         Box(
             modifier = Modifier
                 .size(46.dp)
-                .locketHeaderTransition(transitionProgress)
+                .graphicsLayer { alpha = transitionProgress().coerceIn(0f, 1f) }
                 .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
                     else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
                 .clickable(onClick = onSpeakerClick),
@@ -117,11 +117,12 @@ fun LocketTopBar(
         Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
         Row(
             modifier = Modifier
-                .locketHeaderTransition(transitionProgress)
+                .height(46.dp)
+                .graphicsLayer { alpha = transitionProgress().coerceIn(0f, 1f) }
                 .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
-                    else Modifier.height(46.dp).clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
+                    else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
                 .clickable(onClick = onTitleClick)
-                .padding(horizontal = if (adaptiveBackground) 20.dp else 19.dp, vertical = if (adaptiveBackground) 12.dp else 0.dp),
+                .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
