@@ -1903,10 +1903,17 @@ class LocketApiClient(
     fun listenInbox(account: String): kotlinx.coroutines.flow.Flow<LiveDelta<String>> = kotlinx.coroutines.flow.flow {
         check(account == getUid() && ensureFreshToken()) { "Phiên đăng nhập không hợp lệ" }
         val db = "projects/locket-4252a/databases/(default)"
+        val documentToSender = mutableMapOf<String, String>()
         realtime.listen(db, "$db/documents/users/$account", "incoming_friend_requests", "__name__", null, checkNotNull(getToken())).collect { event ->
-            emit(LiveDelta(event.documents.map { doc ->
-                ProtoFields(doc.fieldsMap).text("requesting_user").ifBlank { doc.name.substringAfterLast('/') }
-            }.filter { it.isNotBlank() }, event.deletedIds + event.removedIds, event.ready))
+            if (event.ready) documentToSender.clear()
+            val removed = (event.deletedIds + event.removedIds).map { documentToSender.remove(it) ?: it }.toSet()
+            val added = event.documents.map { doc ->
+                val docId = doc.name.substringAfterLast('/')
+                val sender = ProtoFields(doc.fieldsMap).text("requesting_user").ifBlank { docId }
+                documentToSender[docId] = sender
+                sender
+            }.filter { it.isNotBlank() }
+            emit(LiveDelta(added, removed, event.ready))
         }
     }
 
