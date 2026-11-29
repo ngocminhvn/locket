@@ -41,6 +41,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,7 +76,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -859,6 +860,10 @@ fun CameraScreen(
     }
     // Keep review chrome hidden until the keyboard has actually finished closing.
     val editingCaption = review?.editingCaption == true || (review != null && imeVisible)
+    val editingBackgroundAlpha by animateFloatAsState(
+        targetValue = if (editingCaption) 1f else 0f,
+        animationSpec = tween(150), label = "caption background"
+    )
     var cameraLayoutSize by remember { mutableStateOf(IntSize.Zero) }
     val reviewHeaderHeight = sharedHeaderHeight ?: (66.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
     val reviewFooterHeight = sharedFooterHeight ?: (70.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
@@ -866,9 +871,11 @@ fun CameraScreen(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { cameraLayoutSize = it }
-            .then(if (editingCaption) Modifier.background(Color.Black)
-                else if (sharedHeaderHeight == null) Modifier.background(AppearancePrefs.cameraBrush(AppearancePrefs.cameraTheme(context))) else Modifier)
+            .then(if (sharedHeaderHeight == null) Modifier.background(AppearancePrefs.cameraBrush(AppearancePrefs.cameraTheme(context))) else Modifier)
     ) {
+        if (review != null) {
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = editingBackgroundAlpha }.background(Color.Black))
+        }
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -878,7 +885,10 @@ fun CameraScreen(
             if (sharedHeaderHeight != null || review != null) {
                 val height = reviewHeaderHeight
                 Box(Modifier.fillMaxWidth().height(height)) {
-                    if (!editingCaption) review?.header?.invoke()
+                    AnimatedVisibility(visible = review != null && !editingCaption,
+                        enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+                        review?.header?.invoke()
+                    }
                 }
             } else LocketTopBar(
                 title = friendsLabel,
@@ -898,24 +908,24 @@ fun CameraScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.0f)
-                    .then(if (review != null) Modifier.offset {
+                    .then(if (review != null) Modifier.graphicsLayer {
                         // Reserve the normal review geometry even while typing. Only
                         // move the photo by the amount actually covered by the IME.
-                        // The three normal review spacers have weights .55 / 1 / .55.
-                        val imeBottom = captionIme.getBottom(this)
+                        // Normal review: weights .55 / 1 / 1 / .55 and a 40 dp history slot.
+                        val imeBottom = captionIme.getBottom(density)
                         val root = cameraLayoutSize
-                        if (imeBottom == 0 || root == IntSize.Zero) {
-                            IntOffset.Zero
+                        translationY = if (imeBottom == 0 || root == IntSize.Zero) {
+                            0f
                         } else {
                             val header = reviewHeaderHeight.roundToPx()
                             val footer = reviewFooterHeight.roundToPx()
-                            val controls = 98.dp.roundToPx()
+                            val controls = 98.dp.roundToPx() + 40.dp.roundToPx()
                             val frameHeight = root.width.coerceAtMost((root.height - header).coerceAtLeast(0))
                             val free = (root.height - header - footer - controls - frameHeight).coerceAtLeast(0)
-                            val frameTop = header + (free * (0.55f / 2.1f)).roundToInt()
+                            val frameTop = header + (free * (0.55f / 3.1f)).roundToInt()
                             val keyboardTop = root.height - imeBottom
                             val overlap = (frameTop + frameHeight + 12.dp.roundToPx() - keyboardTop).coerceAtLeast(0)
-                            IntOffset(0, -overlap.coerceAtMost(frameTop.coerceAtLeast(0)))
+                            -overlap.coerceAtMost(frameTop.coerceAtLeast(0)).toFloat()
                         }
                     } else Modifier)
                     .clip(RoundedCornerShape(48.dp))
@@ -1167,20 +1177,22 @@ fun CameraScreen(
                 }
             }
 
-            if (editingCaption) {
-                // Match the normal review's measured slots without composing its controls.
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.height(98.dp))
-                Spacer(Modifier.weight(0.55f))
-                Spacer(Modifier.height(reviewFooterHeight))
-            } else {
+            // Identical measured slots in both modes; never replace weighted children on IME transitions.
             Box(Modifier.weight(if (review == null) 1.25f else 1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                review?.indicators?.invoke()
+                AnimatedVisibility(visible = review != null && !editingCaption,
+                    enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+                    review?.indicators?.invoke()
+                }
             }
 
             // Shutter and review controls occupy the same 98 dp row.
             if (review != null) {
-                review.controls()
+                Box(Modifier.fillMaxWidth().height(98.dp), contentAlignment = Alignment.Center) {
+                    AnimatedVisibility(visible = !editingCaption,
+                        enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+                        review.controls()
+                    }
+                }
             } else Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1273,12 +1285,14 @@ fun CameraScreen(
                 currentScreen = "camera",
                 onNavigate = onNavigate
             )
-            }
         }
 
-        if (review != null && !editingCaption) {
+        if (review != null) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 54.dp)) {
-                review.recipients()
+                AnimatedVisibility(visible = !editingCaption,
+                    enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+                    review.recipients()
+                }
             }
         }
     }
