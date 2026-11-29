@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.model.ChatMessage
 import com.locket.app.model.Friend
 import com.locket.app.model.MessageReaction
@@ -547,7 +548,7 @@ fun ChatDetailScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     if (friend.avatarUrl.isNotBlank()) {
-                        SkeletonAsyncImage(
+                        AvatarAsyncImage(
                             model = friend.avatarUrl,
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),
@@ -860,7 +861,7 @@ private fun ReactionAnchor(
 private fun ChatAvatar(url: String, sizeDp: Int) {
     Box(Modifier.size(sizeDp.dp).clip(CircleShape).background(LocketAvatarBg), contentAlignment = Alignment.Center) {
         if (url.isNotBlank()) {
-            SkeletonAsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AvatarAsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size((sizeDp * 0.55f).dp))
         }

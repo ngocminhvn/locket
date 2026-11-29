@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.model.Friend
 import com.locket.app.model.Moment
 import com.locket.app.ui.LocketViewModel
@@ -281,7 +282,7 @@ fun HomeMomentScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         if (currentMoment.userAvatarUrl.isNotBlank()) {
-                            SkeletonAsyncImage(
+                            AvatarAsyncImage(
                                 model = currentMoment.userAvatarUrl,
                                 contentDescription = null,
                                 modifier = Modifier.fillMaxSize(),
@@ -581,7 +582,7 @@ private fun MomentReplyDialog(
                     Box(Modifier.size(34.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center) {
                         if (moment.userAvatarUrl.isNotBlank()) {
-                            SkeletonAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(),
+                            AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop)
                         } else {
                             Icon(Icons.Default.Person, null, tint = Color.White,
@@ -737,7 +738,7 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
 private fun ViewerAvatar(viewer: Friend, size: Dp) {
     Box(Modifier.size(size).clip(CircleShape).background(LocketAvatarBg), contentAlignment = Alignment.Center) {
         if (viewer.avatarUrl.isNotBlank()) {
-            SkeletonAsyncImage(viewer.avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AvatarAsyncImage(viewer.avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             val initials = viewer.displayName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
                 .take(2).joinToString("") { it.take(1).uppercase() }

@@ -23,7 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
-import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.model.Friend
 import com.locket.app.model.User
 import com.locket.app.ui.LocketViewModel
@@ -163,7 +163,7 @@ fun FriendsScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Default.Person, null, tint = Color.White)
-                        if (sUser.profilePictureUrl.isNotBlank()) SkeletonAsyncImage(sUser.profilePictureUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        if (sUser.profilePictureUrl.isNotBlank()) AvatarAsyncImage(sUser.profilePictureUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -325,7 +325,7 @@ fun FriendsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (request.avatarUrl.isNotBlank()) {
-                                    SkeletonAsyncImage(
+                                    AvatarAsyncImage(
                                         model = request.avatarUrl,
                                         contentDescription = null,
                                         modifier = Modifier.fillMaxSize(),
@@ -433,7 +433,7 @@ fun FriendsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (rec.avatarUrl.isNotBlank()) {
-                                    SkeletonAsyncImage(
+                                    AvatarAsyncImage(
                                         model = rec.avatarUrl,
                                         contentDescription = null,
                                         modifier = Modifier.fillMaxSize(),
@@ -556,7 +556,7 @@ fun FriendsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (friend.avatarUrl.isNotBlank()) {
-                                    SkeletonAsyncImage(
+                                    AvatarAsyncImage(
                                         model = friend.avatarUrl,
                                         contentDescription = null,
                                         modifier = Modifier.fillMaxSize(),

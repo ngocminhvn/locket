@@ -23,7 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.AvatarAsyncImage
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -55,11 +55,8 @@ fun ConversationsScreen(
         if (sharedNewChatOpen != null) onSharedNewChatChange(open) else localNewChatOpen = open
     }
 
-    // Quay lai man danh sach: tai lai conversations that (REST, tuong duong
-    // polling cua onSnapshot goc) de preview/so chua doc khong bi cu.
-    LaunchedEffect(Unit) {
-        viewModel.refreshConversations(force = false)
-    }
+    // The ViewModel owns the foreground realtime listener and REST reconnect fallback.
+    // Entering this tab only renders its current cached conversation state.
 
     // Conversations strictly from live server data or friends list (No demo data)
     val conversations = remember(liveConversations, friends) {
@@ -128,7 +125,7 @@ fun ConversationsScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             if (conv.friend.avatarUrl.isNotBlank()) {
-                                SkeletonAsyncImage(
+                                AvatarAsyncImage(
                                     model = conv.friend.avatarUrl,
                                     contentDescription = null,
                                     modifier = Modifier.fillMaxSize(),

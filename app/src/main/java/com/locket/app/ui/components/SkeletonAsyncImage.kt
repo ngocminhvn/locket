@@ -41,7 +41,8 @@ internal fun SkeletonAsyncImage(
     contentScale: ContentScale = ContentScale.Fit,
     onLoading: ((AsyncImagePainter.State.Loading) -> Unit)? = null,
     onSuccess: ((AsyncImagePainter.State.Success) -> Unit)? = null,
-    onError: ((AsyncImagePainter.State.Error) -> Unit)? = null
+    onError: ((AsyncImagePainter.State.Error) -> Unit)? = null,
+    showSkeleton: Boolean = true
 ) {
     val app = LocalContext.current.applicationContext as? LocketApplication
     // All friend/post images keep their normal Coil model and cache behavior.
@@ -61,12 +62,26 @@ internal fun SkeletonAsyncImage(
         model = actualModel,
         contentDescription = contentDescription,
         modifier = modifier,
-        placeholder = placeholder ?: skeleton,
-        error = error ?: skeleton,
-        fallback = placeholder ?: skeleton,
+        placeholder = placeholder ?: skeleton.takeIf { showSkeleton },
+        error = error ?: skeleton.takeIf { showSkeleton },
+        fallback = placeholder ?: skeleton.takeIf { showSkeleton },
         contentScale = contentScale,
         onLoading = onLoading,
         onSuccess = onSuccess,
         onError = onError
     )
+}
+
+/** Avatar loading follows the original app: no loading skeleton on a valid URL.
+ * The caller provides the circular background and the no-URL fallback.
+ * Keep the shared Coil caches and own-avatar file resolution unchanged.
+ */
+@Composable
+internal fun AvatarAsyncImage(
+    model: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
+) {
+    SkeletonAsyncImage(model, contentDescription, modifier, contentScale = contentScale, showSkeleton = false)
 }

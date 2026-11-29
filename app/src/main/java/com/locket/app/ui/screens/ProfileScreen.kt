@@ -60,7 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.AvatarAsyncImage
 import com.google.zxing.EncodeHintType
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
@@ -167,7 +167,7 @@ fun ProfileScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         if (user.profilePictureUrl.isNotBlank()) {
-                            SkeletonAsyncImage(
+                            AvatarAsyncImage(
                                 model = user.profilePictureUrl,
                                 contentDescription = null,
                                 modifier = Modifier.fillMaxSize(),
@@ -277,7 +277,7 @@ fun ProfileScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         if (user.profilePictureUrl.isNotBlank()) {
-                            SkeletonAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         } else {
                             Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(20.dp))
                         }
@@ -565,7 +565,7 @@ private fun BlockedUsersBottomSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (blocked.avatarUrl.isNotBlank()) {
-                                    SkeletonAsyncImage(
+                                    AvatarAsyncImage(
                                         model = blocked.avatarUrl,
                                         contentDescription = null,
                                         modifier = Modifier.fillMaxSize(),
