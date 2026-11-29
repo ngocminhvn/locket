@@ -4,6 +4,11 @@ import android.app.job.JobParameters
 import android.app.job.JobService
 import android.util.Log
 import com.google.android.gms.tasks.Task
+import com.google.firebase.FirebaseApp
+import com.google.firebase.installations.FirebaseInstallations
+import com.google.firebase.installations.FirebaseInstallationsException
+import com.locket.app.BuildConfig
+import java.util.concurrent.atomic.AtomicBoolean
 import com.locket.app.LocketApplication
 import com.locket.app.api.LocketApiClient
 import kotlinx.coroutines.*
@@ -14,12 +19,17 @@ import java.security.MessageDigest
 
 internal class PushRegistrationJob : JobService() {
     private var running: Job? = null
+    private companion object {
+        val diagnosticAttempted = AtomicBoolean(false)
+    }
 
     override fun onStartJob(params: JobParameters): Boolean {
         running?.cancel()
         running = CoroutineScope(Dispatchers.Main).launch {
             try {
-                withTimeout(45_000L) { register() }
+                if (BuildConfig.FCM_DIAGNOSTIC) {
+                    if (diagnosticAttempted.compareAndSet(false, true)) diagnose()
+                } else withTimeout(45_000L) { register() }
             } catch (_: TimeoutCancellationException) {
                 Log.w(PushBridge.TAG, "Registration timed out")
             } catch (e: CancellationException) {
@@ -41,6 +51,61 @@ internal class PushRegistrationJob : JobService() {
     override fun onDestroy() {
         running?.cancel()
         super.onDestroy()
+    }
+
+    // Explicit diagnostic build only. Never upload, revoke, or log a registration token.
+    private suspend fun diagnose() {
+        var stage = "firebase_app"
+        try {
+            val firebase = FirebaseApp.getInstance()
+            val options = firebase.options
+            val project = options.projectId
+            val sender = options.gcmSenderId ?: options.applicationId.split(':').getOrNull(1)
+            val native = project == "locket-4252a" && sender == "641029076083"
+            Log.i(PushBridge.TAG, "DIAG project=$project sender=$sender package=$packageName native=$native")
+            if (!native) Log.i(PushBridge.TAG, "DIAG baseline only; authorized Locket project configuration not supplied")
+            withTimeout(60_000L) {
+                stage = "fid"
+                val installations = FirebaseInstallations.getInstance(firebase)
+                val fid = installations.id.awaitValue()
+                check(fid.isNotBlank())
+                Log.i(PushBridge.TAG, "DIAG stage=fid result=ok (local ID only)")
+                stage = "fis_auth"
+                val auth = installations.getToken(true).awaitValue()
+                check(auth.token.isNotBlank())
+                Log.i(PushBridge.TAG, "DIAG stage=fis_auth result=ok (server auth token)")
+                stage = "fcm_token"
+                val token = checkNotNull(PushBridge.messaging(applicationContext)).token.awaitValue()
+                check(token.isNotBlank())
+                Log.i(PushBridge.TAG, "DIAG stage=fcm_token result=ok (SDK token; delivery unverified)")
+            }
+            Log.i(PushBridge.TAG, "DIAG complete native=$native; backend registration unchanged")
+        } catch (_: TimeoutCancellationException) {
+            Log.w(PushBridge.TAG, "DIAG stage=$stage result=failed code=TIMEOUT")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(PushBridge.TAG, "DIAG stage=$stage result=failed code=" + diagnosticCode(e))
+        }
+    }
+
+    private fun diagnosticCode(error: Throwable): String {
+        val causes = generateSequence(error) { it.cause?.takeIf { cause -> cause !== it } }.take(8).toList()
+        causes.filterIsInstance<FirebaseInstallationsException>().firstOrNull()?.let { return "FIS_" + it.status.name }
+        val allowed = setOf("SERVICE_NOT_AVAILABLE", "INTERNAL_SERVER_ERROR", "INSTANCE_ID_RESET",
+            "MISSING_INSTANCEID_SERVICE", "AUTHENTICATION_FAILED", "INVALID_SENDER", "INVALID_PARAMETERS",
+            "BAD_CONFIG", "TOO_MANY_REQUESTS", "UNAVAILABLE", "PERMISSION_DENIED", "FIS_AUTH_ERROR")
+        for (cause in causes) {
+            val message = cause.message.orEmpty()
+            allowed.firstOrNull { code -> message == code || message.endsWith(": " + code) }?.let { return it }
+        }
+        return when {
+            causes.any { it is SecurityException } -> "SECURITY_EXCEPTION"
+            causes.any { it is IllegalArgumentException } -> "INVALID_ARGUMENT"
+            causes.any { it is IllegalStateException } -> "INVALID_STATE"
+            causes.any { it is java.io.IOException } -> "IO_EXCEPTION"
+            else -> "UNKNOWN"
+        }
     }
 
     private suspend fun register() {
