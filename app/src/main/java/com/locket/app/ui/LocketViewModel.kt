@@ -2136,6 +2136,7 @@ class LocketViewModel(
         }
     }
 
+    @androidx.annotation.Keep
     internal data class BirthdaySnapshot(val ids: List<String>, val values: Map<String, Int>, val expiresAt: Long)
     private val birthdayLock = Mutex()
 
