@@ -90,7 +90,8 @@ fun LocketTopBar(
     dropdownExpanded: Boolean = false,
     adaptiveBackground: Boolean = false,
     showAvatar: Boolean = true,
-    transitionProgress: () -> Float = { 1f }
+    transitionProgress: () -> Float = { 1f },
+    onLeadingBack: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -100,17 +101,21 @@ fun LocketTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Speaker / Horn Button
+        // Leading action: back on feed/grid, speaker on camera.
         Box(
             modifier = Modifier
                 .size(46.dp)
                 .graphicsLayer { alpha = transitionProgress().coerceIn(0f, 1f) }
                 .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
                     else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
-                .clickable(onClick = onSpeakerClick),
+                .clickable(onClick = onLeadingBack ?: onSpeakerClick),
             contentAlignment = Alignment.Center
         ) {
-            ReferenceIcon(ReferenceGlyph.Horn, "Thông báo", Color.White, Modifier.size(26.dp))
+            if (onLeadingBack != null) {
+                Icon(Icons.Default.ArrowBack, "Quay lại", tint = Color.White, modifier = Modifier.size(26.dp))
+            } else {
+                ReferenceIcon(ReferenceGlyph.Horn, "Thông báo", Color.White, Modifier.size(26.dp))
+            }
         }
 
         // Equal side slots keep the center title stable, including long names.
