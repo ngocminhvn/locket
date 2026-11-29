@@ -49,7 +49,7 @@ import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.components.FeedBottomBar
 import com.locket.app.ui.components.LocketProfileAvatar
 import com.locket.app.ui.screens.*
-import com.locket.app.ui.glass.LocketNavigationGlassTheme
+import com.locket.app.ui.components.LocketScaffold
 import com.locket.app.ui.theme.LocketBlack
 import com.locket.app.ui.theme.LocketTheme
 
@@ -237,11 +237,12 @@ class MainActivity : ComponentActivity() {
                                 onClose = { showFriendsModal = false }
                             )
                         }
-                        currentScreen in listOf("history", "camera", "feed", "chat") -> {
+                        currentScreen in listOf("history", "camera", "feed", "grid", "chat") -> {
+                            val isGrid = currentScreen == "grid"
                             val pager = rememberPagerState(initialPage = mainTab.coerceIn(0, 2)) { 3 }
                             val activeRoute by rememberUpdatedState(currentScreen)
                             var homeNavVisible by remember { mutableStateOf(true) }
-                            var homeNavFeed by remember { mutableStateOf(currentScreen == "feed") }
+                            var homeNavFeed by remember { mutableStateOf(currentScreen == "feed" || isGrid) }
                             var homeVerticalProgress by remember { mutableFloatStateOf(1f) }
                             var homeCameraRequest by remember { mutableIntStateOf(0) }
                             var homeShareRequest by remember { mutableIntStateOf(0) }
@@ -273,7 +274,7 @@ class MainActivity : ComponentActivity() {
                                     val route = activeRoute
                                     val routeTab = when (route) {
                                         "history" -> 0
-                                        "camera", "feed" -> 1
+                                        "camera", "feed", "grid" -> 1
                                         "chat" -> 2
                                         else -> -1
                                     }
@@ -288,14 +289,111 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            // One shared backdrop recording for the main navigation only.
-                            // Keep the existing pager, chrome bounds and touch handling.
-                            LocketNavigationGlassTheme(background = LocketBlack) {
+                            val homeSettled = pager.settledPage == 1
+                            val headerPage = pager.currentPage
+                            val feedChrome = isGrid || homeNavFeed
+                            LocketScaffold(
+                                topBar = {
+                            if (isGrid || headerPage != 1 || homeNavVisible || homeFilterOpen) {
+                                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                                    if (headerPage == 1) {
+                                        LocketTopBar(
+                                            title = if (!feedChrome) "${friends.size} Bạn bè"
+                                                else if (selectedFriend?.uid == profile.uid) "Bạn"
+                                                else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
+                                            showDropdownArrow = feedChrome,
+                                            onSpeakerClick = { if (!pager.isScrollInProgress) viewModel.syncAllData() },
+                                            onTitleClick = { if (!pager.isScrollInProgress) {
+                                                if (isGrid || homeVerticalProgress >= 0.999f) {
+                                                    if (feedChrome) homeFilterOpen = !homeFilterOpen else showFriendsModal = true
+                                                }
+                                            } },
+                                            dropdownExpanded = homeFilterOpen,
+                                            adaptiveBackground = feedChrome,
+                                            showAvatar = false,
+                                            transitionProgress = { headerProgress() * if (isGrid) 1f else homeVerticalProgress }
+                                        )
+                                    } else {
+                                        Box(Modifier.fillMaxWidth().statusBarsPadding()
+                                            .padding(horizontal = 24.dp, vertical = 10.dp).height(46.dp)) {
+                                            Text(if (headerPage == 0) "Kỷ niệm" else "Trò chuyện",
+                                                color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.align(Alignment.Center).locketHeaderTransition(headerProgress))
+                                        }
+                                    }
+                                    LocketProfileAvatar(profile.profilePictureUrl, { showProfileScreen = true },
+                                        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp, top = 10.dp))
+                                }
+                            }
+                                },
+                                bottomBar = {
+                            if (isGrid || !homeSettled || homeNavVisible) {
+                                val conversations by viewModel.conversations.collectAsState()
+                                // Original Locket counts unread conversations, not messages.
+                                val unreadConversations = remember(conversations) {
+                                    conversations.count { it.unreadCount > 0 }
+                                }
+                                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                                    FeedBottomBar(
+                                        onGridClick = { if (!pager.isScrollInProgress) {
+                                            homeFilterOpen = false
+                                            currentScreen = "grid"
+                                        } },
+                                        onHistoryClick = { currentScreen = "history" },
+                                        onShutterClick = {
+                                            if (isGrid) {
+                                                selectedGridIndex = 0
+                                                homeNavFeed = true
+                                                homeNavVisible = true
+                                                homeVerticalProgress = 1f
+                                                homeFilterOpen = false
+                                                currentScreen = "feed"
+                                            } else if (homeSettled && mainTab == 1 && !pager.isScrollInProgress) {
+                                                homeCameraRequest++
+                                            } else {
+                                                viewModel.setReplyToFriend(null)
+                                                viewModel.selectFriend(null)
+                                                currentScreen = "camera"
+                                            }
+                                        },
+                                        onChatClick = { currentScreen = "chat" },
+                                        onShareClick = { if (homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
+                                        separated = true,
+                                        currentScreen = tabRoutes[mainTab],
+                                        showSideActions = !isGrid && headerPage == 1 && feedChrome,
+                                        unreadConversations = unreadConversations,
+                                        showNewChatAction = headerPage == 2,
+                                        onNewChatClick = { newChatOpen = true },
+                                        sideTransitionProgress = { headerProgress() * if (headerPage == 1 && !isGrid) homeVerticalProgress else 1f },
+                                        sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeVerticalProgress >= 0.999f)
+                                    )
+                                }
+                            }
+                                },
+                                overlay = {
+                            if (homeFilterOpen && headerPage == 1) {
+                                val filterFriends = remember(friends, profile) {
+                                    val own = profile.takeIf { it.uid.isNotBlank() }?.let {
+                                        Friend(uid = it.uid, username = it.username, displayName = "Bạn", avatarUrl = it.profilePictureUrl)
+                                    }
+                                    listOfNotNull(own) + friends.filter { it.uid != profile.uid }.distinctBy { it.uid }
+                                }
+                                Box(Modifier.fillMaxSize()) {
+                                    FeedFriendPopup(
+                                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 74.dp),
+                                        friends = filterFriends, selectedFriend = selectedFriend,
+                                        onSelectFriend = { viewModel.selectFriend(it); homeFilterOpen = false },
+                                        onDismiss = { homeFilterOpen = false }
+                                    )
+                                }
+                            }
+                                }
+                            ) {
                             HorizontalPager(
                                 state = pager,
                                 modifier = Modifier.fillMaxSize(),
                                 beyondViewportPageCount = 0,
-                                userScrollEnabled = pager.settledPage != 1 || homeTabSwipeEnabled,
+                                userScrollEnabled = !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
                                 flingBehavior = PagerDefaults.flingBehavior(
                                     state = pager,
                                     snapAnimationSpec = tween(230, easing = FastOutSlowInEasing)
@@ -311,7 +409,24 @@ class MainActivity : ComponentActivity() {
                                     1 -> {
                                         // Only bind the camera when its page is actually being displayed.
                                         // Prefetched but invisible pages must not keep the hardware open.
-                                        if (pager.currentPage == 1 || pager.settledPage == 1 || pager.targetPage == 1) {
+                                        if (isGrid) {
+                                            HomeGridScreen(
+                                                viewModel = viewModel,
+                                                gridState = homeGridState,
+                                                onMomentClick = { index ->
+                                                    selectedGridIndex = index
+                                                    homeNavFeed = true
+                                                    homeNavVisible = true
+                                                    homeVerticalProgress = 1f
+                                                    homeFilterOpen = false
+                                                    currentScreen = "feed"
+                                                },
+                                                onNavigate = { currentScreen = it },
+                                                onOpenFriends = { showFriendsModal = true },
+                                                onOpenProfile = { showProfileScreen = true },
+                                                sharedChrome = true
+                                            )
+                                        } else if (pager.currentPage == 1 || pager.settledPage == 1 || pager.targetPage == 1) {
                                             key(widgetHomeGeneration) {
                                             HomePagerScreen(
                                                 viewModel = viewModel,
@@ -355,94 +470,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            // Render one navigation bar outside the horizontal pager.
-                            // Its bounds never move with a page, even while the user drags.
-                            val homeSettled = pager.settledPage == 1
-                            // All top chrome stays in screen coordinates, not pager coordinates.
-                            val headerPage = pager.currentPage
-                            // Fade out the outgoing header to zero at the midpoint,
-                            // then fade in the incoming one at the same fixed anchors.
-                            // The avatar deliberately never uses this layer.
-                            if (headerPage != 1 || homeNavVisible || homeFilterOpen) {
-                                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-                                    if (headerPage == 1) {
-                                        LocketTopBar(
-                                            title = if (!homeNavFeed) "${friends.size} Bạn bè"
-                                                else if (selectedFriend?.uid == profile.uid) "Bạn"
-                                                else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
-                                            showDropdownArrow = homeNavFeed,
-                                            onSpeakerClick = { if (!pager.isScrollInProgress) viewModel.syncAllData() },
-                                            onTitleClick = { if (!pager.isScrollInProgress) {
-                                                if (homeVerticalProgress >= 0.999f) {
-                                                    if (homeNavFeed) homeFilterOpen = !homeFilterOpen else showFriendsModal = true
-                                                }
-                                            } },
-                                            dropdownExpanded = homeFilterOpen,
-                                            adaptiveBackground = homeNavFeed,
-                                            showAvatar = false,
-                                            transitionProgress = { headerProgress() * homeVerticalProgress }
-                                        )
-                                    } else {
-                                        Box(Modifier.fillMaxWidth().statusBarsPadding()
-                                            .padding(horizontal = 24.dp, vertical = 10.dp).height(46.dp)) {
-                                            Text(if (headerPage == 0) "Kỷ niệm" else "Trò chuyện",
-                                                color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.align(Alignment.Center).locketHeaderTransition(headerProgress))
-                                        }
-                                    }
-                                    LocketProfileAvatar(profile.profilePictureUrl, { showProfileScreen = true },
-                                        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp, top = 10.dp))
-                                }
                             }
-                            if (!homeSettled || homeNavVisible) {
-                                val conversations by viewModel.conversations.collectAsState()
-                                // Original Locket counts unread conversations, not messages.
-                                val unreadConversations = remember(conversations) {
-                                    conversations.count { it.unreadCount > 0 }
-                                }
-                                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                                    FeedBottomBar(
-                                        onGridClick = { if (!pager.isScrollInProgress) currentScreen = "grid" },
-                                        onHistoryClick = { currentScreen = "history" },
-                                        onShutterClick = {
-                                            if (homeSettled && mainTab == 1 && !pager.isScrollInProgress) {
-                                                homeCameraRequest++
-                                            } else {
-                                                viewModel.setReplyToFriend(null)
-                                                viewModel.selectFriend(null)
-                                                currentScreen = "camera"
-                                            }
-                                        },
-                                        onChatClick = { currentScreen = "chat" },
-                                        onShareClick = { if (homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
-                                        separated = true,
-                                        currentScreen = tabRoutes[mainTab],
-                                        showSideActions = headerPage == 1 && homeNavFeed,
-                                        unreadConversations = unreadConversations,
-                                        showNewChatAction = headerPage == 2,
-                                        onNewChatClick = { newChatOpen = true },
-                                        sideTransitionProgress = { headerProgress() * if (headerPage == 1) homeVerticalProgress else 1f },
-                                        sideActionsEnabled = !pager.isScrollInProgress && (headerPage != 1 || homeVerticalProgress >= 0.999f)
-                                    )
-                                }
-                            }
-                            if (homeFilterOpen && headerPage == 1) {
-                                val filterFriends = remember(friends, profile) {
-                                    val own = profile.takeIf { it.uid.isNotBlank() }?.let {
-                                        Friend(uid = it.uid, username = it.username, displayName = "Bạn", avatarUrl = it.profilePictureUrl)
-                                    }
-                                    listOfNotNull(own) + friends.filter { it.uid != profile.uid }.distinctBy { it.uid }
-                                }
-                                Box(Modifier.fillMaxSize()) {
-                                    FeedFriendPopup(
-                                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 74.dp),
-                                        friends = filterFriends, selectedFriend = selectedFriend,
-                                        onSelectFriend = { viewModel.selectFriend(it); homeFilterOpen = false },
-                                        onDismiss = { homeFilterOpen = false }
-                                    )
-                                }
-                            }
-                            } // LocketNavigationGlassTheme
                         }
                         else -> {
                             when (currentScreen) {
@@ -469,21 +497,7 @@ class MainActivity : ComponentActivity() {
                                         currentScreen = "chat"
                                     }
                                 }
-                                "grid" -> {
-                                    LocketNavigationGlassTheme(background = LocketBlack) {
-                                        HomeGridScreen(
-                                        viewModel = viewModel,
-                                        gridState = homeGridState,
-                                        onMomentClick = { index ->
-                                            selectedGridIndex = index
-                                            currentScreen = "feed"
-                                        },
-                                        onNavigate = { currentScreen = it },
-                                        onOpenFriends = { showFriendsModal = true },
-                                        onOpenProfile = { showProfileScreen = true }
-                                        )
-                                    }
-                                }
+
                             }
                         }
                     }
