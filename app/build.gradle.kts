@@ -6,6 +6,7 @@ plugins {
 
 // Both distribution channels enable FCM when a real Firebase config is supplied.
 val pushConfigured = file("google-services.json").isFile
+val pushDiagnostic = providers.environmentVariable("LOCKET_FCM_DIAGNOSTIC").orNull == "true"
 if (pushConfigured) apply(plugin = "com.google.gms.google-services")
 
 android {
@@ -22,6 +23,8 @@ android {
     defaultConfig {
         applicationId = "com.locket.app"
         manifestPlaceholders["locketFcmEnabled"] = pushConfigured.toString()
+        manifestPlaceholders["locketFcmAutoInit"] = (!pushDiagnostic && pushConfigured).toString()
+        buildConfigField("boolean", "FCM_DIAGNOSTIC", pushDiagnostic.toString())
         minSdk = 26
         targetSdk = 34
         val buildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -53,6 +56,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
