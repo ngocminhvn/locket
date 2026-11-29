@@ -133,8 +133,27 @@ fun HomePagerScreen(
     val verticalChromeProgress by remember { derivedStateOf { kotlin.math.abs(2f * feedProgress - 1f).coerceIn(0f, 1f) } }
     val cameraControlProgress by remember { derivedStateOf { (1f - 2f * feedProgress).coerceIn(0f, 1f) } }
     val feedControlProgress by remember { derivedStateOf { (2f * feedProgress - 1f).coerceIn(0f, 1f) } }
-    // A loading/empty page has no active photo. Never target another moment.
-    val activeMoment = moments.getOrNull(pagerState.settledPage - 1)
+    // Pager keeps the visible page by key across live inserts and reorders.
+    // Looking up the new list by the old numeric page can temporarily target
+    // another person's moment while the actual photo has not changed.
+    val measuredSettledKey by remember(pagerState) {
+        derivedStateOf {
+            pagerState.layoutInfo.visiblePagesInfo
+                .firstOrNull { it.index == pagerState.settledPage }?.key as? String
+        }
+    }
+    var lastSettledKey by remember(pagerState) { mutableStateOf<String?>(null) }
+    SideEffect {
+        if (!pagerState.isScrollInProgress && measuredSettledKey != null) {
+            lastSettledKey = measuredSettledKey
+        }
+    }
+    val activeKey = if (pagerState.isScrollInProgress) lastSettledKey
+        else measuredSettledKey ?: lastSettledKey
+    // Never fall back to a different index, including empty/loading pages.
+    val activeMoment = remember(moments, activeKey) {
+        moments.firstOrNull { it.id == activeKey }
+    }
     LaunchedEffect(activeMoment?.id, tabActive, pagerState.isScrollInProgress, cameraChrome) {
         if (!tabActive || cameraChrome || pagerState.isScrollInProgress || reactionEvent?.first != activeMoment?.id) {
             reactionEvent = null
@@ -208,9 +227,11 @@ fun HomePagerScreen(
     // viewedMomentUids — xem LocketViewModel.markMomentViewed). Them moments
     // vao key de van danh dau khi feed ve sau luc page da settled (vd mo app
     // luc cache trong); dedupe ben ViewModel nen goi lai cung khong gui trung.
-    LaunchedEffect(pagerState.settledPage, moments) {
+    LaunchedEffect(tabActive, pagerState.isScrollInProgress, pagerState.settledPage, activeMoment?.id, currentUser.uid) {
+        if (!tabActive || pagerState.isScrollInProgress) return@LaunchedEffect
         if (pagerState.settledPage == 0) viewModel.selectFriend(null)
-        else moments.getOrNull(pagerState.settledPage - 1)?.takeIf { it.userUid != currentUser.uid }?.let { viewModel.markMomentViewed(it.id) }
+        else activeMoment?.takeIf { currentUser.uid.isNotBlank() && it.userUid.isNotBlank() && it.userUid != currentUser.uid }
+            ?.let { viewModel.markMomentViewed(it.id) }
     }
 
     // Prefetch anh cua cac moment ke tiep truoc khi user vuot toi, de anh
@@ -368,9 +389,12 @@ fun HomePagerScreen(
                 }
             }
         } else {
+            val pageMoment = moments.getOrNull(page - 1)
+            val selected = pageMoment != null && pageMoment.id == activeMoment?.id &&
+                pagerState.settledPage == page && !pagerState.isScrollInProgress && tabActive
             HomeMomentScreen(
                 viewModel = viewModel,
-                currentMoment = moments.getOrNull(page - 1),
+                currentMoment = pageMoment,
                 onNavigate = { destination ->
                     if (destination == "camera") {
                         scope.launch { pagerState.animateLocketPage(0) }
@@ -380,9 +404,9 @@ fun HomePagerScreen(
                 onOpenProfile = onOpenProfile,
                 headerHeight = headerHeight,
                 footerHeight = feedFooterHeight,
-                isActive = pagerState.settledPage == page && !pagerState.isScrollInProgress,
-                onZoomChange = { if (pagerState.settledPage == page) zoomLocked = it },
-                openActionsRequested = showShare && pagerState.settledPage == page,
+                isActive = selected,
+                onZoomChange = { if (pageMoment?.id == activeMoment?.id && pagerState.settledPage == page) zoomLocked = it },
+                openActionsRequested = showShare && selected,
                 onActionsRequestConsumed = { showShare = false }
             )
         }
@@ -462,12 +486,14 @@ fun HomePagerScreen(
                     .onSizeChanged { measuredFeedControls = with(density) { it.height.toDp() } },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (activeMoment.userUid == currentUser.uid) {
-                    OwnMomentActivityBar(viewModel, activeMoment)
-                } else {
-                    MomentReactionBar(viewModel, activeMoment) { emoji ->
-                        reactionEvent = activeMoment.id to emoji
-                        reactionSerial++
+                key(activeMoment.id) {
+                    when {
+                        currentUser.uid.isBlank() || activeMoment.userUid.isBlank() -> Spacer(Modifier.height(58.dp))
+                        activeMoment.userUid == currentUser.uid -> OwnMomentActivityBar(viewModel, activeMoment)
+                        else -> MomentReactionBar(viewModel, activeMoment) { emoji ->
+                            reactionEvent = activeMoment.id to emoji
+                            reactionSerial++
+                        }
                     }
                 }
                 Spacer(Modifier.height(28.dp))

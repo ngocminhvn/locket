@@ -467,6 +467,9 @@ internal fun MomentReactionBar(
     val context = LocalContext.current
     val currentUser by viewModel.currentUser.collectAsState()
     val sendingReplies by viewModel.sendingMomentReplies.collectAsState()
+    // Defense in depth: never offer or submit a reply to the signed-in user's own moment.
+    val canReply = currentUser.uid.isNotBlank() && currentMoment != null &&
+        currentMoment.userUid.isNotBlank() && currentMoment.userUid != currentUser.uid
     val replyKey = currentMoment?.id?.let { currentUser.uid to it }
     val sending = replyKey != null && replyKey in sendingReplies
     var messageText by remember(currentMoment?.id, currentUser.uid) { mutableStateOf("") }
@@ -476,7 +479,7 @@ internal fun MomentReactionBar(
     fun sendReply() {
         val moment = currentMoment ?: return
         val text = messageText
-        if (text.isBlank() || (currentUser.uid to moment.id) in viewModel.sendingMomentReplies.value) return
+        if (!canReply || text.isBlank() || (currentUser.uid to moment.id) in viewModel.sendingMomentReplies.value) return
         viewModel.sendChatMessage(
             receiverUid = moment.userUid,
             message = text,
@@ -493,12 +496,13 @@ internal fun MomentReactionBar(
         )
     }
     fun react(emoji: String) {
+        if (!canReply) return
         currentMoment?.let {
             onReaction(emoji)
             viewModel.reactToMoment(it.id, it.userUid, emoji)
         }
     }
-    if (showEmoji) MomentEmojiSheet(onDismiss = { showEmoji = false }, onPick = { react(it); showEmoji = false })
+    if (showEmoji && canReply) MomentEmojiSheet(onDismiss = { showEmoji = false }, onPick = { react(it); showEmoji = false })
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
             .height(58.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))
@@ -506,7 +510,7 @@ internal fun MomentReactionBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.weight(1f).fillMaxHeight().clickable(enabled = currentMoment != null) { showReply = true },
+            Modifier.weight(1f).fillMaxHeight().clickable(enabled = canReply) { showReply = true },
             contentAlignment = Alignment.CenterStart
         ) {
             Text(messageText.ifBlank { "Gửi tin nhắn..." },
@@ -515,19 +519,19 @@ internal fun MomentReactionBar(
                 overflow = TextOverflow.Ellipsis)
         }
         for (emoji in listOf("🔥", "😍", "💛")) {
-            Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = currentMoment != null) { react(emoji) },
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = canReply) { react(emoji) },
                 contentAlignment = Alignment.Center) {
                 Text(emoji, fontSize = 30.sp)
             }
         }
-        IconButton(onClick = { showEmoji = true }, enabled = currentMoment != null,
+        IconButton(onClick = { showEmoji = true }, enabled = canReply,
             modifier = Modifier.size(36.dp)) {
             Icon(Icons.Outlined.AddReaction, "Emoji", tint = Color.White.copy(alpha = 0.60f),
                 modifier = Modifier.size(28.dp))
         }
     }
 
-    if (showReply && currentMoment != null) {
+    if (showReply && canReply && currentMoment != null) {
         MomentReplyDialog(
             moment = currentMoment,
             message = messageText,
@@ -668,7 +672,7 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
     var open by remember(moment.id) { mutableStateOf(false) }
     val viewers = viewersByMoment[moment.id]
     if (showViews) {
-        Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.Center) {
             Row(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
                 .clickable { open = true; viewModel.refreshMomentViews(moment) }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -687,7 +691,7 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
             }
         }
     } else {
-        Spacer(Modifier.height(56.dp))
+        Spacer(Modifier.height(58.dp))
     }
     if (open && showViews) {
         ModalBottomSheet(onDismissRequest = { open = false },
