@@ -18,6 +18,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -61,11 +62,20 @@ class MainActivity : ComponentActivity() {
 
     private val chatNotificationRequest = kotlinx.coroutines.flow.MutableStateFlow(0)
     private val widgetHomeRequest = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private val pushRoute = kotlinx.coroutines.flow.MutableStateFlow<com.locket.app.push.PushRoute?>(null)
+
+    private fun notificationRoute(intent: android.content.Intent) =
+        com.locket.app.push.PushRoute.parse(
+            if (intent.getBooleanExtra("open_friends", false)) "friend-request" else intent.getStringExtra("type"),
+            intent.getStringExtra("conversationId"), intent.getStringExtra("moment"), intent.getStringExtra("groupId")
+        )
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("open_chat", false)) chatNotificationRequest.value++
+        val route = notificationRoute(intent)
+        if (route != null) pushRoute.value = route
+        else if (intent.getBooleanExtra("open_chat", false)) chatNotificationRequest.value++
         else if (intent.getBooleanExtra("open_home", false)) widgetHomeRequest.value++
     }
 
@@ -104,6 +114,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) pushRoute.value = notificationRoute(intent)
 
         val sessionManager = (application as LocketApplication).sessionManager
         if (sessionManager.isLoggedIn) prewarmCameraProvider()
@@ -169,6 +180,53 @@ class MainActivity : ComponentActivity() {
                         prewarmCameraProvider()
                         requestNotificationPermission()
                     }
+                }
+
+                val pendingPush by pushRoute.collectAsState()
+                LaunchedEffect(pendingPush, isLoggedIn) {
+                    val route = pendingPush ?: return@LaunchedEffect
+                    if (!isLoggedIn) {
+                        pushRoute.value = null
+                        return@LaunchedEffect
+                    }
+                    showProfileScreen = false
+                    showFriendsModal = false
+                    activeChatFriend = null
+                    viewModel.closeChat()
+                    when (route.type) {
+                        "friend-request" -> {
+                            showFriendsModal = true
+                            viewModel.refreshIncomingFriendRequests()
+                        }
+                        "chat-message" -> {
+                            currentScreen = "chat"
+                            val target = route.target
+                            if (target != null) {
+                                kotlinx.coroutines.withTimeoutOrNull(5_000L) { viewModel.refreshConversations(force = true) }
+                                viewModel.conversations.value.firstOrNull { it.id == target }?.friend?.let {
+                                    activeChatFriend = it
+                                    currentScreen = "chat_detail"
+                                }
+                            }
+                        }
+                        "moment", "moment-reaction" -> {
+                            viewModel.setReplyToFriend(null)
+                            viewModel.selectFriend(null)
+                            viewModel.refreshFeed()
+                            val target = route.target
+                            if (target != null && viewModel.moments.value.none { it.id == target }) {
+                                kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                                    viewModel.moments.first { items -> items.any { it.id == target } }
+                                }
+                            }
+                            selectedGridIndex = viewModel.moments.value.indexOfFirst { it.id == target }.coerceAtLeast(0)
+                            lastViewedMomentId = viewModel.moments.value.getOrNull(selectedGridIndex)?.id
+                            homeTabSwipeEnabled = true
+                            currentScreen = "feed"
+                            widgetHomeGeneration++
+                        }
+                    }
+                    pushRoute.value = null
                 }
 
                 val notificationRequest by chatNotificationRequest.collectAsState()
