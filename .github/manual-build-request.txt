@@ -1,1 +1,1 @@
-Build normal Dev: hybrid cache and cancellable thumbnail windows (3e3d8d2)
+Build Dev after Kotlin reaction compile fix (735d0a5)
