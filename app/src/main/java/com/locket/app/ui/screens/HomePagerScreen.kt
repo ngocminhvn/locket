@@ -338,8 +338,8 @@ fun HomePagerScreen(
                 sharedHeaderHeight = headerHeight,
                 sharedFooterHeight = cameraFooterHeight,
                 onReviewVisibleChange = { cameraReviewVisible = it },
-                chromeProgress = cameraControlProgress,
-                chromeOffsetPx = if (cameraControlProgress > 0f) feedProgress * pagerState.layoutInfo.pageSize else 0f
+                chromeProgress = { cameraControlProgress },
+                chromeOffsetPx = { if (cameraControlProgress > 0f) feedProgress * pagerState.layoutInfo.pageSize else 0f }
             )
         } else if (page > moments.size) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
