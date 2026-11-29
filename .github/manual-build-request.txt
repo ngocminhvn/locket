@@ -1,2 +1,2 @@
-Build requested: Release APK with stable review layout and caption keyboard fades.
-Source fix: 4bf64cc6a5b1b93fe04a08bc28e29e703a2a2939
+Build requested: Release APK with Compose receiver compilation fix and silent Release update checks.
+Source fix: 67e4320138799a74900b7298ca6e7163dbb63d47
