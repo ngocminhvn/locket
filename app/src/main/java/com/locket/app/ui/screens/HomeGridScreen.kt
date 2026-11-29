@@ -3,7 +3,6 @@ package com.locket.app.ui.screens
 import com.locket.app.ui.theme.*
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -14,12 +13,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -27,8 +21,6 @@ import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,7 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.components.LocketTopBar
-import com.locket.app.ui.components.liquidGlassEffect
+import com.locket.app.ui.components.FeedBottomBar
 
 @Composable
 fun HomeGridScreen(
@@ -174,40 +166,20 @@ fun HomeGridScreen(
 
         }
 
-        // The grid runs behind the floating three-button navigation, rather
-        // than reserving an opaque strip at the bottom of the screen.
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(
-                    Color.Transparent, LocketBlack.copy(alpha = 0.40f), LocketBlack.copy(alpha = 0.88f)
-                )))
-                .navigationBarsPadding().padding(bottom = 12.dp, top = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                Modifier.liquidGlassEffect(CircleShape, backgroundColor = Color(0xCC242424), borderWidth = 0.dp)
-                    .padding(horizontal = 7.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(width = 64.dp, height = 46.dp)
-                    .clip(CircleShape).clickable { onNavigate("history") },
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Apps, "Kỷ niệm", tint = LocketTextDim, modifier = Modifier.size(24.dp))
-                }
-                Box(Modifier.size(width = 64.dp, height = 46.dp)
-                    .clip(CircleShape).clickable { onNavigate("camera") },
-                    contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(38.dp).border(3.dp, LocketYellow, CircleShape),
-                        contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(28.dp).background(Color.White, CircleShape))
-                    }
-                }
-                Box(Modifier.size(width = 64.dp, height = 46.dp)
-                    .clip(CircleShape).clickable { onNavigate("chat") },
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.ChatBubble, "Trò chuyện", tint = LocketTextDim, modifier = Modifier.size(24.dp))
-                }
-            }
+        // Reuse the same floating navigation, selector and unread badge as the main tabs.
+        val conversations by viewModel.conversations.collectAsState()
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            FeedBottomBar(
+                onGridClick = {},
+                onHistoryClick = { onNavigate("history") },
+                onShutterClick = { onNavigate("feed") },
+                onChatClick = { onNavigate("chat") },
+                onShareClick = {},
+                separated = true,
+                currentScreen = "feed",
+                showSideActions = false,
+                unreadConversations = conversations.count { it.unreadCount > 0 }
+            )
         }
 
         // Friend Filter Bottom Sheet
