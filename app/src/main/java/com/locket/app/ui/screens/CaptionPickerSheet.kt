@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 
-/** Compact menus wrap their content; search pickers keep room for results. */
+/** Wrap short content and cap tall pickers without resizing the modal window. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CaptionPickerSheet(
@@ -21,14 +21,12 @@ internal fun CaptionPickerSheet(
     compact: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // Constrain the content, not the modal's outer layout: the latter must
-    // retain the full window so the sheet anchors to the bottom correctly.
-    val compactContentMax = (LocalConfiguration.current.screenHeightDp.dp * 0.54f - 29.dp)
-        .coerceAtLeast(0.dp)
+    // Only constrain the sheet content; the modal window must retain its full height.
+    val contentMax = (LocalConfiguration.current.screenHeightDp.dp *
+        (if (compact) 0.54f else 0.76f) - 29.dp).coerceAtLeast(0.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = if (compact) Modifier else Modifier.fillMaxHeight(0.90f),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = compact),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Color(0xFF242424),
         contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
@@ -40,11 +38,7 @@ internal fun CaptionPickerSheet(
             )
         },
         content = {
-            if (compact) {
-                Column(Modifier.fillMaxWidth().heightIn(max = compactContentMax)) {
-                    content()
-                }
-            } else {
+            Column(Modifier.fillMaxWidth().heightIn(max = contentMax)) {
                 content()
             }
         }
