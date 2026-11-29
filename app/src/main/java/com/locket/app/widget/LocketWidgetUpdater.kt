@@ -184,8 +184,8 @@ object LocketWidgetUpdater {
                 WidgetFrameRenderer.settings(context),
                 context.resources.displayMetrics.densityDpi, WidgetFrameRenderer.RENDER_VERSION,
                 WidgetCaptionRenderer.RENDER_VERSION))
-            if (network && active() && session.readAux(owner, renderKey) == signature) continue
-            val (views, complete) = buildViews(context, named, scale, side, avatarUrl, newCount)
+            // Always bind the manual refresh action, including widgets upgraded from old renders.
+            val (views, complete) = buildViews(context, named, scale, side, avatarUrl, newCount, network)
             if (session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty() != owner ||
                 (active() && session.readAux(owner, CHECKED_AT) != checkedAt.toString()) ||
                 session.readAux(owner, "widget_friend:$id").orEmpty() != selection ||
@@ -196,14 +196,14 @@ object LocketWidgetUpdater {
         success
     }
 
-    private suspend fun buildViews(context: Context, latest: Moment?, scale: Float, width: Int, avatarUrl: String, newCount: Int): Pair<RemoteViews, Boolean> {
+    private suspend fun buildViews(context: Context, latest: Moment?, scale: Float, width: Int, avatarUrl: String, newCount: Int, network: Boolean): Pair<RemoteViews, Boolean> {
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
         // Keep the photo square inside non-square launcher cells on Android 12+.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             views.setViewLayoutWidth(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
             views.setViewLayoutHeight(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
         }
-        val bitmap = latest?.let { loadBitmap(context, it.thumbnailUrl) }
+        val bitmap = latest?.let { loadBitmap(context, it.thumbnailUrl, network = network) }
         val frame = com.locket.app.ui.screens.AppearancePrefs.frame(context)
         views.setViewVisibility(R.id.widget_custom_frame, if (frame == 0) View.GONE else View.VISIBLE)
         if (frame != 0) {
@@ -224,12 +224,17 @@ object LocketWidgetUpdater {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+        val refreshIntent = Intent(context, WidgetRefreshReceiver::class.java)
+            .setAction(WidgetRefreshReceiver.MANUAL_WIDGET_UPDATE)
+        val refresh = PendingIntent.getBroadcast(context, 41205, refreshIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        views.setOnClickPendingIntent(R.id.widget_refresh, refresh)
 
         views.setViewVisibility(R.id.widget_new_count, if (latest != null && newCount > 0) View.VISIBLE else View.GONE)
         if (latest != null && newCount > 0) {
             views.setImageViewBitmap(R.id.widget_new_count, buildCountBadge(context, newCount, scale))
             val inset = (8f * scale * context.resources.displayMetrics.density).toInt()
-            views.setViewPadding(R.id.widget_new_count, 0, inset, inset, 0)
+            views.setViewPadding(R.id.widget_new_count, inset, inset, 0, 0)
             views.setContentDescription(R.id.widget_new_count, "$newCount bài đăng mới")
         }
 
@@ -245,7 +250,7 @@ object LocketWidgetUpdater {
         views.setViewVisibility(R.id.widget_empty, View.GONE)
 
         // Same composition at every size: real avatar + caption pill, never a name or time.
-        val avatar = loadBitmap(context, avatarUrl, 192)
+        val avatar = loadBitmap(context, avatarUrl, 192, network)
         val inset = 8f * scale
         val avatarDp = if (avatar != null) 30f * scale else 0f
         val gapDp = if (avatar != null) 6f * scale else 0f
@@ -329,7 +334,7 @@ object LocketWidgetUpdater {
         return result
     }
 
-    private suspend fun loadBitmap(context: Context, url: String, size: Int = 900): Bitmap? {
+    private suspend fun loadBitmap(context: Context, url: String, size: Int = 900, network: Boolean = false): Bitmap? {
         if (url.isBlank()) return null
         return try {
             // Dung ImageLoader singleton cua app (LocketApplication):
@@ -340,6 +345,7 @@ object LocketWidgetUpdater {
                 .allowHardware(false)
                 // Share disk bytes, not the feed's decoded bitmap.
                 .memoryCachePolicy(CachePolicy.DISABLED)
+                .networkCachePolicy(if (network) CachePolicy.ENABLED else CachePolicy.DISABLED)
                 .size(size, size)
                 .build()
             val result = loader.execute(request)
