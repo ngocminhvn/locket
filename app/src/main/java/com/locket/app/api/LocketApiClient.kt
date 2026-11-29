@@ -2454,14 +2454,15 @@ class LocketApiClient(
      * treating any non-error JSON as success. Never log the FCM token or body.
      */
     internal suspend fun registerNotificationToken(
-        owner: String, token: String, installationId: String
+        owner: String, token: String?, installationId: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Invalid session" }
-            require(token.isNotBlank() && installationId.isNotBlank())
+            require((token == null || token.isNotBlank()) && installationId.isNotBlank())
             val payload = JsonObject().apply {
                 add("data", JsonObject().apply {
-                    addProperty("notification_token", token)
+                    if (token == null) add("notification_token", com.google.gson.JsonNull.INSTANCE)
+                    else addProperty("notification_token", token)
                     addProperty("installation_id", installationId)
                 })
             }
