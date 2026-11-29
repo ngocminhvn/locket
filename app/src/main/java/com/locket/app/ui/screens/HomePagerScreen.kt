@@ -27,10 +27,9 @@ import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.ui.draw.drawWithCache
 import com.locket.app.ui.components.animateLocketPage
-import com.locket.app.ui.components.locketPageSnap
+import com.locket.app.ui.components.locketPagerFling
 import com.locket.app.ui.components.TouchAxis
 import com.locket.app.ui.components.resolveTouchAxis
 import androidx.compose.foundation.pager.rememberPagerState
@@ -283,7 +282,7 @@ fun HomePagerScreen(
     VerticalPager(
         state = pagerState,
         beyondViewportPageCount = 1,
-        flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = locketPageSnap()),
+        flingBehavior = locketPagerFling(pagerState),
         overscrollEffect = null,
         // The placeholder belongs to its current position, not the moving end.
         // When a page arrives, its key disappears and the pager keeps the index.
