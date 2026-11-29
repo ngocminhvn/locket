@@ -23,7 +23,6 @@ android {
     defaultConfig {
         applicationId = "com.locket.app"
         manifestPlaceholders["locketFcmEnabled"] = pushConfigured.toString()
-        manifestPlaceholders["locketFcmAutoInit"] = (!pushDiagnostic && pushConfigured).toString()
         buildConfigField("boolean", "FCM_DIAGNOSTIC", pushDiagnostic.toString())
         minSdk = 26
         targetSdk = 34
