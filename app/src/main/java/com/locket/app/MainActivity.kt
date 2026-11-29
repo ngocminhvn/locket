@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             LocketTheme {
                 val isLoggedIn by viewModel.isLoggedInFlow.collectAsState()
+                com.locket.app.ui.screens.LocketUpdateHost(loggedIn = isLoggedIn) {
                 val uploadFailures by viewModel.momentUploadFailures.collectAsState()
                 // Widget mo app dung man Home: intent extra "open_home" (LocketWidgetUpdater).
                 val openHome = intent.getBooleanExtra("open_home", false)
@@ -533,6 +534,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
                 }
             }
         }

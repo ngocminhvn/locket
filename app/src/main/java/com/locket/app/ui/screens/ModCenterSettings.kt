@@ -214,39 +214,116 @@ private fun installUpdate(context: Context, file: File) {
     throw IllegalStateException("Không mở được trình cài đặt APK", lastError)
 }
 
+private class UpdateActions(
+    val canCheck: () -> Boolean,
+    val check: (String) -> Unit
+)
+private val LocalUpdateActions = compositionLocalOf<UpdateActions?> { null }
+
+// One activity-root owner for both automatic and manual checks, downloads and dialogs.
 @Composable
-fun ModCenterSettings(viewModel: LocketViewModel) {
+internal fun LocketUpdateHost(loggedIn: Boolean, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var release by remember { mutableStateOf<UpdateRelease?>(null) }
     var progress by remember { mutableStateOf<Float?>(null) }
     var downloaded by remember { mutableStateOf<File?>(null) }
-    var showCameraSettings by remember { mutableStateOf(false) }
-    fun checkChannel(channel: String) {
-        if (busy || progress != null) return
+    var automaticChecked by remember { mutableStateOf(false) }
+    val currentlyLoggedIn by rememberUpdatedState(loggedIn)
+
+    fun checkChannel(channel: String, manual: Boolean) {
+        if (busy || progress != null || release != null) return
         busy = true
         scope.launch {
             try {
                 val latest = latestRelease(channel)
-                when {
-                    latest != null && latest.build > installedBuild(context) -> { downloaded = null; release = latest }
-                    else -> message = "Không có bản cập nhật mới."
+                if (latest != null && latest.build > installedBuild(context)) {
+                    if (manual || currentlyLoggedIn) {
+                        downloaded = null
+                        release = latest
+                    }
+                } else if (manual) {
+                    message = "Không có bản cập nhật mới."
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { message = e.localizedMessage ?: "Không kiểm tra được cập nhật" }
-            finally { busy = false }
+            catch (e: Exception) {
+                if (manual) message = e.localizedMessage ?: "Không kiểm tra được cập nhật"
+            } finally { busy = false }
         }
     }
+
+    val actions = remember(context, scope) {
+        UpdateActions(
+            canCheck = { !busy && progress == null && release == null },
+            check = { channel -> checkChannel(channel, manual = true) }
+        )
+    }
+    // Like TKB SV: one silent check when entering the authenticated main UI.
+    // No timer, wakeup, background service, automatic download or Dev fallback.
+    LaunchedEffect(loggedIn) {
+        if (loggedIn && !automaticChecked) {
+            automaticChecked = true
+            checkChannel("release", manual = false)
+        }
+    }
+    CompositionLocalProvider(LocalUpdateActions provides actions) {
+        content()
+    }
+    release?.let { update ->
+        AlertDialog(onDismissRequest = { if (progress == null) { release = null; downloaded = null } },
+            containerColor = LocketModalBg,
+            title = { Text(if (update.version.endsWith("dev")) "Có bản Dev mới" else "Có bản Release mới") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Phiên bản ${update.version}")
+                    progress?.let { p -> LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+                        Text("Đang tải ${(p * 100).toInt()}%") }
+                    if (downloaded != null) Text("APK đã tải và kiểm tra. Nếu cần, cho phép cài ứng dụng từ nguồn này rồi nhấn Cài đặt lại.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = progress == null, onClick = {
+                    val file = downloaded
+                    if (file != null) {
+                        try { installUpdate(context, file) } catch (e: Exception) { message = e.localizedMessage }
+                    } else {
+                        progress = 0f
+                        scope.launch {
+                            try {
+                                val apk = downloadUpdate(context, update) { progress = it }
+                                downloaded = apk
+                                installUpdate(context, apk)
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (e: Exception) { release = null; message = e.localizedMessage ?: "Không tải được bản cập nhật" }
+                            finally { progress = null }
+                        }
+                    }
+                }) { Text(if (downloaded != null) "Cài đặt" else "Tải và cài đặt", color = LocketYellow) }
+            },
+            dismissButton = { TextButton(enabled = progress == null, onClick = { release = null; downloaded = null }) { Text("Đóng") } }
+        )
+    }
+    message?.let { value ->
+        AlertDialog(onDismissRequest = { message = null }, title = { Text("Cập nhật") },
+            text = { Text(value) }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } })
+    }
+}
+
+@Composable
+fun ModCenterSettings(viewModel: LocketViewModel) {
+    val context = LocalContext.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+    val updateActions = LocalUpdateActions.current
+    var showCameraSettings by remember { mutableStateOf(false) }
     ProfileSettingsRow(
         icon = { Icon(Icons.Default.Info, null, tint = Color.White) },
         title = "Phiên bản ứng dụng",
         subtitle = version,
-        enabled = !busy && progress == null,
-        onLongClick = { checkChannel("dev") },
-        onClick = { checkChannel("release") }
+        enabled = updateActions?.canCheck?.invoke() == true,
+        onLongClick = { updateActions?.check?.invoke("dev") },
+        onClick = { updateActions?.check?.invoke("release") }
     )
     ModRow({ Icon(Icons.Default.Code, null, tint = Color.White) }, "GitHub", "github.com/ngocminhvn/locket") {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO))) }
@@ -317,44 +394,6 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
         onClick = { viewModel.setShowViewCount(!showViewCount) }
     )
 
-    release?.let { update ->
-        AlertDialog(onDismissRequest = { if (progress == null) { release = null; downloaded = null } },
-            containerColor = LocketModalBg,
-            title = { Text(if (update.version.endsWith("dev")) "Có bản Dev mới" else "Có bản Release mới") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Phiên bản ${update.version}")
-                    progress?.let { p -> LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                        Text("Đang tải ${(p * 100).toInt()}%") }
-                    if (downloaded != null) Text("APK đã tải và kiểm tra. Nếu cần, cho phép cài ứng dụng từ nguồn này rồi nhấn Cài đặt lại.")
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = progress == null, onClick = {
-                    val file = downloaded
-                    if (file != null) {
-                        try { installUpdate(context, file) } catch (e: Exception) { message = e.localizedMessage }
-                    } else {
-                        progress = 0f
-                        scope.launch {
-                            try {
-                                val apk = downloadUpdate(context, update) { progress = it }
-                                downloaded = apk
-                                installUpdate(context, apk)
-                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (e: Exception) { release = null; message = e.localizedMessage ?: "Không tải được bản cập nhật" }
-                            finally { progress = null }
-                        }
-                    }
-                }) { Text(if (downloaded != null) "Cài đặt" else "Tải và cài đặt", color = LocketYellow) }
-            },
-            dismissButton = { TextButton(enabled = progress == null, onClick = { release = null; downloaded = null }) { Text("Đóng") } }
-        )
-    }
-    message?.let { value ->
-        AlertDialog(onDismissRequest = { message = null }, title = { Text("Cập nhật") },
-            text = { Text(value) }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } })
-    }
 }
 
 @Composable
