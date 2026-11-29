@@ -7,6 +7,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateCentroid
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
@@ -109,10 +112,39 @@ fun HomeMomentScreen(
     var pan by remember(currentMoment?.id) { mutableStateOf(Offset.Zero) }
     val zoomCallback by rememberUpdatedState(onZoomChange)
     var pinching by remember(currentMoment?.id) { mutableStateOf(false) }
-    LaunchedEffect(isActive) { if (!isActive) { zoom = 1f; pan = Offset.Zero; pinching = false; menuAction = null } }
-    androidx.activity.compose.BackHandler(isActive && zoom > 1f) {
-        zoom = 1f; pan = Offset.Zero; zoomCallback(false)
+    val zoomScope = rememberCoroutineScope()
+    var zoomReturn by remember(currentMoment?.id) { mutableStateOf<Job?>(null) }
+    fun returnZoom() {
+        zoomReturn?.cancel()
+        val startZoom = zoom
+        val startPan = pan
+        if (startZoom <= 1f && startPan == Offset.Zero) {
+            pinching = false
+            zoomCallback(false)
+            return
+        }
+        zoomReturn = zoomScope.launch {
+            animate(0f, 1f, animationSpec = tween(150, easing = FastOutSlowInEasing)) { progress, _ ->
+                zoom = startZoom + (1f - startZoom) * progress
+                pan = startPan * (1f - progress)
+            }
+            zoom = 1f
+            pan = Offset.Zero
+            pinching = false
+            zoomCallback(false)
+        }
     }
+    LaunchedEffect(isActive, currentMoment?.id) {
+        if (!isActive) {
+            zoomReturn?.cancel()
+            if (pinching) zoomCallback(false)
+            zoom = 1f
+            pan = Offset.Zero
+            pinching = false
+            menuAction = null
+        }
+    }
+    androidx.activity.compose.BackHandler(isActive && (pinching || zoom > 1f)) { returnZoom() }
 
     Box(
         modifier = Modifier
@@ -137,10 +169,8 @@ fun HomeMomentScreen(
                     .combinedClickable(
                         onLongClick = { if (currentMoment != null && !pinching && zoom <= 1f) menuAction = "menu" },
                         onClick = {
-                        if (zoom > 1f) {
-                            zoom = 1f
-                            pan = Offset.Zero
-                            zoomCallback(false)
+                        if (pinching || zoom > 1f) {
+                            returnZoom()
                             return@combinedClickable
                         }
                         // Bam 1 lan vao moment = tra loi bang anh: mo camera, nguoi nhan
@@ -169,7 +199,8 @@ fun HomeMomentScreen(
                         },
                         contentDescription = "Moment",
                         modifier = Modifier.fillMaxSize()
-                            .then(if (videoUrl.isNullOrBlank()) Modifier.pointerInput(currentMoment.id) {
+                            .then(if (videoUrl.isNullOrBlank()) Modifier.pointerInput(currentMoment.id, isActive) {
+                                if (!isActive) return@pointerInput
                                 awaitEachGesture {
                                     awaitFirstDown(requireUnconsumed = false)
                                     var transforming = false
@@ -180,6 +211,7 @@ fun HomeMomentScreen(
                                             if (pressed >= 2) {
                                                 if (!transforming) {
                                                     transforming = true
+                                                    zoomReturn?.cancel()
                                                     pinching = true
                                                     zoomCallback(true)
                                                 }
@@ -187,19 +219,18 @@ fun HomeMomentScreen(
                                                 val next = (zoom * (if (factor.isFinite() && factor > 0f) factor else 1f)).coerceIn(1f, 4f)
                                                 val limitX = size.width * (next - 1f) / 2f
                                                 val limitY = size.height * (next - 1f) / 2f
-                                                val moved = pan + event.calculatePan()
+                                                val center = Offset(size.width / 2f, size.height / 2f)
+                                                val centroid = event.calculateCentroid(useCurrent = false)
+                                                val pivot = if (centroid.x.isFinite() && centroid.y.isFinite()) centroid - center else Offset.Zero
+                                                val ratio = next / zoom
+                                                val moved = pivot + (pan - pivot) * ratio + event.calculatePan()
                                                 pan = Offset(moved.x.coerceIn(-limitX, limitX), moved.y.coerceIn(-limitY, limitY))
                                                 zoom = next
                                                 event.changes.forEach { it.consume() }
                                             } else if (transforming) event.changes.forEach { it.consume() }
                                         } while (event.changes.any { it.pressed })
                                     } finally {
-                                        if (transforming) {
-                                            zoom = 1f
-                                            pan = Offset.Zero
-                                            pinching = false
-                                            zoomCallback(false)
-                                        }
+                                        if (transforming) returnZoom()
                                     }
                                 }
                             }.graphicsLayer {
