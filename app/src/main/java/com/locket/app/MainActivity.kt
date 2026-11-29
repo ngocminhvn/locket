@@ -470,7 +470,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 "grid" -> {
-                                    HomeGridScreen(
+                                    LocketNavigationGlassTheme(background = LocketBlack) {
+                                        HomeGridScreen(
                                         viewModel = viewModel,
                                         gridState = homeGridState,
                                         onMomentClick = { index ->
@@ -480,7 +481,8 @@ class MainActivity : ComponentActivity() {
                                         onNavigate = { currentScreen = it },
                                         onOpenFriends = { showFriendsModal = true },
                                         onOpenProfile = { showProfileScreen = true }
-                                    )
+                                        )
+                                    }
                                 }
                             }
                         }
