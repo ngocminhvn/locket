@@ -87,6 +87,10 @@ fun HomeGridScreen(
                     .weight(1f)
             ) {
                 itemsIndexed(moments, key = { _, moment -> moment.id }) { index, moment ->
+                    val imageContext = androidx.compose.ui.platform.LocalContext.current
+                    val imageRequest = remember(imageContext, moment.thumbnailUrl, cellPx) {
+                        coil.request.ImageRequest.Builder(imageContext).data(moment.thumbnailUrl).size(cellPx).build()
+                    }
                     Box(
                         modifier = Modifier
                             .aspectRatio(1.0f)
@@ -95,7 +99,7 @@ fun HomeGridScreen(
                             .clickable { viewModel.prefetchThumbnails(listOf(moment.thumbnailUrl)); onMomentClick(index, moment.id) }
                     ) {
                         SkeletonAsyncImage(
-                            model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current).data(moment.thumbnailUrl).size(cellPx).build(),
+                            model = imageRequest,
                             contentDescription = moment.caption,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
