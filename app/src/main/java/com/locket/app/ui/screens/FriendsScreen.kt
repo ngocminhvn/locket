@@ -312,16 +312,20 @@ fun FriendsScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     incomingRequests.forEach { request ->
+                        val initials = request.displayName.ifBlank { request.username }.trim()
+                            .split(Regex("\\s+")).filter { it.isNotBlank() }.take(2)
+                            .joinToString("") { it.take(1).uppercase() }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(58.dp)
+                                    .border(2.dp, LocketAvatarBg, CircleShape)
+                                    .padding(4.dp)
                                     .clip(CircleShape)
-                                    .background(LocketAvatarBg)
-                                    .border(2.dp, LocketYellow, CircleShape),
+                                    .background(LocketAvatarBg),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (request.avatarUrl.isNotBlank()) {
@@ -331,13 +335,10 @@ fun FriendsScreen(
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop
                                     )
+                                } else if (initials.isNotEmpty()) {
+                                    Text(initials, color = LocketTextDim, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                                 } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Person,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
+                                    Icon(Icons.Default.Person, null, tint = LocketTextDim, modifier = Modifier.size(24.dp))
                                 }
                             }
 
@@ -374,15 +375,17 @@ fun FriendsScreen(
                                         }
                                     )
                                 },
+                                modifier = Modifier.height(40.dp),
+                                shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
                             ) {
-                                Text("Chấp nhận", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text("Chấp nhận", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
                             }
 
                             Spacer(modifier = Modifier.width(8.dp))
 
-                            Button(
+                            IconButton(
                                 onClick = {
                                     viewModel.declineFriendRequest(request.uid,
                                         onDone = {
@@ -393,10 +396,9 @@ fun FriendsScreen(
                                         }
                                     )
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = LocketSheetSurface),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                modifier = Modifier.size(40.dp).background(LocketAvatarBg, CircleShape)
                             ) {
-                                Text("Từ chối", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Icon(Icons.Default.Close, contentDescription = "Từ chối lời mời", tint = Color.White, modifier = Modifier.size(24.dp))
                             }
                         }
                     }
