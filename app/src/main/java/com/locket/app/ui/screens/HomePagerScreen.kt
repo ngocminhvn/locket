@@ -384,9 +384,8 @@ fun HomePagerScreen(
                             }
                         } else CircularProgressIndicator(color = com.locket.app.ui.theme.LocketYellow)
                         Text(if (moments.isEmpty()) "Đang tải khoảnh khắc..." else "Đang tải ảnh cũ...", color = Color.White)
-                    } else if (error != null) com.locket.app.ui.components.FailureDetails(error, color = Color.White)
+                    } else if (error != null) com.locket.app.ui.components.FailureDetails(error, color = Color.White, onRetry = { if (moments.isEmpty() && !ownSelected) viewModel.refreshFeed() else loadFilteredHistory() })
                 else Text(if (hasMore) "Vuốt để tải ảnh cũ" else "Chưa có khoảnh khắc nào", color = Color.White)
-                    if (error != null) TextButton(onClick = { if (moments.isEmpty() && !ownSelected) viewModel.refreshFeed() else loadFilteredHistory() }) { Text("Thử lại") }
                     if (moments.isNotEmpty()) TextButton(onClick = { scope.launch { pagerState.scrollToPage(1) } }) { Text("Về ảnh mới nhất") }
                     TextButton(onClick = { scope.launch { pagerState.scrollToPage(0) } }) { Text("Về camera") }
                 }
