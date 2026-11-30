@@ -119,7 +119,7 @@ fun HistoryScreen(
     val historyError by viewModel.ownHistoryError.collectAsState()
     val coveredThrough by viewModel.displayOwnCoveredThrough.collectAsState()
     var viewingMoment by remember(currentUser.uid) { mutableStateOf<Moment?>(null) }
-    var rewindMoments by remember(currentUser.uid) { mutableStateOf<List<Moment>?>(null) }
+    var rewindMoments by remember(currentUser.uid) { mutableStateOf<Pair<List<Moment>, Boolean>?>(null) }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
 
     val currentMonth = java.time.YearMonth.from(today)
@@ -177,7 +177,7 @@ fun HistoryScreen(
         viewModel.prefetchThumbnailWindow(urls, cellPx)
     }
     val neededTs = remember(oldestVisibleMonth, zone) { monthStart(oldestVisibleMonth, zone) }
-    val needsMore = viewModel.isLoggedIn && historyHasMore && historyError == null &&
+    val needsMore = tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && viewModel.isLoggedIn && historyHasMore && historyError == null &&
         (coveredThrough == null || coveredThrough!! >= neededTs)
     LaunchedEffect(needsMore, historyLoading, historyError, coveredThrough) {
         if (needsMore && !historyLoading) viewModel.loadOwnHistory()
@@ -225,7 +225,7 @@ fun HistoryScreen(
                     enabled = moments.any { it.thumbnailUrl.isNotBlank() || !it.videoUrl.isNullOrBlank() },
                     onPlay = {
                         rewindMoments = moments.filter { it.thumbnailUrl.isNotBlank() || !it.videoUrl.isNullOrBlank() }
-                            .distinctBy { it.id }.sortedWith(compareBy<Moment> { it.timestampSeconds }.thenBy { it.id })
+                            .distinctBy { it.id }.sortedWith(compareBy<Moment> { it.timestampSeconds }.thenBy { it.id }) to historyHasMore
                     }
                 )
                 MemoryConnector()
@@ -276,8 +276,8 @@ fun HistoryScreen(
             .height(88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             .background(Brush.verticalGradient(listOf(Color.Transparent, bottomRampColor))))
 
-        rewindMoments?.takeIf { it.isNotEmpty() }?.let { playlist ->
-            RewindPlayer(playlist, partial = historyHasMore, onDismiss = { rewindMoments = null })
+        rewindMoments?.takeIf { it.first.isNotEmpty() }?.let { (playlist, partial) ->
+            RewindPlayer(playlist, partial = partial, onDismiss = { rewindMoments = null })
         }
 
         // Memory Full-Screen Viewer Dialog
@@ -414,6 +414,7 @@ private fun RewindPlayer(playlist: List<Moment>, partial: Boolean, onDismiss: ()
                 }
                 FilledIconButton(onClick = {
                     if (finished) { page = 0; finished = false; playing = true }
+                    else if (failed && video != null) next()
                     else playing = !playing
                 }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocketYellow, contentColor = Color.Black)) {
                     Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Tạm dừng" else "Phát")
