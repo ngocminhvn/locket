@@ -68,7 +68,7 @@ internal fun RewindExportDialog(moments: List<Moment>, month: YearMonth, speed: 
                 }
                 if (saving) Text("Đang lưu…")
                 if (output != null) Text(if (saved) "Đã lưu video" else "Video đã sẵn sàng")
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
                 output?.let { file ->
                     TextButton(enabled = !saving, onClick = {
                         try {
