@@ -281,7 +281,7 @@ internal fun rememberMomentReviewSlots(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(context, e.message ?: "Không lấy được dữ liệu. Hãy bấm lại.", Toast.LENGTH_LONG).show()
+                com.locket.app.ui.components.reportFailure(e.message ?: "Không lấy được dữ liệu. Hãy bấm lại.")
             } finally {
                 fetchingCaption = null
             }
@@ -298,7 +298,7 @@ internal fun rememberMomentReviewSlots(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(context, e.message ?: "Không lấy được vị trí. Hãy bấm lại.", Toast.LENGTH_LONG).show()
+                com.locket.app.ui.components.reportFailure(e.message ?: "Không lấy được vị trí. Hãy bấm lại.")
             } finally {
                 fetchingCaption = null
             }
@@ -368,7 +368,7 @@ internal fun rememberMomentReviewSlots(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
-                    Toast.makeText(context, "Lỗi lưu: ${e.message}", Toast.LENGTH_LONG).show()
+                    com.locket.app.ui.components.reportFailure("Lỗi lưu: ${e.message}")
                 } finally { saving = false }
             }
         }
@@ -443,7 +443,7 @@ internal fun rememberMomentReviewSlots(
                             setVideoPath(videoFile.absolutePath)
                             setOnPreparedListener { player -> player.isLooping = true; start() }
                             setOnErrorListener { _, _, _ ->
-                                Toast.makeText(ctx, "Không phát được video", Toast.LENGTH_SHORT).show()
+                                com.locket.app.ui.components.reportFailure("Không phát được video")
                                 true
                             }
                         } },
