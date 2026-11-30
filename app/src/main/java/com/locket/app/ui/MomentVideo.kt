@@ -79,7 +79,10 @@ internal object MomentVideoCache {
  * The caller keeps the real thumbnail underneath throughout playback. */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun MomentVideo(url: String, modifier: Modifier = Modifier) {
+internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: Boolean = true,
+    onFinished: (() -> Unit)? = null, onFailure: (() -> Unit)? = null) {
+    val latestFinished by rememberUpdatedState(onFinished)
+    val latestFailure by rememberUpdatedState(onFailure)
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
@@ -105,15 +108,19 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier) {
             val listener = object : Player.Listener {
                 override fun onRenderedFirstFrame() { rendered = true }
                 override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
-                override fun onPlayerError(error: PlaybackException) { failed = true; rendered = false }
+                override fun onPlayerError(error: PlaybackException) { failed = true; rendered = false; latestFailure?.invoke() }
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_ENDED) latestFinished?.invoke()
+                }
             }
             player.addListener(listener)
             player.setMediaItem(MediaItem.fromUri(url))
-            player.repeatMode = Player.REPEAT_MODE_ONE
-            player.playWhenReady = true
+            player.repeatMode = if (onFinished == null) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            player.playWhenReady = autoPlay
             player.prepare()
             onDispose { player.removeListener(listener); player.release() }
         }
+        LaunchedEffect(player, autoPlay) { player.playWhenReady = autoPlay }
         Box(modifier) {
             AndroidView(factory = { ctx -> TextureView(ctx).apply {
                 alpha = 0f
