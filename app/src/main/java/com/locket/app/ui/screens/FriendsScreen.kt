@@ -163,7 +163,7 @@ fun FriendsScreen(
                 singleLine = true
             )
 
-            searchError?.let { Text(it, color = LocketRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
+            searchError?.let { com.locket.app.ui.components.FailureDetails(it, color = LocketRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
             // Searched User Result Card
             searchedUser?.let { sUser ->
                 Spacer(modifier = Modifier.height(10.dp))
@@ -196,7 +196,7 @@ fun FriendsScreen(
                                     if (outbox?.stale == true) outboxRefresh++
                                     Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Toast.makeText(context, "Lỗi kết bạn: ${res.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                                    com.locket.app.ui.components.reportFailure("Lỗi kết bạn: ${res.exceptionOrNull()?.message}")
                                 }
                             }
                         },
@@ -377,7 +377,7 @@ fun FriendsScreen(
                                             Toast.makeText(context, "Đã kết bạn với ${request.displayName.ifBlank { request.uid }}", Toast.LENGTH_SHORT).show()
                                         },
                                         onError = { err ->
-                                            Toast.makeText(context, "Lỗi chấp nhận: $err", Toast.LENGTH_SHORT).show()
+                                            com.locket.app.ui.components.reportFailure("Lỗi chấp nhận: $err")
                                         }
                                     )
                                 },
@@ -398,7 +398,7 @@ fun FriendsScreen(
                                             Toast.makeText(context, "Đã từ chối lời mời kết bạn", Toast.LENGTH_SHORT).show()
                                         },
                                         onError = { err ->
-                                            Toast.makeText(context, "Lỗi từ chối: $err", Toast.LENGTH_SHORT).show()
+                                            com.locket.app.ui.components.reportFailure("Lỗi từ chối: $err")
                                         }
                                     )
                                 },
@@ -447,7 +447,7 @@ fun FriendsScreen(
                                         if (viewModel.cancelOutgoingFriendRequest(account, request.uid)) {
                                             outboxRefresh++
                                         } else {
-                                            Toast.makeText(context, "Chưa xác nhận được việc hủy lời mời", Toast.LENGTH_SHORT).show()
+                                            com.locket.app.ui.components.reportFailure("Chưa xác nhận được việc hủy lời mời")
                                         }
                                     } finally {
                                         cancelling.remove(request.uid)
@@ -528,7 +528,7 @@ fun FriendsScreen(
                                             if (outbox?.stale == true) outboxRefresh++
                                             Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
                                         } else {
-                                            Toast.makeText(context, "Lỗi kết bạn: ${res.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                                            com.locket.app.ui.components.reportFailure("Lỗi kết bạn: ${res.exceptionOrNull()?.message}")
                                         }
                                     }
                                 },
@@ -646,7 +646,7 @@ fun FriendsScreen(
                         IconButton(
                             onClick = {
                                 viewModel.removeFriend(friend.uid, onError = { error ->
-                                    Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                                    com.locket.app.ui.components.reportFailure(error)
                                 }) {
                                     Toast.makeText(context, "Đã xóa ${friend.displayName}", Toast.LENGTH_SHORT).show()
                                 }
