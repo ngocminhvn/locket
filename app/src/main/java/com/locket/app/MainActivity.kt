@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
                 // Widget mo app dung man Home: intent extra "open_home" (LocketWidgetUpdater).
                 val openHome = intent.getBooleanExtra("open_home", false)
                 var currentScreen by remember { mutableStateOf(if (isLoggedIn) (if (intent.getBooleanExtra("open_chat", false)) "chat" else if (openHome) "feed" else "camera") else "welcome") }
-                var showFriendsModal by remember { mutableStateOf(false) }
+                var showFriendsScreen by remember { mutableStateOf(false) }
                 var showProfileScreen by remember { mutableStateOf(false) }
                 var selectedGridIndex by remember { mutableStateOf(0) }
                 var widgetHomeGeneration by remember { mutableIntStateOf(0) }
@@ -212,12 +212,12 @@ class MainActivity : ComponentActivity() {
                         return@LaunchedEffect
                     }
                     showProfileScreen = false
-                    showFriendsModal = false
+                    showFriendsScreen = false
                     activeChatFriend = null
                     viewModel.closeChat()
                     when (route.type) {
                         "friend-request" -> {
-                            showFriendsModal = true
+                            showFriendsScreen = true
                             viewModel.refreshIncomingFriendRequests()
                         }
                         "chat-message" -> {
@@ -256,7 +256,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(notificationRequest) {
                     if (notificationRequest > 0 && isLoggedIn) {
                         showProfileScreen = false
-                        showFriendsModal = false
+                        showFriendsScreen = false
                         activeChatFriend = null
                         viewModel.closeChat()
                         currentScreen = "chat"
@@ -268,7 +268,7 @@ class MainActivity : ComponentActivity() {
                     val request = widgetRequest ?: return@LaunchedEffect
                     if (!isLoggedIn) { widgetHomeRequest.value = null; return@LaunchedEffect }
                     showProfileScreen = false
-                    showFriendsModal = false
+                    showFriendsScreen = false
                     activeChatFriend = null
                     homeTabSwipeEnabled = true
                     viewModel.closeChat()
@@ -303,17 +303,19 @@ class MainActivity : ComponentActivity() {
                 // Back normally. HomePagerScreen handles feed pages itself;
                 // child dialogs and camera review keep their own Back priority.
                 BackHandler(
-                    enabled = showProfileScreen || showFriendsModal ||
+                    enabled = showProfileScreen || showFriendsScreen ||
                         currentScreen == "login" ||
                         (isLoggedIn && currentScreen !in listOf("camera", "feed", "welcome"))
                 ) {
                     if (!isLoggedIn) {
                         showProfileScreen = false
-                        showFriendsModal = false
+                        showFriendsScreen = false
                         currentScreen = "welcome"
+                    } else if (showFriendsScreen && !showProfileScreen) {
+                        showFriendsScreen = false
                     } else {
                         showProfileScreen = false
-                        showFriendsModal = false
+                        showFriendsScreen = false
                         activeChatFriend = null
                         selectedGridIndex = 0
                         homeTabSwipeEnabled = true
@@ -340,10 +342,10 @@ class MainActivity : ComponentActivity() {
                                 onBack = { showProfileScreen = false }
                             )
                         }
-                        showFriendsModal -> {
+                        showFriendsScreen -> {
                             FriendsScreen(
                                 viewModel = viewModel,
-                                onClose = { showFriendsModal = false }
+                                onBack = { showFriendsScreen = false }
                             )
                         }
                         currentScreen in listOf("history", "camera", "feed", "grid", "chat") -> {
@@ -436,7 +438,7 @@ class MainActivity : ComponentActivity() {
                                             onSpeakerClick = { if (!pager.isScrollInProgress && profile.uid.isNotBlank()) rollcallOpen = true },
                                             onTitleClick = { if (!pager.isScrollInProgress) {
                                                 if (isGrid || homeVerticalProgress >= 0.999f) {
-                                                    if (feedChrome) homeFilterOpen = !homeFilterOpen else showFriendsModal = true
+                                                    if (feedChrome) homeFilterOpen = !homeFilterOpen else showFriendsScreen = true
                                                 }
                                             } },
                                             dropdownExpanded = homeFilterOpen,
@@ -563,7 +565,7 @@ class MainActivity : ComponentActivity() {
                                                     if (destination == "profile") showProfileScreen = true
                                                     else currentScreen = destination
                                                 },
-                                                onOpenFriends = { showFriendsModal = true },
+                                                onOpenFriends = { showFriendsScreen = true },
                                                 onOpenProfile = { showProfileScreen = true },
                                                 onTabSwipeEnabledChange = { enabled ->
                                                     if (pager.settledPage == 1 || pager.currentPage == 1) homeTabSwipeEnabled = enabled

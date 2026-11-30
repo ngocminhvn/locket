@@ -93,6 +93,41 @@ internal fun Modifier.locketHeaderTransition(progress: () -> Float): Modifier = 
     scaleY = scaleX
 }
 
+/** Standalone back action; the caller owns its position and navigation. */
+@Composable
+fun LocketBackButton(
+    onClick: () -> Unit,
+    adaptiveBackground: Boolean = true,
+    containerProgress: () -> Float = { 1f },
+    iconProgress: () -> Float = { 1f }
+) {
+    LocketLeadingAction(onClick, adaptiveBackground, containerProgress, iconProgress) {
+        Icon(Icons.Default.ArrowBack, "Quay lại", tint = Color.White, modifier = Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun LocketLeadingAction(
+    onClick: () -> Unit,
+    adaptiveBackground: Boolean,
+    containerProgress: () -> Float,
+    iconProgress: () -> Float,
+    icon: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier.size(46.dp)
+            .locketHeaderTransition(containerProgress)
+            .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
+                else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.size(26.dp).locketIconFadeThrough(iconProgress), contentAlignment = Alignment.Center) {
+            icon()
+        }
+    }
+}
+
 @Composable
 fun LocketTopBar(
     title: String = "Bạn bè",
@@ -118,21 +153,16 @@ fun LocketTopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Leading action: back on feed/grid, speaker on camera.
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .locketHeaderTransition(leadingContainerProgress)
-                .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
-                    else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
-                .clickable(onClick = onLeadingBack ?: onSpeakerClick),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(Modifier.size(26.dp).locketIconFadeThrough(leadingIconProgress), contentAlignment = Alignment.Center) {
-                if (onLeadingBack != null) {
-                    Icon(Icons.Default.ArrowBack, "Quay lại", tint = Color.White, modifier = Modifier.fillMaxSize())
-                } else {
-                    ReferenceIcon(ReferenceGlyph.Horn, "Rollcall", Color.White, Modifier.fillMaxSize())
-                }
+        if (onLeadingBack != null) {
+            LocketBackButton(
+                onClick = onLeadingBack,
+                adaptiveBackground = adaptiveBackground,
+                containerProgress = leadingContainerProgress,
+                iconProgress = leadingIconProgress
+            )
+        } else {
+            LocketLeadingAction(onSpeakerClick, adaptiveBackground, leadingContainerProgress, leadingIconProgress) {
+                ReferenceIcon(ReferenceGlyph.Horn, "Rollcall", Color.White, Modifier.fillMaxSize())
             }
         }
 
