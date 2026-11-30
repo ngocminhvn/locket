@@ -813,6 +813,7 @@ fun CameraScreen(
         }
         val ownStreak = cameraStreak
         val groups by produceState<List<MomentRecipientGroup>>(emptyList(), currentUser.uid) {
+            value = emptyList()
             val owner = currentUser.uid
             if (owner.isBlank()) return@produceState
             val args = com.google.gson.JsonObject().apply {
@@ -822,7 +823,7 @@ fun CameraScreen(
             viewModel.apiClient.groupCall("getGroupsState", args, owner).onSuccess { data ->
                 fun com.google.gson.JsonObject.string(key: String): String? = get(key)
                     ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
-                value = data.get("groups")?.takeIf { it.isJsonArray }?.asJsonArray.orEmpty()
+                value = (data.get("groups")?.takeIf { it.isJsonArray }?.asJsonArray ?: com.google.gson.JsonArray())
                     .mapNotNull { element ->
                         val row = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
                         val id = row.string("id") ?: return@mapNotNull null
