@@ -944,6 +944,30 @@ class LocketViewModel(
         finally { if (activeAccount(account)) _feedLoading.value = false }
     }
 
+    /** Hydrate the tapped widget's trusted local snapshot before opening the pager.
+     * The widget refresh already fetched this row, so no duplicate network call
+     * is needed on the normal path. Deleted/hidden rows remain excluded.
+     */
+    internal suspend fun prepareWidgetOpen(owner: String, targetId: String?, snapshot: Moment?): String? {
+        cacheReady.await()
+        cacheClearJob?.join()
+        if (!activeAccount(owner)) return null
+        if (targetId.isNullOrBlank()) {
+            refreshFeedNow(owner, force = true)
+            return _moments.value.firstOrNull()?.id
+        }
+        if (targetId in deletedMomentIds) return null
+        if (_moments.value.none { it.id == targetId }) {
+            val candidate = snapshot?.takeIf { it.id == targetId && it.userUid !in hiddenFriendUids }
+                ?: cache.momentsByIds(listOf(targetId))[targetId]
+            if (candidate != null && activeAccount(owner)) {
+                mergeMoments(owner, listOf(candidate), live = true)
+            }
+        }
+        if (_moments.value.none { it.id == targetId }) refreshFeedNow(owner, force = true)
+        return targetId.takeIf { activeAccount(owner) && _moments.value.any { row -> row.id == it } }
+    }
+
     fun refreshFeed() {
         val account = sessionManager.currentUser.uid
         if (account.isNotBlank() && activeAccount(account) && feedRefreshJob?.isActive != true) {
