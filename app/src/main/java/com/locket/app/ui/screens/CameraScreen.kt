@@ -61,12 +61,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -478,8 +483,11 @@ fun CameraScreen(
         val startedAt = recordingStartedAt
         if (startedAt == 0L) return@LaunchedEffect
         while (true) {
-            recordingElapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceIn(0L, MomentVideoLimits.MAX_DURATION_MS)
-            delay(50)
+            withFrameNanos {
+                recordingElapsedMs = (SystemClock.elapsedRealtime() - startedAt)
+                    .coerceIn(0L, MomentVideoLimits.MAX_DURATION_MS)
+            }
+            if (recordingElapsedMs >= MomentVideoLimits.MAX_DURATION_MS) break
         }
     }
 
@@ -1181,23 +1189,15 @@ fun CameraScreen(
                     }
                 }
 
-                // Keep zoom at the bottom; move the recording status out of its way.
+                // Follow the exact rounded preview edge, starting at twelve o'clock.
+                // The recorder owns the duration and size limits; this is visual feedback only.
                 if (recording != null || holdingShutter) {
-                    Row(
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
-                            .clip(RoundedCornerShape(24.dp)).background(LocketPillBg)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(Modifier.size(9.dp).background(LocketRed, CircleShape))
-                        Text(
-                            text = if (recordingStartedAt == 0L) "Đang chuẩn bị..." else
-                                java.lang.String.format(java.util.Locale.ROOT, "%d.%d s",
-                                    recordingElapsedMs / 1000, recordingElapsedMs / 100 % 10),
-                            color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Box(Modifier.matchParentSize().recordingPreviewProgress(
+                        progress = {
+                            if (recordingStartedAt == 0L) 0f
+                            else (recordingElapsedMs.toFloat() / MomentVideoLimits.MAX_DURATION_MS).coerceIn(0f, 1f)
+                        }
+                    ))
                 }
                 }
             }
@@ -1315,6 +1315,47 @@ fun CameraScreen(
                 ReviewChromeFade(visible = !editingCaption) {
                     review.recipients()
                 }
+            }
+        }
+    }
+}
+
+/** Cached rounded-square perimeter; progress reads state in the draw phase only. */
+private fun Modifier.recordingPreviewProgress(progress: () -> Float): Modifier = drawWithCache {
+    val strokeWidth = 4.dp.toPx()
+    val inset = strokeWidth / 2f + 0.5.dp.toPx()
+    val left = inset
+    val top = inset
+    val right = size.width - inset
+    val bottom = size.height - inset
+    val radius = (48.dp.toPx() - inset).coerceAtLeast(0f)
+        .coerceAtMost(minOf(right - left, bottom - top).coerceAtLeast(0f) / 2f)
+    val centerX = size.width / 2f
+    val perimeter = Path().apply {
+        moveTo(centerX, top)
+        lineTo(right - radius, top)
+        arcTo(Rect(right - 2 * radius, top, right, top + 2 * radius), -90f, 90f, false)
+        lineTo(right, bottom - radius)
+        arcTo(Rect(right - 2 * radius, bottom - 2 * radius, right, bottom), 0f, 90f, false)
+        lineTo(left + radius, bottom)
+        arcTo(Rect(left, bottom - 2 * radius, left + 2 * radius, bottom), 90f, 90f, false)
+        lineTo(left, top + radius)
+        arcTo(Rect(left, top, left + 2 * radius, top + 2 * radius), 180f, 90f, false)
+        lineTo(centerX, top)
+        close()
+    }
+    val measure = PathMeasure().apply { setPath(perimeter, false) }
+    val segment = Path()
+    val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+    onDrawBehind {
+        val fraction = progress().coerceIn(0f, 1f)
+        drawPath(perimeter, color = LocketYellow.copy(alpha = 0.22f), style = stroke)
+        if (fraction >= 1f) {
+            drawPath(perimeter, color = LocketYellow, style = stroke)
+        } else if (fraction > 0f) {
+            segment.reset()
+            if (measure.getSegment(0f, measure.length * fraction, segment, true)) {
+                drawPath(segment, color = LocketYellow, style = stroke)
             }
         }
     }
