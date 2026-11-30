@@ -1,0 +1,376 @@
+{
+  "alpha_1080.png": {
+    "bytes": 47103,
+    "dimensions": [
+      1080,
+      1080
+    ],
+    "kind": "synthetic/alpha",
+    "note": "RGBA gradient alpha + transparent circle + opaque square 1080x1080",
+    "seed": 7,
+    "sha256": "e623befcc03f22a87b4c4f84eba99b0c36d4303755f2a723218355c3972d80ac"
+  },
+  "checker_1080.png": {
+    "bytes": 7537,
+    "dimensions": [
+      1080,
+      1080
+    ],
+    "kind": "synthetic/checkerboard",
+    "note": "8px black/white checkerboard 1080x1080",
+    "seed": 0,
+    "sha256": "08c6cb76a45e9469f59e5dec125253539b02a677e08da6ab2b4a7768d25fa3a7"
+  },
+  "exif_mirror.jpg": {
+    "bytes": 33694,
+    "dimensions": [
+      1600,
+      1200
+    ],
+    "kind": "exif/orientation-2",
+    "note": "stored 1600x1200, EXIF orientation 2 (flip horizontal)",
+    "seed": 0,
+    "sha256": "8113d9dc2b89da6b07f4e641a0d8c95f80badd92f85bfb881761006e2261adb6"
+  },
+  "exif_rot90.jpg": {
+    "bytes": 33694,
+    "dimensions": [
+      1600,
+      1200
+    ],
+    "kind": "exif/orientation-6",
+    "note": "stored 1600x1200, EXIF orientation 6 (rotate 90 CW)",
+    "seed": 0,
+    "sha256": "fe49257a0d78be39803aebe3f531847050231346c0ceb83c3c8787a3626a4ddb"
+  },
+  "flat_1080.png": {
+    "bytes": 5895,
+    "dimensions": [
+      1080,
+      1080
+    ],
+    "kind": "synthetic/flat",
+    "note": "solid color 1080x1080",
+    "seed": 0,
+    "sha256": "d0546e0864e792bc4fb38e259bb09985130ca9028bd3bf5e778f4a51a75a94e4"
+  },
+  "gradient_1080.png": {
+    "bytes": 39831,
+    "dimensions": [
+      1080,
+      1080
+    ],
+    "kind": "synthetic/gradient",
+    "note": "linear RGB gradient 1080x1080",
+    "seed": 0,
+    "sha256": "315ab5c02201c1196e6256055656aa600f2e1535bac4c8f8d4543d0fd76b6632"
+  },
+  "gradient_1440.png": {
+    "bytes": 91433,
+    "dimensions": [
+      1440,
+      1440
+    ],
+    "kind": "synthetic/gradient",
+    "note": "linear RGB gradient 1440x1440",
+    "seed": 0,
+    "sha256": "34c643329b2e57358304f098c526c0e1971e16826f1a31cc3b00d55a6d840f4c"
+  },
+  "gradient_2048.png": {
+    "bytes": 80743,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "synthetic/gradient",
+    "note": "linear RGB gradient 2048x2048",
+    "seed": 0,
+    "sha256": "6240da5a74158844aaafae0da345969fd9ac83678ccdaa488a3fcea121dc1c06"
+  },
+  "gradient_2160.png": {
+    "bytes": 101360,
+    "dimensions": [
+      2160,
+      2160
+    ],
+    "kind": "synthetic/gradient",
+    "note": "linear RGB gradient 2160x2160",
+    "seed": 0,
+    "sha256": "f598d17cc652490ce522202e7d17463b9b017eb70586e9872c28fe099cecfd8f"
+  },
+  "gradient_4096.png": {
+    "bytes": 344385,
+    "dimensions": [
+      4096,
+      4096
+    ],
+    "kind": "synthetic/gradient",
+    "note": "linear RGB gradient 4096x4096",
+    "seed": 0,
+    "sha256": "2a26e5522763bfd15170d38404041b892ebfd18279777fae764d8536bb76c489"
+  },
+  "gradient_720.png": {
+    "bytes": 26370,
+    "dimensions": [
+      720,
+      720
+    ],
+    "kind": "synthetic/gradient",
+    "note": "linear RGB gradient 720x720",
+    "seed": 0,
+    "sha256": "47d3d9853b8f59093b044279bcf0192e19d941fabb0ec968d167d228332b98ee"
+  },
+  "landscape_1600x1200.png": {
+    "bytes": 3728946,
+    "dimensions": [
+      1600,
+      1200
+    ],
+    "kind": "synthetic/photo-like",
+    "note": "1600x1200 landscape (center square crop expected)",
+    "seed": 99,
+    "sha256": "c7e7b8b755e7f183c435e365585e600ab6b626a11308ac0bd30b6f5754b34865"
+  },
+  "noise_1080.png": {
+    "bytes": 3505206,
+    "dimensions": [
+      1080,
+      1080
+    ],
+    "kind": "synthetic/noise",
+    "note": "uniform random RGB noise seed=42 1080x1080",
+    "seed": 42,
+    "sha256": "e390d36de3862232fff4f1fec4a9c59324989dd78d63a53d375f06a8cc6697aa"
+  },
+  "noise_1440.png": {
+    "bytes": 6231033,
+    "dimensions": [
+      1440,
+      1440
+    ],
+    "kind": "synthetic/noise",
+    "note": "uniform random RGB noise seed=42 1440x1440",
+    "seed": 42,
+    "sha256": "12a0d4687d5303de2e58d0aca82c44ca59f38572afb695a2418f8ff4926e51ba"
+  },
+  "noise_2048.png": {
+    "bytes": 12598418,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "synthetic/noise",
+    "note": "uniform random RGB noise seed=42 2048x2048",
+    "seed": 42,
+    "sha256": "283a656827af9065cad88afc6b5224306122de40e43ac2eca2dd7a2ac1e3ca2b"
+  },
+  "noise_2160.png": {
+    "bytes": 14012887,
+    "dimensions": [
+      2160,
+      2160
+    ],
+    "kind": "synthetic/noise",
+    "note": "uniform random RGB noise seed=42 2160x2160",
+    "seed": 42,
+    "sha256": "c13a0300486c9469c255c509bb22c40b985adfb26aa7a86d36f0532bad3a1b59"
+  },
+  "noise_4096.png": {
+    "bytes": 50361884,
+    "dimensions": [
+      4096,
+      4096
+    ],
+    "kind": "synthetic/noise",
+    "note": "uniform random RGB noise seed=42 4096x4096",
+    "seed": 42,
+    "sha256": "072f1987ab1a1d117a9f58956b0f1f6e640f407a4ab227d0a9ae650f66a28f70"
+  },
+  "noise_720.png": {
+    "bytes": 1558120,
+    "dimensions": [
+      720,
+      720
+    ],
+    "kind": "synthetic/noise",
+    "note": "uniform random RGB noise seed=42 720x720",
+    "seed": 42,
+    "sha256": "40bc2fa2e3c749045949eeecaada2ade948707c55a0abeade5f6e156052e3afe"
+  },
+  "passthrough_big.jpg": {
+    "bytes": 4919706,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "passthrough/big",
+    "note": "noisy JPEG, expected >= 1,048,576 B, must NOT passthrough",
+    "seed": 42,
+    "sha256": "0d44cd1832607bfcdf44c59ea32289e60505a2d0a3c6ec25b0bf1e445bcd61f6"
+  },
+  "passthrough_small.jpg": {
+    "bytes": 102322,
+    "dimensions": [
+      1080,
+      1080
+    ],
+    "kind": "passthrough/small",
+    "note": "JPEG < 1,048,576 B, must be eligible for byte passthrough",
+    "seed": 5,
+    "sha256": "592264851bcb3e257ba0626322b0083f972e0f4323a248f9a990b248e64a77c9"
+  },
+  "photo_like_1080.png": {
+    "bytes": 1951408,
+    "dimensions": [
+      1080,
+      1080
+    ],
+    "kind": "synthetic/photo-like",
+    "note": "procedural photo-like scene 1080x1080",
+    "seed": 1234,
+    "sha256": "d87efcfd1258bec2b7abd730141f1a7a0607704492299b11119d8d63cd31ec9e"
+  },
+  "photo_like_2048.png": {
+    "bytes": 7002947,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "synthetic/photo-like",
+    "note": "procedural photo-like scene 2048x2048",
+    "seed": 1234,
+    "sha256": "a21fb22fb80b4ef2a068327865716d0a156734221cedc745c22b5ab5ade0992b"
+  },
+  "picsum_1011.jpg": {
+    "bytes": 252736,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/portrait",
+    "note": "Picsum photo id 1011: woman on a lake (portrait-ish). Source: https://picsum.photos/id/1011/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "3c539f457b05caa9b613c35a013fde2df93bc44a06a2eae3c0c2efdf3f886580"
+  },
+  "picsum_1015.jpg": {
+    "bytes": 666161,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/landscape",
+    "note": "Picsum photo id 1015: river valley landscape. Source: https://picsum.photos/id/1015/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "e11771ef4a8bf1aa0babaa50126288ed8943bc623ac07b0390ebde38e8a976ea"
+  },
+  "picsum_1016.jpg": {
+    "bytes": 685450,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/landscape",
+    "note": "Picsum photo id 1016: canyon landscape. Source: https://picsum.photos/id/1016/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "105a8196934926c568584d708b1da73fbb12e0f636cdc3997e0292f6d4613c6b"
+  },
+  "picsum_1018.jpg": {
+    "bytes": 471565,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/landscape",
+    "note": "Picsum photo id 1018: mountain lake landscape. Source: https://picsum.photos/id/1018/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "955f3cc17e8f074c873624af9677ab9274edc9fe1fd18576c4b21b29e3dba3aa"
+  },
+  "picsum_1025.jpg": {
+    "bytes": 585867,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/portrait",
+    "note": "Picsum photo id 1025: pug dog portrait. Source: https://picsum.photos/id/1025/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "0750afc0f61e16f464b7331845efca72a2156cf462fc1bb9bd4e3cb32afce362"
+  },
+  "picsum_1029.jpg": {
+    "bytes": 631626,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/low-light",
+    "note": "Picsum photo id 1029: city skyline at dusk (low-light). Source: https://picsum.photos/id/1029/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "dbfcf5070fb45617e145628824e3e1faefc47d47b8921337989152a8329b54bc"
+  },
+  "picsum_1035.jpg": {
+    "bytes": 346393,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/landscape",
+    "note": "Picsum photo id 1035 by Jared Erondu (https://unsplash.com/photos/j4PaE7E2_Ws). Source: https://picsum.photos/id/1035/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "ced46b8a2b544d2fc8ec378b04cfab4397eaef337a630734dd1834344aee9eea"
+  },
+  "picsum_1043.jpg": {
+    "bytes": 931483,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/landscape",
+    "note": "Picsum photo id 1043 by Christian Joudrey (https://unsplash.com/photos/mWRR1xj95hg). Source: https://picsum.photos/id/1043/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "ec6dd9923de21859de8846030b8b9df0da323d1e20d79ba1cc61037aafa5437f"
+  },
+  "picsum_1074.jpg": {
+    "bytes": 504742,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/animal portrait",
+    "note": "Picsum photo id 1074 by Samuel Scrimshaw (https://unsplash.com/photos/sseiVD2XsOk). Source: https://picsum.photos/id/1074/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "5e8e20f9ef10be78cc4b61c33e4ab813ce0ab1c4acbefdd5975a7a838a7daf45"
+  },
+  "picsum_1080.jpg": {
+    "bytes": 602859,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/foliage/texture",
+    "note": "Picsum photo id 1080: strawberries (foliage/texture detail). Source: https://picsum.photos/id/1080/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "e722ecca69b09aa3ab2ef6ce61366b18d4010abc37d5f030312486b2d1131024"
+  },
+  "picsum_1084.jpg": {
+    "bytes": 475938,
+    "dimensions": [
+      2048,
+      2048
+    ],
+    "kind": "realistic/animal/texture",
+    "note": "Picsum photo id 1084 by Jay Ruzesky (https://unsplash.com/photos/h13Y8vyIXNU). Source: https://picsum.photos/id/1084/2048/2048 (Unsplash-sourced, Unsplash License: free to use). Downloaded 2026-11-30.",
+    "seed": null,
+    "sha256": "0e6668e3f2476fa40ba6cb5a8abf10507664c448f4df289e8d54f0e8f24abf37"
+  },
+  "portrait_1200x1600.png": {
+    "bytes": 3727204,
+    "dimensions": [
+      1200,
+      1600
+    ],
+    "kind": "synthetic/photo-like",
+    "note": "1200x1600 portrait (center square crop expected)",
+    "seed": 99,
+    "sha256": "843ca25f2e86c00deaf035f5212d8544a03f32e682e57ef624b6e799ff7d01f5"
+  }
+}

@@ -1,0 +1,16 @@
+run started: 2026-11-30T15:28:53Z
+rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo: cargo 1.100.0 (3acc79c0c 2026-11-05)
+libwebp: 1.3.2-0.4build3
+cpu: AMD EPYC 9D25 126-Core Processor
+mem: MemTotal:        8124612 kB
+nproc: 4
+=== plan 1080 started 2026-11-30T15:28:54Z ===
+./run_all.sh: line 18:  1939 Killed                  "$BIN" --images-dir images --out results $mode --plan "$plan" > "results/plan-$plan.log" 2>&1
+[bench] image photo_like_1080.png (1080x1080 -> square 1080), orientation=1
+[bench] image picsum_1011.jpg (2048x2048 -> square 2048), orientation=1
+[bench] image picsum_1025.jpg (2048x2048 -> square 2048), orientation=1
+=== plan 1080 finished 2026-11-30T16:44:56Z rc=137 ===
+ERROR: plan 1080 failed (rc=137); stopping.
+./run_all.sh: line 29: syntax error near unexpected token `)'
+./run_all.sh: line 29: `H%M%SZ).log"'
