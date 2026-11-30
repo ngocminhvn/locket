@@ -187,13 +187,11 @@ fun LocketTopBar(
 
 @Composable
 fun LocketProfileAvatar(avatarUrl: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? com.locket.app.LocketApplication
+    val user = app?.sessionManager?.currentUser
     Box(modifier.size(46.dp).clip(CircleShape).background(LocketAvatarBg)
         .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        if (avatarUrl.isNotBlank()) {
-            AvatarAsyncImage(avatarUrl, "Hồ sơ", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else {
-            Icon(Icons.Default.Person, "Hồ sơ", tint = Color.White, modifier = Modifier.size(24.dp))
-        }
+        AvatarAsyncImage(avatarUrl, "Hồ sơ", Modifier.fillMaxSize(), name = user?.let { it.displayName.ifBlank { it.username } }.orEmpty())
     }
 }
 
@@ -454,21 +452,7 @@ fun FriendFilterSheet(
                                 .background(LocketAvatarBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (friend.avatarUrl.isNotBlank()) {
-                                AvatarAsyncImage(
-                                    model = friend.avatarUrl,
-                                    contentDescription = friend.displayName,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Person,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
+                            AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username })
                         }
 
                         Spacer(modifier = Modifier.width(16.dp))

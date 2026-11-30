@@ -165,8 +165,7 @@ fun FriendsScreen(
                             .background(LocketAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Person, null, tint = Color.White)
-                        if (sUser.profilePictureUrl.isNotBlank()) AvatarAsyncImage(sUser.profilePictureUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        AvatarAsyncImage(sUser.profilePictureUrl, null, Modifier.fillMaxSize(), name = sUser.displayName.ifBlank { sUser.username })
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -315,9 +314,6 @@ fun FriendsScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     incomingRequests.forEach { request ->
-                        val initials = request.displayName.ifBlank { request.username }.trim()
-                            .split(Regex("\\s+")).filter { it.isNotBlank() }.take(2)
-                            .joinToString("") { it.take(1).uppercase() }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -331,18 +327,7 @@ fun FriendsScreen(
                                     .background(LocketAvatarBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (request.avatarUrl.isNotBlank()) {
-                                    AvatarAsyncImage(
-                                        model = request.avatarUrl,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                } else if (initials.isNotEmpty()) {
-                                    Text(initials, color = LocketTextDim, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                } else {
-                                    Icon(Icons.Default.Person, null, tint = LocketTextDim, modifier = Modifier.size(24.dp))
-                                }
+                                AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), name = request.displayName.ifBlank { request.username })
                             }
 
                             Spacer(modifier = Modifier.width(14.dp))
@@ -437,21 +422,7 @@ fun FriendsScreen(
                                     .border(2.dp, LocketYellow, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (rec.avatarUrl.isNotBlank()) {
-                                    AvatarAsyncImage(
-                                        model = rec.avatarUrl,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Person,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
+                                AvatarAsyncImage(rec.avatarUrl, null, Modifier.fillMaxSize(), name = rec.displayName.ifBlank { rec.username })
                             }
 
                             Spacer(modifier = Modifier.width(14.dp))
@@ -569,21 +540,7 @@ fun FriendsScreen(
                                     .border(2.dp, LocketYellow, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (friend.avatarUrl.isNotBlank()) {
-                                    AvatarAsyncImage(
-                                        model = friend.avatarUrl,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Person,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
+                                AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username })
                             }
                             Box(
                                 modifier = Modifier

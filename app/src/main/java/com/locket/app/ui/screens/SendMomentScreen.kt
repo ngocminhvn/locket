@@ -116,6 +116,7 @@ internal fun rememberMomentReviewSlots(
     friends: List<Friend>,
     selfUid: String,
     selfAvatarUrl: String,
+    selfAvatarName: String,
     replyToFriend: Friend?,
     streak: Int,
     isPosting: Boolean,
@@ -568,7 +569,7 @@ internal fun rememberMomentReviewSlots(
                     }
                 }
                 if (selfUid.isNotBlank()) item(key = "self-recipient") {
-                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth) {
+                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth, avatarName = selfAvatarName) {
                         sendAll = false
                         selfOnly = true
                         selected = emptySet()
@@ -812,7 +813,7 @@ private fun ReviewRatingSelector(rating: Float, enabled: Boolean, onRatingChange
 @Composable
 private fun RecipientAvatar(
     name: String, avatar: String, selected: Boolean, all: Boolean, enabled: Boolean,
-    itemWidth: androidx.compose.ui.unit.Dp, onClick: () -> Unit
+    itemWidth: androidx.compose.ui.unit.Dp, avatarName: String = name, onClick: () -> Unit
 ) {
     val shortName = if (all) name else name.trim().substringBefore(' ')
     // Warm, pale selection highlight and neutral translucent surfaces like the reference.
@@ -825,8 +826,8 @@ private fun RecipientAvatar(
                     if (selected) selectionColor else Color.White.copy(alpha = 0.20f), CircleShape)
                 .padding(if (selected) 4.dp else 3.dp)
                 .clip(CircleShape).background(Color.White.copy(alpha = if (selected) 0.25f else 0.12f)), contentAlignment = Alignment.Center) {
-                if (avatar.isNotBlank() && !all) AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Icon(if (all) Icons.Default.People else Icons.Default.Person, null, tint = Color.White,
+                if (!all) AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = avatarName)
+                else Icon(Icons.Default.People, null, tint = Color.White,
                     modifier = Modifier.size(if (selected) 18.dp else 16.dp))
             }
         }

@@ -398,7 +398,7 @@ fun ChatDetailScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
-                                                    ChatAvatar(ownerAvatar, 24)
+                                                    ChatAvatar(ownerAvatar, 24, ownerName)
                                                     Text(
                                                         text = ownerName,
                                                         color = Color.White,
@@ -434,7 +434,7 @@ fun ChatDetailScreen(
                                         verticalAlignment = Alignment.Bottom,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        ChatAvatar(friend.avatarUrl, 32)
+                                        ChatAvatar(friend.avatarUrl, 32, friend.displayName.ifBlank { friend.username })
                                         MessageBubble(msg = msg, bubbleColor = bubbleColor, sentColor = sentColor,
                                             modifier = Modifier.weight(1f), onBounds = { messageBounds[msg.id] = it }, onLongClick = { openMessageMenu(msg) })
                                     }
@@ -547,21 +547,7 @@ fun ChatDetailScreen(
                         .background(LocketAvatarBg),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (friend.avatarUrl.isNotBlank()) {
-                        AvatarAsyncImage(
-                            model = friend.avatarUrl,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username })
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
@@ -858,13 +844,9 @@ private fun ReactionAnchor(
 }
 
 @Composable
-private fun ChatAvatar(url: String, sizeDp: Int) {
+private fun ChatAvatar(url: String, sizeDp: Int, name: String) {
     Box(Modifier.size(sizeDp.dp).clip(CircleShape).background(LocketAvatarBg), contentAlignment = Alignment.Center) {
-        if (url.isNotBlank()) {
-            AvatarAsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else {
-            Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size((sizeDp * 0.55f).dp))
-        }
+        AvatarAsyncImage(url, null, Modifier.fillMaxSize(), name = name)
     }
 }
 

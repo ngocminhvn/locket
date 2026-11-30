@@ -167,16 +167,7 @@ fun ProfileScreen(
                             .padding(7.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (user.profilePictureUrl.isNotBlank()) {
-                            AvatarAsyncImage(
-                                model = user.profilePictureUrl,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(64.dp))
-                        }
+                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username })
                     }
 
                     if (goldBadgeActive) Box(
@@ -277,11 +268,7 @@ fun ProfileScreen(
                             .padding(4.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (user.profilePictureUrl.isNotBlank()) {
-                            AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        } else {
-                            Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
+                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username })
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -574,21 +561,7 @@ private fun BlockedUsersBottomSheet(
                                     .background(LocketAvatarBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (blocked.avatarUrl.isNotBlank()) {
-                                    AvatarAsyncImage(
-                                        model = blocked.avatarUrl,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Default.Person,
-                                        null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
+                                AvatarAsyncImage(blocked.avatarUrl, null, Modifier.fillMaxSize(), name = blocked.displayName.ifBlank { blocked.username })
                             }
 
                             Spacer(modifier = Modifier.width(12.dp))
@@ -673,7 +646,7 @@ internal fun QrShareBottomSheet(
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { null }
             } else null
-            qrBitmap = withContext(Dispatchers.Default) { generateProfileQrCard(link, avatar) }
+            qrBitmap = withContext(Dispatchers.Default) { generateProfileQrCard(link, avatar ?: com.locket.app.model.AvatarFallback.bitmap(user.displayName.ifBlank { user.username })) }
             renderError = qrBitmap == null
         } finally { rendering = false }
     }

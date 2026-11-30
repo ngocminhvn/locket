@@ -137,23 +137,7 @@ fun ConversationsScreen(
                                 .background(LocketAvatarBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (conv.friend.avatarUrl.isNotBlank()) {
-                                AvatarAsyncImage(
-                                    model = conv.friend.avatarUrl,
-                                    contentDescription = null,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                val initials = conv.friend.displayName.ifBlank { conv.friend.username }
-                                    .split(Regex("\\s+")).filter { it.isNotBlank() }.take(2)
-                                    .joinToString("") { it.take(1).uppercase() }
-                                if (initials.isNotBlank()) {
-                                    Text(initials, color = LocketTextDim, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                } else {
-                                    Icon(Icons.Default.Person, null, tint = LocketTextDim, modifier = Modifier.size(26.dp))
-                                }
-                            }
+                            AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username })
                         }
 
                         Spacer(modifier = Modifier.width(14.dp))

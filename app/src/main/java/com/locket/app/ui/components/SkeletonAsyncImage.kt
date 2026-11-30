@@ -1,5 +1,10 @@
 package com.locket.app.ui.components
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.asImageBitmap
+import com.locket.app.model.AvatarFallback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -89,16 +94,22 @@ internal fun SkeletonAsyncImage(
     )
 }
 
-/** Avatar loading follows the original app: no loading skeleton on a valid URL.
- * The caller provides the circular background and the no-URL fallback.
- * Keep the shared Coil caches and own-avatar file resolution unchanged.
- */
+/** Keep the real image and existing cache policy; show initials underneath until available. */
 @Composable
 internal fun AvatarAsyncImage(
     model: String,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    name: String = contentDescription.orEmpty()
 ) {
-    SkeletonAsyncImage(model, contentDescription, modifier, contentScale = contentScale, showSkeleton = false)
+    val initials = remember(name) { AvatarFallback.initials(name) }
+    val fallback = remember(initials) { AvatarFallback.bitmap(name).asImageBitmap() }
+    Box(modifier) {
+        Image(fallback, contentDescription, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        if (model.isNotBlank()) {
+            SkeletonAsyncImage(model, contentDescription, Modifier.fillMaxSize(),
+                contentScale = contentScale, showSkeleton = false)
+        }
+    }
 }

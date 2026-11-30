@@ -217,7 +217,7 @@ object LocketWidgetUpdater {
             // Only skip successful scheduled renders. Explicit UI/configuration updates
             // still render, and missing images are retried on the next refresh.
             val renderKey = "widget_render:$id"
-            val signature = gson.toJson(listOf("v2", selection, named?.id, named?.thumbnailUrl,
+            val signature = gson.toJson(listOf("v3-avatar", selection, named?.id, named?.thumbnailUrl, named?.userName,
                 named?.caption, named?.overlaysJson, avatarUrl, newCount, side,
                 com.locket.app.ui.screens.AppearancePrefs.frame(context),
                 WidgetFrameRenderer.settings(context),
@@ -303,11 +303,12 @@ object LocketWidgetUpdater {
         views.setViewVisibility(R.id.widget_image, View.VISIBLE)
         views.setViewVisibility(R.id.widget_empty, View.GONE)
 
-        // Same composition at every size: real avatar + caption pill, never a name or time.
-        val avatar = loadBitmap(context, avatarUrl, 192, network)
+        // Same avatar fallback as Compose, even with no profile URL or a failed download.
+        val realAvatar = loadBitmap(context, avatarUrl, 192, network)
+        val avatar = realAvatar ?: com.locket.app.model.AvatarFallback.bitmap(latest.userName)
         val inset = 8f * scale
-        val avatarDp = if (avatar != null) 30f * scale else 0f
-        val gapDp = if (avatar != null) 6f * scale else 0f
+        val avatarDp = 30f * scale
+        val gapDp = 6f * scale
         val caption = WidgetCaptionRenderer.render(context, latest,
             (width - 2 * inset - avatarDp - gapDp).coerceAtLeast(1f), scale,
             photo = bitmap, photoSide = width.toFloat(), left = inset + avatarDp + gapDp,
@@ -329,7 +330,7 @@ object LocketWidgetUpdater {
         } else {
             views.setImageViewResource(R.id.widget_image, R.drawable.image_loading_skeleton)
         }
-        return views to (bitmap != null && (avatarUrl.isBlank() || avatar != null))
+        return views to (bitmap != null && (avatarUrl.isBlank() || realAvatar != null))
     }
 
     private fun buildCountBadge(context: Context, count: Int, scale: Float): Bitmap {

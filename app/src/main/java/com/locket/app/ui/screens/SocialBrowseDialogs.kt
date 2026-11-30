@@ -283,8 +283,7 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
 @Composable
 private fun FriendFace(friend: Friend?, modifier: Modifier) {
     Box(modifier.clip(CircleShape).background(Color.DarkGray), contentAlignment = Alignment.Center) {
-        if (!friend?.avatarUrl.isNullOrBlank()) SkeletonAsyncImage(friend!!.avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(friend?.displayName?.take(1).orEmpty().ifBlank { "?" }, color = Color.White)
+        com.locket.app.ui.components.AvatarAsyncImage(friend?.avatarUrl.orEmpty(), null, Modifier.fillMaxSize(), name = friend?.let { it.displayName.ifBlank { it.username } }.orEmpty())
     }
 }
 

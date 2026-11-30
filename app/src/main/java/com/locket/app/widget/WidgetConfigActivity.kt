@@ -130,11 +130,10 @@ private fun WidgetFriendRow(friend: Friend?, onClick: () -> Unit) {
         Box(Modifier.size(44.dp).clip(CircleShape)
             .background(if (friend == null) LocketYellow else LocketAvatarBg),
             contentAlignment = Alignment.Center) {
-            if (friend != null && friend.avatarUrl.isNotBlank()) {
-                SkeletonAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (friend != null) {
+                com.locket.app.ui.components.AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username })
             } else {
-                Icon(if (friend == null) Icons.Default.People else Icons.Default.Person, null,
-                    tint = if (friend == null) LocketOnYellow else Color.White, modifier = Modifier.size(24.dp))
+                Icon(Icons.Default.People, null, tint = LocketOnYellow, modifier = Modifier.size(24.dp))
             }
         }
         Spacer(Modifier.width(12.dp))

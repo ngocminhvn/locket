@@ -282,21 +282,7 @@ fun HomeMomentScreen(
                             .background(LocketAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (currentMoment.userAvatarUrl.isNotBlank()) {
-                            AvatarAsyncImage(
-                                model = currentMoment.userAvatarUrl,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(), name = currentMoment.userName)
                     }
 
                     Text(
@@ -586,13 +572,7 @@ private fun MomentReplyDialog(
                     modifier = Modifier.padding(bottom = 14.dp)) {
                     Box(Modifier.size(34.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center) {
-                        if (moment.userAvatarUrl.isNotBlank()) {
-                            AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop)
-                        } else {
-                            Icon(Icons.Default.Person, null, tint = Color.White,
-                                modifier = Modifier.size(20.dp))
-                        }
+                        AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(), name = moment.userName)
                     }
                     Column {
                         Text("Replying to", color = Color.White.copy(alpha = 0.60f),
@@ -742,13 +722,6 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
 @Composable
 private fun ViewerAvatar(viewer: Friend, size: Dp) {
     Box(Modifier.size(size).clip(CircleShape).background(LocketAvatarBg), contentAlignment = Alignment.Center) {
-        if (viewer.avatarUrl.isNotBlank()) {
-            AvatarAsyncImage(viewer.avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else {
-            val initials = viewer.displayName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-                .take(2).joinToString("") { it.take(1).uppercase() }
-            if (initials.isNotBlank()) Text(initials, color = Color.LightGray, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            else Icon(Icons.Default.Person, null, tint = Color.LightGray, modifier = Modifier.size(size * 0.55f))
-        }
+        AvatarAsyncImage(viewer.avatarUrl, null, Modifier.fillMaxSize(), name = viewer.displayName.ifBlank { viewer.username })
     }
 }

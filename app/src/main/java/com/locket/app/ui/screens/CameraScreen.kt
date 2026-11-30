@@ -823,6 +823,7 @@ fun CameraScreen(
             friends = friends,
             selfUid = currentUser.uid,
             selfAvatarUrl = currentUser.profilePictureUrl,
+            selfAvatarName = currentUser.displayName.ifBlank { currentUser.username },
             replyToFriend = replyToFriend,
             streak = ownStreak,
             isPosting = persistingUpload,
