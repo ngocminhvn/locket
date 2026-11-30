@@ -2286,7 +2286,7 @@ class LocketApiClient(
                 } else {
                     UploadResult(
                         success = false,
-                        errorMessage = "Upload Storage thất bại (HTTP ${code}): $respStr"
+                        errorMessage = momentResponseDiagnostic("locket-img", code, respStr, "Upload Storage thất bại")
                     )
                 }
             }
@@ -2322,7 +2322,7 @@ class LocketApiClient(
             awaitHttp(request, client) { it.code to it.body.string() }.let { (code, responseBody) ->
                 val body = responseBody
                 if (code !in 200..299) {
-                    UploadResult(false, errorMessage = "Lỗi tải video (HTTP ${code})")
+                    UploadResult(false, errorMessage = momentResponseDiagnostic("locket-video", code, body, "Upload Storage thất bại"))
                 } else {
                     val json = gson.fromJson(body, JsonObject::class.java)
                     val downloadToken = optString(json, "downloadTokens").substringBefore(',')
