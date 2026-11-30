@@ -174,6 +174,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(isLoggedIn) {
                     if (isLoggedIn) com.locket.app.push.PushBridge.schedule(applicationContext)
                     if (!isLoggedIn) {
+                        com.locket.app.ui.components.clearReportedFailures()
                         currentScreen = "welcome"
                         tabStateHolder.removeState("history")
                         tabStateHolder.removeState("chat")
@@ -582,21 +583,16 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (isLoggedIn) uploadFailures.firstOrNull()?.let { failure ->
-                        Surface(
+                        com.locket.app.ui.components.FailureBanner(
+                            title = "Gửi khoảnh khắc thất bại",
+                            message = failure.message,
+                            onDismiss = { viewModel.discardMomentUpload(failure.id) },
+                            onRetry = { viewModel.retryMomentUpload(failure.id) },
+                            warning = if (failure.mayHavePosted) "Kiểm tra lịch sử trước khi gửi lại để tránh đăng trùng." else null,
+                            retryLabel = if (failure.mayHavePosted) "Vẫn thử lại" else "Thử lại",
                             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
-                                .padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
-                            tonalElevation = 6.dp
-                        ) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text("Gửi khoảnh khắc thất bại", fontWeight = FontWeight.Bold)
-                                com.locket.app.ui.components.FailureDetails(failure.message)
-                                if (failure.mayHavePosted) Text("Kiểm tra lịch sử trước khi gửi lại để tránh đăng trùng.")
-                                Row(Modifier.align(Alignment.End)) {
-                                    TextButton(onClick = { viewModel.discardMomentUpload(failure.id) }) { Text("Bỏ") }
-                                    TextButton(onClick = { viewModel.retryMomentUpload(failure.id) }) { Text(if (failure.mayHavePosted) "Vẫn gửi lại" else "Gửi lại") }
-                                }
-                            }
-                        }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
                     }
                 }
                 }
