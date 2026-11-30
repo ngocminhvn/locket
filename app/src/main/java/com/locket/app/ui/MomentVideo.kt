@@ -56,6 +56,11 @@ internal object MomentVideoCache {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
+    @Synchronized
+    internal fun evict(url: String) {
+        if (url.isNotBlank()) cache?.removeResource(url)
+    }
+
     suspend fun prefetch(context: Context, url: String) = suspendCancellableCoroutine<Unit> { continuation ->
         if (url.isBlank()) { continuation.resume(Unit); return@suspendCancellableCoroutine }
         val writerRef = java.util.concurrent.atomic.AtomicReference<CacheWriter?>()
