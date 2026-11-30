@@ -5,7 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
-private val diagnosticGson = GsonBuilder().setPrettyPrinting().create()
+private val diagnosticGson = GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create()
 private const val MAX_DIAGNOSTIC = 16_384
 
 // Never expose bearer credentials, token query strings or common secret keys.
