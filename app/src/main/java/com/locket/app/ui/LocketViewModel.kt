@@ -75,7 +75,23 @@ class LocketViewModel(
     // khi sync/feed/history tai lai truoc khi server lan xong. Xoa la vinh
     // vien tren server; an thi toggle duoc (mo lai se go khoi set khi co
     // thao tac bo an — hien chua co UI bo an).
+    // Persist confirmed local deletions per account so stale REST/cache data
+    // cannot resurrect them after a process restart.
     private val deletedMomentIds = mutableSetOf<String>()
+    private val deletedMediaUrls = mutableSetOf<String>()
+
+    private fun restoreDeletedMomentIds(owner: String) {
+        deletedMomentIds.clear()
+        deletedMomentIds.addAll(readAuxList<String>(owner, "confirmed-deleted-moments",
+            object : com.google.gson.reflect.TypeToken<List<String>>() {}.type))
+        deletedMediaUrls.clear()
+    }
+
+    private fun rememberDeletedMoment(owner: String, id: String) {
+        if (deletedMomentIds.add(id)) {
+            sessionManager.writeAux(owner, "confirmed-deleted-moments", auxGson.toJson(deletedMomentIds.toList()))
+        }
+    }
     private val hiddenFriendUids = mutableSetOf<String>()
 
     private val _moments = MutableStateFlow<List<Moment>>(emptyList())
@@ -463,7 +479,7 @@ class LocketViewModel(
     }
 
     private suspend fun preloadImage(url: String, size: Int, urgent: Boolean = false, photo: Boolean = true): Boolean {
-        if (url.isBlank()) return false
+        if (url.isBlank() || (photo && url in deletedMediaUrls)) return false
         val app = LocketApplication.instance
         suspend fun fetch(): Boolean {
             val request = if (photo) photoRequest(app, url, size).build()
@@ -523,7 +539,7 @@ class LocketViewModel(
             val videos = (-3..3).filter { it != 0 }.mapNotNull {
                 moments.getOrNull(targetIndex + it)?.videoUrl?.takeIf(String::isNotBlank)
             }.distinct()
-            for (url in videos) MomentVideoCache.prefetch(app, url)
+            for (url in videos) if (url !in deletedMediaUrls) MomentVideoCache.prefetch(app, url)
         }
     }
 
@@ -2172,6 +2188,8 @@ class LocketViewModel(
      * deleteGlobally = true: xoa cho moi nguoi (ban be khong xem duoc
      * nua); false: chi xoa khoi lich su cua minh (xem ApiClient).
      */
+    private val deletingMomentIds = mutableSetOf<String>()
+
     fun deleteMoment(
         moment: Moment,
         deleteGlobally: Boolean,
@@ -2183,19 +2201,81 @@ class LocketViewModel(
             onError("Chỉ được xóa ảnh của chính bạn")
             return
         }
+        if (!deletingMomentIds.add(moment.id)) return
         viewModelScope.launch {
-            val res = apiClient.deleteMoment(moment.userUid, moment.id, deleteGlobally)
-            if (!activeAccount(owner)) return@launch
-            if (res.getOrNull() == true) {
+            try {
+                val res = apiClient.deleteMoment(moment.userUid, moment.id, deleteGlobally)
+                if (!activeAccount(owner)) return@launch
+                if (res.getOrNull() != true) {
+                    onError(res.exceptionOrNull()?.message ?: "Lỗi xóa khoảnh khắc")
+                    return@launch
+                }
+                // Server has acknowledged the deletion. Never retry the mutation
+                // just because local storage or a subsequent reload fails.
+                rememberDeletedMoment(owner, moment.id)
+                historyReads.invalidate(emptyList(), setOf(moment.id))
+                val urls = listOfNotNull(moment.thumbnailUrl, moment.videoUrl).filter { it.isNotBlank() }.toSet()
+                deletedMediaUrls.addAll(urls)
+                cancelThumbnailJobs()
+                cancelMomentPrefetch()
                 _momentViewCounts.update { it - moment.id }
                 _momentViewers.update { it - moment.id }
                 _momentViewErrors.update { it - moment.id }
-                deletedMomentIds.add(moment.id)
-                removeMomentsFromCache(owner, setOf(moment.id)) { it.id == moment.id }
-                refreshFeed()
+                _momentViewsLoading.update { it - moment.id }
+                var localError: String? = null
+                try {
+                    removeMomentsFromCache(owner, setOf(moment.id)) { it.id == moment.id }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    localError = e.message ?: e.javaClass.simpleName
+                    // Keep the UI consistent even if writing the local database fails.
+                    momentWriteLock.withLock {
+                        if (activeAccount(owner)) replaceMomentSnapshot(_moments.value.filterNot { it.id == moment.id })
+                    }
+                }
+                if (!activeAccount(owner)) return@launch
+                android.widget.Toast.makeText(LocketApplication.instance,
+                    if (deleteGlobally) "Đã xóa khoảnh khắc cho mọi người" else "Đã xóa khỏi kỷ niệm",
+                    android.widget.Toast.LENGTH_SHORT).show()
                 onSuccess()
-            } else {
-                onError(res.exceptionOrNull()?.message ?: "Lỗi xóa khoảnh khắc")
+                if (localError != null) com.locket.app.ui.components.reportFailure(
+                    "Server đã xác nhận xóa. Không gửi yêu cầu xóa lần nữa.\nLỗi dọn dữ liệu cục bộ: $localError",
+                    "Chưa dọn xong cache")
+                // The active screen no longer references this moment; evict only its
+                // decoded variants and encoded bytes, never clear the entire cache.
+                val app = LocketApplication.instance
+                withContext(Dispatchers.IO) {
+                    val loader = app.imageLoader
+                    val thumbnail = moment.thumbnailUrl
+                    if (thumbnail.isNotBlank()) {
+                        runCatching {
+                            loader.memoryCache?.let { memory ->
+                                memory.keys.filter { key -> key.key == thumbnail ||
+                                    (key.key.startsWith("locket:photo:") && key.key.endsWith(":$thumbnail"))
+                                }.forEach { memory.remove(it) }
+                            }
+                            loader.diskCache?.remove(thumbnail)
+                        }
+                    }
+                    moment.videoUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                        runCatching { MomentVideoCache.evict(url) }
+                    }
+                }
+                if (!activeAccount(owner)) return@launch
+                // Wait behind any in-flight refresh, then force a fresh read.
+                // Preserve the pagination cursors and scroll position.
+                refreshFeedNow(owner, force = true)
+                historyReads.track { outdated ->
+                    val result = apiClient.fetchHistoryPage(ownOnly = true)
+                    if (!activeAccount(owner)) return@track
+                    result.onSuccess { page ->
+                        mergeMoments(owner, page.moments.filter { it.userUid == owner }, outdated = outdated)
+                    }.onFailure { error ->
+                        _ownHistoryError.value = error.message ?: "Không tải lại được kỷ niệm"
+                    }
+                }
+            } finally {
+                deletingMomentIds.remove(moment.id)
             }
         }
     }
@@ -2481,6 +2561,7 @@ class LocketViewModel(
                     email = email
                 )
                 _currentUser.value = sessionManager.currentUser
+                restoreDeletedMomentIds(sessionManager.currentUser.uid)
                 _isLoggedIn.value = true
                 restoreMomentUploads()
                 syncAllData()
@@ -2516,6 +2597,7 @@ class LocketViewModel(
                     uid = res.uid ?: "user_me"
                 )
                 _currentUser.value = sessionManager.currentUser
+                restoreDeletedMomentIds(sessionManager.currentUser.uid)
                 _isLoggedIn.value = true
                 restoreMomentUploads()
                 syncAllData()
@@ -2530,6 +2612,7 @@ class LocketViewModel(
         sessionManager.idToken = idToken
         sessionManager.currentUser = sessionManager.currentUser.copy(uid = uid)
         _currentUser.value = sessionManager.currentUser
+        restoreDeletedMomentIds(sessionManager.currentUser.uid)
         _isLoggedIn.value = true
         restoreMomentUploads()
         syncAllData()
@@ -2643,6 +2726,8 @@ class LocketViewModel(
         _inviteLinkLoading.value = false
         _blockedUsers.value = emptyList()
         deletedMomentIds.clear()
+        deletedMediaUrls.clear()
+        deletingMomentIds.clear()
         hiddenFriendUids.clear()
         replaceMomentSnapshot(emptyList())
         _conversations.value = emptyList()
@@ -2651,6 +2736,7 @@ class LocketViewModel(
     // Run only after all fields, including the persistent upload journal, exist.
     init {
         val startupAccount = sessionManager.currentUser.uid
+        restoreDeletedMomentIds(startupAccount)
         if (_isLoggedIn.value) refreshOwnAvatar(sessionManager.currentUser)
         viewModelScope.launch {
             try {
@@ -2667,9 +2753,10 @@ class LocketViewModel(
                             val page = cache.readMomentPage()
                             if (!activeAccount(startupAccount)) return@withLock
                             cachedFeed.advance(page)
-                            replaceMomentSnapshot(page.rows)
+                            val visible = page.rows.filterNot { it.id in deletedMomentIds }
+                            replaceMomentSnapshot(visible)
                             publishHistoryAvailability()
-                            sessionManager.saveWidgetMoment(startupAccount, page.rows.firstOrNull())
+                            sessionManager.saveWidgetMoment(startupAccount, visible.firstOrNull())
                         }
                         if (activeAccount(startupAccount)) {
                             _friends.value = friendsTask.await()
