@@ -1,1 +1,1 @@
-Build Dev: screen-aware 8-minute widget FCM (85a9597)
+Build Dev: widget exact moment navigation and latest fixes (acea38c)
