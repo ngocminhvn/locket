@@ -146,7 +146,6 @@ internal fun GroupsBrowseDialog(
     var query by remember { mutableStateOf("") }
     var groupName by remember { mutableStateOf("") }
     var message by remember(owner, id) { mutableStateOf("") }
-    var error by remember(owner) { mutableStateOf<String?>(null) }
     var revision by remember(owner) { mutableIntStateOf(0) }
     var busy by remember(owner) { mutableStateOf(false) }
     var deleteCandidate by remember(owner, id) { mutableStateOf<String?>(null) }
@@ -154,7 +153,6 @@ internal fun GroupsBrowseDialog(
     var editNameOpen by remember(owner, id) { mutableStateOf(false) }
     var memberMenuUid by remember(owner, id) { mutableStateOf<String?>(null) }
     var showEmojiSheet by remember { mutableStateOf(false) }
-    var muteError by remember(owner, id) { mutableStateOf<String?>(null) }
     var mutePending by remember(owner, id) { mutableStateOf(false) }
     var cursor by remember(owner, id) { mutableStateOf<Long?>(null) }
 
@@ -186,12 +184,53 @@ internal fun GroupsBrowseDialog(
         }
     }
 
+    fun groupFailure(reason: String?, retry: (() -> Unit)? = null) {
+        com.locket.app.ui.components.reportFailure(reason ?: "Không thực hiện được thao tác nhóm",
+            title = "Thao tác nhóm thất bại", onRetry = retry)
+    }
+
     fun write(endpoint: String, args: JsonObject, done: (JsonObject) -> Unit = {}) {
         if (busy) return
-        busy = true; error = null
+        busy = true
         scope.launch {
-            try { api.groupCall(endpoint, args, owner).onSuccess { done(it); revision++ }.onFailure { error = it.message } }
-            finally { busy = false }
+            try {
+                api.groupCall(endpoint, args, owner).onSuccess { done(it) }
+                    .onFailure { groupFailure(it.message) }
+                // Reconcile even when the acknowledgement is ambiguous.
+                revision++
+            } finally { busy = false }
+        }
+    }
+
+    fun changeMute(active: String, next: Boolean) {
+        if (busy || mutePending || id != active || screen != "info") return
+        mutePending = true
+        busy = true
+        scope.launch {
+            try {
+                api.groupCall("groupChatOp", JsonObject().apply {
+                    addProperty("type", "mute")
+                    addProperty("group_id", active)
+                    addProperty("muted", next)
+                }, owner).onSuccess {
+                    if (id == active) {
+                        groups = groups.map { row ->
+                            if (row.string("id") == active) row.deepCopy().apply { addProperty("muted", next) } else row
+                        }
+                    }
+                }.onFailure { failure ->
+                    groupFailure(failure.message ?: "Không đổi được thông báo nhóm") {
+                        if (id == active && screen == "info" &&
+                            groups.firstOrNull { it.string("id") == active }?.bool("muted") != next) {
+                            changeMute(active, next)
+                        }
+                    }
+                }
+                revision++
+            } finally {
+                mutePending = false
+                busy = false
+            }
         }
     }
 
@@ -211,7 +250,7 @@ internal fun GroupsBrowseDialog(
             }) { data ->
                 val created = data.obj("group")
                 val newId = created?.string("id")
-                if (created == null || newId == null) error = "Chưa xác nhận được nhóm mới; hãy tải lại"
+                if (created == null || newId == null) groupFailure("Chưa xác nhận được nhóm mới; hãy tải lại")
                 else { groups = listOf(created) + groups.filterNot { it.string("id") == newId }; id = newId; message = ""; screen = "chat" }
             }
         } else {
@@ -236,12 +275,12 @@ internal fun GroupsBrowseDialog(
         }
         api.groupCall("getGroupMessages", args, owner).onSuccess { data ->
             if (id != active) return@onSuccess
-            if (data.get("messages")?.isJsonArray != true) { error = "Phản hồi tin nhắn không hợp lệ"; return@onSuccess }
+            if (data.get("messages")?.isJsonArray != true) { groupFailure("Phản hồi tin nhắn không hợp lệ") { revision++ }; return@onSuccess }
             val removed = data.get("removed_message_ids")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }?.toSet().orEmpty()
             records = (data.rows("messages") + records).filter { it.string("id") != null && it.string("id") !in removed }
                 .distinctBy { it.string("id") }.sortedByDescending { it.long("created_at") ?: 0L }
             if (before != null || cursor == null) cursor = data.long("before_timestamp")?.takeIf { before == null || it < before }
-        }.onFailure { error = it.message }
+        }.onFailure { if (id == active) groupFailure(it.message) { revision++ } }
     }
 
     val needsGroupUpdates = !startCreate || id != null
@@ -251,13 +290,13 @@ internal fun GroupsBrowseDialog(
             add("current_group_ids", JsonArray()); addProperty("last_fetched_at", 0)
         }, owner)
         result.onSuccess { data ->
-            if (data.get("groups")?.isJsonArray != true) { error = "Phản hồi nhóm không hợp lệ"; return@onSuccess }
+            if (data.get("groups")?.isJsonArray != true) { groupFailure("Phản hồi nhóm không hợp lệ") { revision++ }; return@onSuccess }
             groups = data.rows("groups").filter { it.string("id") != null && it.rows("users").any { u -> u.string("user_id") == owner } }.sortedByDescending { it.long("last_updated_at") }
             val active = id
             if (active != null && groups.none { it.string("id") == active }) {
                 if (initialGroupId != null) onDismiss() else { id = null; screen = "list" }
             } else if (active != null) loadMessages(active)
-        }.onFailure { error = it.message }
+        }.onFailure { groupFailure(it.message) { revision++ } }
     }
 
     LaunchedEffect(owner, lifecycle, needsGroupUpdates) {
@@ -326,6 +365,7 @@ internal fun GroupsBrowseDialog(
         onDismissRequest = { back() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        com.locket.app.ui.components.FailureHost(priority = 10)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -355,7 +395,6 @@ internal fun GroupsBrowseDialog(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    error?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
                     LazyColumn(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)
@@ -483,11 +522,6 @@ internal fun GroupsBrowseDialog(
                                 )
                             }
                         }
-                    }
-
-                    error?.let {
-                        com.locket.app.ui.components.FailureDetails(it,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     }
 
                     if (screen == "draft") {
@@ -769,6 +803,7 @@ internal fun GroupsBrowseDialog(
                 )
             }
         ) {
+            com.locket.app.ui.components.FailureHost(priority = 20)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -926,31 +961,7 @@ internal fun GroupsBrowseDialog(
                                 onCheckedChange = { next ->
                                     val active = id ?: return@Switch
                                     if (busy || mutePending) return@Switch
-                                    muteError = null
-                                    mutePending = true
-                                    busy = true
-                                    scope.launch {
-                                        try {
-                                            api.groupCall("groupChatOp", JsonObject().apply {
-                                                addProperty("type", "mute")
-                                                addProperty("group_id", active)
-                                                addProperty("muted", next)
-                                            }, owner).onSuccess {
-                                                if (id == active) {
-                                                    groups = groups.map { row ->
-                                                        if (row.string("id") == active) row.deepCopy().apply { addProperty("muted", next) } else row
-                                                    }
-                                                }
-                                            }.onFailure { failure ->
-                                                muteError = failure.message ?: "Không đổi được thông báo nhóm"
-                                            }
-                                            // Reconcile even on failure (the response might have been lost).
-                                            revision++
-                                        } finally {
-                                            mutePending = false
-                                            busy = false
-                                        }
-                                    }
+                                    changeMute(active, next)
                                 },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
@@ -963,10 +974,6 @@ internal fun GroupsBrowseDialog(
                         }
                         if (mutePending) {
                             Text("Đang cập nhật…", color = Color(0xFF8E8E93), fontSize = 12.sp,
-                                modifier = Modifier.padding(start = 38.dp, bottom = 6.dp))
-                        }
-                        muteError?.let { reason ->
-                            com.locket.app.ui.components.FailureDetails(reason, color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
                                 modifier = Modifier.padding(start = 38.dp, bottom = 6.dp))
                         }
                         Row(
@@ -1021,7 +1028,7 @@ internal fun GroupsBrowseDialog(
                 val active = id ?: return@GroupMemberPickerSheet
                 val targets = selected.toList()
                 if (targets.isEmpty() || busy) return@GroupMemberPickerSheet
-                busy = true; error = null
+                busy = true
                 scope.launch {
                     try {
                         for (uid in targets) {
@@ -1033,7 +1040,7 @@ internal fun GroupsBrowseDialog(
                                     addProperty("user_id", uid)
                                 },
                                 owner
-                            ).onFailure { error = it.message }
+                            ).onFailure { groupFailure(it.message) }
                         }
                         revision++
                         selected = emptySet()

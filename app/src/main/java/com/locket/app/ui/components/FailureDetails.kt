@@ -31,6 +31,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import com.locket.app.api.safeMomentDiagnostic
 import com.locket.app.ui.theme.LocketYellow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +43,16 @@ import kotlinx.coroutines.flow.update
 
 private data class UiFailure(val title: String, val message: String, val retry: (() -> Unit)?)
 private val pendingFailures = MutableStateFlow<List<UiFailure>>(emptyList())
+
+// Each modal window needs its own popup anchor. Only the top registered host renders.
+private class FailureHostRegistration(val priority: Int)
+private val failureHosts = mutableStateListOf<FailureHostRegistration>()
+private object FailureTopPosition : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset = IntOffset((windowSize.width - popupContentSize.width) / 2, 0)
+}
 
 internal fun reportFailure(message: String, title: String = "Thao tác thất bại", onRetry: (() -> Unit)? = null) {
     val failure = UiFailure(title, safeMomentDiagnostic(message.ifBlank { "Không có thông tin chi tiết" }), onRetry)
@@ -193,11 +208,20 @@ internal fun FailureBanner(
 }
 
 @Composable
-internal fun FailureHost() {
+internal fun FailureHost(priority: Int = 0) {
+    val registration = remember(priority) { FailureHostRegistration(priority) }
+    DisposableEffect(registration) {
+        failureHosts.add(registration)
+        onDispose { failureHosts.remove(registration) }
+    }
+    val active = failureHosts.lastOrNull { candidate ->
+        candidate.priority == failureHosts.maxOfOrNull { it.priority }
+    }
+    if (active !== registration) return
     val failures by pendingFailures.collectAsState()
     failures.firstOrNull()?.let { failure ->
         val dismiss: () -> Unit = { pendingFailures.update { rows -> rows.filterNot { it === failure } } }
-        Popup(alignment = Alignment.TopCenter, onDismissRequest = dismiss,
+        Popup(popupPositionProvider = FailureTopPosition, onDismissRequest = dismiss,
             properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {
             FailureBanner(title = failure.title, message = failure.message, onDismiss = dismiss,
                 onRetry = failure.retry?.let { retry -> { dismiss(); retry() } },

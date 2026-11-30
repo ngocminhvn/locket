@@ -305,6 +305,7 @@ internal fun GroupMemberPickerSheet(
             )
         }
     ) {
+        FailureHost(priority = 20)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
