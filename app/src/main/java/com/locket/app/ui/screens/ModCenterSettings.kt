@@ -327,7 +327,7 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
     )
     ModRow({ Icon(Icons.Default.Code, null, tint = Color.White) }, "GitHub", "github.com/ngocminhvn/locket") {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO))) }
-        catch (e: Exception) { Toast.makeText(context, "Không mở được GitHub", Toast.LENGTH_SHORT).show() }
+        catch (e: Exception) { com.locket.app.ui.components.reportFailure("Không mở được GitHub") }
     }
 
     ProfileSettingsRow(
