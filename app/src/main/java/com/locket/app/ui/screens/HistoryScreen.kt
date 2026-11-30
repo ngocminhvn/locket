@@ -138,20 +138,21 @@ fun HistoryScreen(
     }
     // Old -> new, open at the current month and stats, just like the reference.
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = calendarMonths.lastIndex)
-    val totalCount = moments.size
-    // Finish both the cached and server cursors while Memories is visible, not only
-    // when scrolling to older months. No extra thumbnail prefetch for this scan.
-    LaunchedEffect(tabActive, lifecycleState, currentUser.uid, historyHasMore, historyLoading, historyError) {
+    val totalCount by remember(viewModel, currentUser.uid) {
+        viewModel.observeOwnMomentCount(currentUser.uid)
+    }.collectAsState(initial = null)
+    val serverHasMore by viewModel.serverOwnHistoryHasMore.collectAsState()
+    // Complete the server cursor without materializing old rows into the UI index.
+    LaunchedEffect(tabActive, lifecycleState, currentUser.uid, serverHasMore, historyLoading, historyError) {
         if (tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
-            currentUser.uid.isNotBlank() && historyHasMore && !historyLoading && historyError == null) {
+            currentUser.uid.isNotBlank() && serverHasMore && !historyLoading && historyError == null) {
             delay(350)
-            viewModel.loadOwnHistory(prefetch = false)
+            viewModel.loadOwnHistory(prefetch = false, countOnly = true)
         }
     }
     val streak by remember(viewModel, currentUser.uid, today, zone) {
         viewModel.observeOwnStreak(currentUser.uid, today, zone)
     }.collectAsState(0)
-    val serverHasMore by viewModel.serverOwnHistoryHasMore.collectAsState()
     val serverCoverage by viewModel.ownHistoryCoveredThrough.collectAsState()
     val transition = rememberInfiniteTransition(label = "memoryShimmer")
     val shimmer by transition.animateFloat(
@@ -244,7 +245,7 @@ fun HistoryScreen(
                 ) {
                     Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFFFDE83), modifier = Modifier.size(21.dp))
                     Text(
-                        text = if (historyHasMore) "$totalCount+ Locket" else "$totalCount Locket",
+                        text = totalCount?.let { if (serverHasMore) "$it+ Locket" else "$it Locket" } ?: "— Locket",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
