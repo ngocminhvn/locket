@@ -2428,9 +2428,15 @@ class LocketApiClient(
             check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
             val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
             val result = root.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: root
-            check(result.get("status")?.asInt == 200 &&
-                result.get("errors")?.let { !it.isJsonNull && (!it.isJsonArray || it.asJsonArray.size() > 0) } != true) {
-                "Máy chủ từ chối thao tác nhóm"
+            val status = result.get("status")?.let { runCatching { it.asInt }.getOrNull() }
+            val hasErrors = result.get("errors")?.let { !it.isJsonNull && (!it.isJsonArray || it.asJsonArray.size() > 0) } == true
+            val callableError = root.get("error")?.takeUnless { it.isJsonNull }
+            check(status == 200 && !hasErrors && callableError == null) {
+                // Do not log response bodies, group IDs, message text or credentials.
+                val operation = args.get("type")?.takeIf { it.isJsonPrimitive }?.asString ?: "read"
+                android.util.Log.w("LocketGroups", "Rejected group call: endpoint=$endpoint op=$operation status=$status errors=$hasErrors callableError=${callableError != null}")
+                if (status == null) "Chưa xác nhận được thao tác nhóm (thiếu status)"
+                else "Máy chủ từ chối thao tác nhóm (status $status)"
             }
             Result.success(result.get("data")?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject())
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
