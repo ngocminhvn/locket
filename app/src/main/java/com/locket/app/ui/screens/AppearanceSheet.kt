@@ -116,7 +116,7 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                             Column(Modifier.clickable {
                                 runCatching { AppearancePrefs.setIcon(context, i) }
                                     .onSuccess { icon = i }
-                                    .onFailure { Toast.makeText(context, "Không đổi được icon", Toast.LENGTH_SHORT).show() }
+                                    .onFailure { com.locket.app.ui.components.reportFailure("Không đổi được icon") }
                             }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 val previewModifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(15.dp))
                                 if (i == 0) {
@@ -289,7 +289,7 @@ private fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                 }
                 Button(onClick = {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ngocminhvn/locket/issues/new"))) }
-                        .onFailure { Toast.makeText(context, "Không mở được GitHub", Toast.LENGTH_SHORT).show() }
+                        .onFailure { com.locket.app.ui.components.reportFailure("Không mở được GitHub") }
                 }, modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp).height(56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = LocketGold, contentColor = LocketOnYellow),
                     shape = CircleShape) {
@@ -297,7 +297,7 @@ private fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                 }
                 TextButton(onClick = {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ngocminhvn/locket"))) }
-                        .onFailure { Toast.makeText(context, "Không mở được GitHub", Toast.LENGTH_SHORT).show() }
+                        .onFailure { com.locket.app.ui.components.reportFailure("Không mở được GitHub") }
                 }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     Text("GitHub · Miễn phí", color = Color(0xFFC8B98B), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
