@@ -391,7 +391,8 @@ class LocketApiClient(
                 )
                 Result.success(user)
             } else {
-                Result.failure(Exception("HTTP ${response.code} khi lấy hồ sơ người dùng"))
+                response.use { failure -> Result.failure(Exception(momentResponseDiagnostic("Firestore/users", failure.code,
+                    failure.peekBody(16_384L).string(), "Không tải được hồ sơ người dùng"))) }
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -418,7 +419,8 @@ class LocketApiClient(
                 .addHeader("X-Android-Cert", ANDROID_CERT)
                 .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
             val account = client.newCall(req).execute().use { response ->
-                check(response.isSuccessful) { "Không đọc được tài khoản (HTTP ${response.code})" }
+                check(response.isSuccessful) { momentResponseDiagnostic("Firebase accounts:lookup", response.code,
+                    response.peekBody(16_384L).string(), "Không đọc được tài khoản") }
                 gson.fromJson(response.body?.string(), JsonObject::class.java)
                     .getAsJsonArray("users")?.firstOrNull()?.asJsonObject
                     ?: error("Không tìm thấy tài khoản")
@@ -780,7 +782,7 @@ class LocketApiClient(
                 val publicUrl = "https://firebasestorage.googleapis.com/v0/b/$STORAGE_BUCKET/o/$encodedPath?alt=media&token=$downloadTokens"
                 UploadResult(success = true, downloadUrl = publicUrl)
             } else {
-                UploadResult(false, errorMessage = "Upload ảnh đại diện thất bại (HTTP ${response.code}): $respStr")
+                UploadResult(false, errorMessage = momentResponseDiagnostic("locket-img/profile", response.code, respStr, "Upload ảnh đại diện thất bại"))
             }
         } catch (e: Exception) {
             UploadResult(false, errorMessage = e.localizedMessage ?: "Lỗi tải ảnh lên Storage")
@@ -835,7 +837,10 @@ class LocketApiClient(
 
             val response = client.newCall(req).execute()
             if (!response.isSuccessful) {
-                return@withContext Result.failure(Exception("Lỗi Firestore friends: HTTP ${response.code}"))
+                return@withContext response.use { failure ->
+                    Result.failure(Exception(momentResponseDiagnostic("Firestore/friends", failure.code,
+                        failure.peekBody(16_384L).string(), "Không tải được dữ liệu")))
+                }
             }
 
             val json = gson.fromJson(response.body?.string(), JsonObject::class.java)
@@ -1160,7 +1165,10 @@ class LocketApiClient(
 
             val response = client.newCall(req).execute()
             if (!response.isSuccessful) {
-                return@withContext Result.failure(Exception("Lỗi Firestore incoming_friend_requests: HTTP ${response.code}"))
+                return@withContext response.use { failure ->
+                    Result.failure(Exception(momentResponseDiagnostic("Firestore/incoming_friend_requests", failure.code,
+                        failure.peekBody(16_384L).string(), "Không tải được dữ liệu")))
+                }
             }
 
             val json = gson.fromJson(response.body?.string(), JsonObject::class.java)
@@ -1481,7 +1489,8 @@ class LocketApiClient(
                 .addHeader("Authorization", "Bearer $token")
                 .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
             val responseBytes = client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("Không tải được lịch sử (HTTP ${response.code})")
+                if (!response.isSuccessful) error(momentResponseDiagnostic("Firestore/history", response.code,
+                    response.peekBody(16_384L).string(), "Không tải được lịch sử"))
                 response.body.callableBytes()
             }
             if (RustLocketCore.isAvailable) {
@@ -1848,7 +1857,10 @@ class LocketApiClient(
 
             val response = client.newCall(req).execute()
             if (!response.isSuccessful) {
-                return@withContext Result.failure(Exception("Lỗi Firestore blocked_users: HTTP ${response.code}"))
+                return@withContext response.use { failure ->
+                    Result.failure(Exception(momentResponseDiagnostic("Firestore/blocked_users", failure.code,
+                        failure.peekBody(16_384L).string(), "Không tải được dữ liệu")))
+                }
             }
 
             val json = gson.fromJson(response.body?.string(), JsonObject::class.java)
@@ -2060,7 +2072,10 @@ class LocketApiClient(
 
             val resp = client.newCall(req).execute()
             if (!resp.isSuccessful) {
-                return@withContext Result.failure(Exception("Lỗi Firestore conversations: HTTP ${resp.code}"))
+                return@withContext resp.use { failure ->
+                    Result.failure(Exception(momentResponseDiagnostic("Firestore/conversations", failure.code,
+                        failure.peekBody(16_384L).string(), "Không tải được dữ liệu")))
+                }
             }
 
             val json = gson.fromJson(resp.body?.string(), JsonObject::class.java)
@@ -2132,7 +2147,8 @@ class LocketApiClient(
                 .build()
             val (code, responseBytes) = awaitHttpBytes(req)
             if (code !in 200..299) {
-                return@withContext Result.failure(Exception("Lỗi Firestore messages: HTTP $code"))
+                return@withContext Result.failure(Exception(momentResponseDiagnostic("Firestore/messages", code,
+                    responseBytes.toString(Charsets.UTF_8), "Không tải được tin nhắn")))
             }
             if (RustLocketCore.isAvailable) {
                 val page = RustLocketCore.parseChat(responseBytes, conversationId, myUid)
