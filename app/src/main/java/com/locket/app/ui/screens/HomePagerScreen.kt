@@ -68,7 +68,8 @@ fun HomePagerScreen(
     onSharedFriendFilterChange: (Boolean) -> Unit = {},
     tabTransitionProgress: () -> Float = { 1f },
     onVerticalChromeProgress: (Float) -> Unit = {},
-    onSettledMoment: (String) -> Unit = {}
+    onSettledMoment: (String) -> Unit = {},
+    initialMomentId: String? = null
 ) {
     val allMoments by viewModel.moments.collectAsState()
     val selectedFriend by viewModel.selectedFriend.collectAsState()
@@ -99,8 +100,9 @@ fun HomePagerScreen(
     }
     val moments by viewModel.filteredMoments.collectAsState()
     // Keep an honest empty-feed page while the real cache/network is loading.
+    val initialIndex = initialMomentId?.let { id -> moments.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: initialMomentIndex
     val pagerState = rememberPagerState(
-        initialPage = if (startOnCamera) 0 else initialMomentIndex.coerceIn(0, (moments.size - 1).coerceAtLeast(0)) + 1,
+        initialPage = if (startOnCamera) 0 else initialIndex.coerceIn(0, (moments.size - 1).coerceAtLeast(0)) + 1,
         pageCount = { 1 + moments.size + if (hasMore || moments.isEmpty()) 1 else 0 }
     )
     val scope = rememberCoroutineScope()
