@@ -131,7 +131,7 @@ fun LocketTopBar(
                 if (onLeadingBack != null) {
                     Icon(Icons.Default.ArrowBack, "Quay lại", tint = Color.White, modifier = Modifier.fillMaxSize())
                 } else {
-                    ReferenceIcon(ReferenceGlyph.Horn, "Thông báo", Color.White, Modifier.fillMaxSize())
+                    ReferenceIcon(ReferenceGlyph.Horn, "Rollcall", Color.White, Modifier.fillMaxSize())
                 }
             }
         }
