@@ -1,36 +1,72 @@
 package com.locket.app.ui.screens
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collect
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.locket.app.model.Friend
 import com.locket.app.ui.LocketViewModel
+import com.locket.app.ui.components.AvatarAsyncImage
+import com.locket.app.ui.components.GroupAvatar
+import com.locket.app.ui.components.GroupInfoMemberRow
+import com.locket.app.ui.components.GroupMemberPickerSheet
 import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.theme.LocketAvatarBg
+import com.locket.app.ui.theme.LocketFontFamily
+import com.locket.app.ui.theme.LocketModalBg
+import com.locket.app.ui.theme.LocketYellow
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.WeekFields
+import java.util.Date
+import java.util.Locale
 
 private fun JsonObject.string(key: String): String? =
     get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
@@ -39,6 +75,27 @@ private fun JsonObject.rows(key: String): List<JsonObject> =
     get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }.orEmpty()
 private fun JsonObject.long(key: String): Long? =
     get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let { runCatching { it.asLong }.getOrNull() }
+private fun JsonObject.bool(key: String): Boolean? =
+    get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.let { runCatching { it.asBoolean }.getOrNull() }
+
+private fun normalizeGroupTimestampMs(raw: Long?): Long {
+    val value = raw ?: return 0L
+    if (value <= 0L) return 0L
+    return if (value < 1_000_000_000_000L) value * 1000L else value
+}
+
+private fun formatGroupTimestamp(createdAtMs: Long): String {
+    if (createdAtMs <= 0L) return ""
+    val zone = ZoneId.systemDefault()
+    val date = Instant.ofEpochMilli(createdAtMs).atZone(zone).toLocalDate()
+    val today = LocalDate.now(zone)
+    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(createdAtMs))
+    return when (date) {
+        today -> "Hôm nay, $time"
+        today.minusDays(1) -> "Hôm qua, $time"
+        else -> SimpleDateFormat("HH:mm d 'thg' M", Locale.getDefault()).format(Date(createdAtMs))
+    }
+}
 
 @Composable
 private fun SocialStatus(loading: Boolean, error: String?, empty: Boolean, emptyText: String) {
@@ -47,18 +104,37 @@ private fun SocialStatus(loading: Boolean, error: String?, empty: Boolean, empty
     else if (empty) Text(emptyText)
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>, startCreate: Boolean = false, onDismiss: () -> Unit) {
+internal fun GroupsBrowseDialog(
+    viewModel: LocketViewModel,
+    owner: String,
+    friends: List<Friend>,
+    startCreate: Boolean = false,
+    initialGroupId: String? = null,
+    onDismiss: () -> Unit
+) {
     val api = viewModel.apiClient
     val scope = rememberCoroutineScope()
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    val yellow = com.locket.app.ui.theme.LocketYellow
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val yellow = LocketYellow
     val names = remember(friends) { friends.associateBy { it.uid } }
+    val currentUser by viewModel.currentUser.collectAsState()
+
     var groups by remember(owner) { mutableStateOf<List<JsonObject>>(emptyList()) }
-    var id by remember(owner) { mutableStateOf<String?>(null) }
+    var id by remember(owner, initialGroupId) { mutableStateOf(initialGroupId) }
     var records by remember(owner, id) { mutableStateOf<List<JsonObject>>(emptyList()) }
-    var screen by remember(owner) { mutableStateOf(if (startCreate) "pick" else "list") }
+    var screen by remember(owner, startCreate, initialGroupId) {
+        mutableStateOf(
+            when {
+                startCreate -> "pick"
+                initialGroupId != null -> "chat"
+                else -> "list"
+            }
+        )
+    }
     var selected by remember(owner) { mutableStateOf(setOf<String>()) }
     var query by remember { mutableStateOf("") }
     var groupName by remember { mutableStateOf("") }
@@ -68,11 +144,28 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
     var busy by remember(owner) { mutableStateOf(false) }
     var deleteCandidate by remember(owner, id) { mutableStateOf<String?>(null) }
     var leaveConfirm by remember(owner, id) { mutableStateOf(false) }
+    var editNameOpen by remember(owner, id) { mutableStateOf(false) }
+    var memberMenuUid by remember(owner, id) { mutableStateOf<String?>(null) }
+    var showEmojiSheet by remember { mutableStateOf(false) }
+    var mutedOverride by remember(owner, id) { mutableStateOf<Boolean?>(null) }
     var cursor by remember(owner, id) { mutableStateOf<Long?>(null) }
+
     val group = groups.firstOrNull { it.string("id") == id }
     val members = group?.rows("users").orEmpty().mapNotNull { it.string("user_id") }
-    fun name(uid: String?) = if (uid == owner) "Bạn" else names[uid]?.let { it.displayName.ifBlank { it.username } }.orEmpty().ifBlank { uid.orEmpty() }
-    fun title(row: JsonObject) = row.string("name") ?: row.rows("users").mapNotNull { it.string("user_id") }.filter { it != owner }.map { name(it) }.joinToString(", ").ifBlank { "Nhóm" }
+
+    fun name(uid: String?): String = when {
+        uid == owner -> currentUser.displayName.ifBlank { "Bạn" }
+        else -> names[uid]?.let { it.displayName.ifBlank { it.username } }.orEmpty().ifBlank { uid.orEmpty() }
+    }
+
+    fun title(row: JsonObject): String =
+        row.string("name")
+            ?: row.rows("users").mapNotNull { it.string("user_id") }
+                .filter { it != owner }
+                .map { name(it) }
+                .joinToString(", ")
+                .ifBlank { "Nhóm" }
+
     fun text(row: JsonObject): String {
         val c = row.obj("content") ?: return ""
         return when (c.string("type")) {
@@ -84,6 +177,7 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
             else -> if (c.string("moment_id") != null) "Khoảnh khắc" else ""
         }
     }
+
     fun write(endpoint: String, args: JsonObject, done: (JsonObject) -> Unit = {}) {
         if (busy) return
         busy = true; error = null
@@ -92,6 +186,7 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
             finally { busy = false }
         }
     }
+
     fun send(value: String) {
         val content = value.trim()
         if (content.isBlank() || busy) return
@@ -120,6 +215,7 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
             }) { message = "" }
         }
     }
+
     suspend fun loadMessages(active: String, before: Long? = null) {
         val args = JsonObject().apply {
             addProperty("group_id", active); addProperty("limit", 50)
@@ -139,6 +235,7 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
             if (before != null || cursor == null) cursor = data.long("before_timestamp")?.takeIf { before == null || it < before }
         }.onFailure { error = it.message }
     }
+
     LaunchedEffect(owner, id, revision) {
         val result = api.groupCall("getGroupsState", JsonObject().apply {
             add("current_group_ids", JsonArray()); addProperty("last_fetched_at", 0)
@@ -147,10 +244,12 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
             if (data.get("groups")?.isJsonArray != true) { error = "Phản hồi nhóm không hợp lệ"; return@onSuccess }
             groups = data.rows("groups").filter { it.string("id") != null && it.rows("users").any { u -> u.string("user_id") == owner } }.sortedByDescending { it.long("last_updated_at") }
             val active = id
-            if (active != null && groups.none { it.string("id") == active }) { id = null; screen = "list" }
-            else if (active != null) loadMessages(active)
+            if (active != null && groups.none { it.string("id") == active }) {
+                if (initialGroupId != null) onDismiss() else { id = null; screen = "list" }
+            } else if (active != null) loadMessages(active)
         }.onFailure { error = it.message }
     }
+
     LaunchedEffect(owner, lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             var retry = 1000L
@@ -162,143 +261,865 @@ internal fun GroupsBrowseDialog(viewModel: LocketViewModel, owner: String, frien
             }
         }
     }
-    fun back() { if (!busy) when (screen) {
-        "list" -> onDismiss()
-        "draft" -> screen = "pick"
-        "info" -> screen = "chat"
-        "add" -> screen = "info"
-        else -> { id = null; screen = "list" }
-    } }
-    androidx.compose.ui.window.Dialog(onDismissRequest = { back() },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF191919)).statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { back() }) { Text("‹", color = Color.White, fontSize = 26.sp) }
-                Text(when (screen) { "pick" -> "Trò chuyện mới"; "draft" -> "Nhóm mới"; "add" -> "Thêm vào nhóm"; "chat", "info" -> group?.let(::title) ?: "Nhóm"; else -> "Trò chuyện nhóm" },
-                    Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1)
-                if (screen == "chat") TextButton(onClick = { groupName = group?.string("name").orEmpty(); screen = "info" }) { Text("•••", color = Color.White) }
-                TextButton(onClick = { revision++ }) { Text("↻", color = Color.White) }
+
+    fun back() {
+        if (busy) return
+        when (screen) {
+            "list" -> onDismiss()
+            "pick" -> if (startCreate) onDismiss() else screen = "list"
+            "draft" -> screen = "pick"
+            "info" -> screen = "chat"
+            "add" -> screen = "info"
+            "chat" -> if (initialGroupId != null) onDismiss() else { id = null; screen = "list" }
+            else -> onDismiss()
+        }
+    }
+
+    if (screen == "pick") {
+        val choices = friends.filter {
+            it.uid != owner && (it.displayName.contains(query, true) || it.username.contains(query, true))
+        }
+        GroupMemberPickerSheet(
+            friends = choices,
+            selectedUids = selected,
+            query = query,
+            onQueryChange = { query = it },
+            onToggleFriend = { f ->
+                selected = if (f.uid in selected) selected - f.uid
+                else if (selected.size < 15) selected + f.uid else selected
+            },
+            onDismiss = { back() },
+            title = null,
+            confirmLabel = if (selected.isNotEmpty()) "Nhóm mới (${selected.size})" else null,
+            confirmEnabled = !busy && selected.size >= 2,
+            onConfirm = {
+                groupName = selected.joinToString(", ") { name(it) }
+                screen = "draft"
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        )
+        return
+    }
+
+    Dialog(
+        onDismissRequest = { back() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
             when (screen) {
                 "list" -> {
-                    LazyColumn(Modifier.weight(1f)) {
-                        if (groups.isEmpty()) item { Text("Giới thiệu nhóm!\nTạo nhóm cùng những người bạn.", color = Color.White, modifier = Modifier.padding(20.dp)) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { back() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại", tint = Color.White)
+                        }
+                        Text(
+                            text = "Trò chuyện nhóm",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)
+                    ) {
+                        if (groups.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "Giới thiệu nhóm!\nTạo nhóm cùng những người bạn.",
+                                    color = Color(0xFF8E8E93),
+                                    modifier = Modifier.padding(20.dp)
+                                )
+                            }
+                        }
                         items(groups, key = { it.string("id").orEmpty() }) { row ->
-                            Row(Modifier.fillMaxWidth().clickable { id = row.string("id"); screen = "chat" }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                GroupFace(row, names, Modifier.size(54.dp))
-                                Column(Modifier.weight(1f).padding(12.dp)) {
-                                    Text(title(row), color = Color.White, fontWeight = FontWeight.Bold)
-                                    Text(row.obj("latest_message")?.let(::text).orEmpty(), color = Color.Gray, maxLines = 1)
+                            val rowMembers = row.rows("users").mapNotNull { it.string("user_id") }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { id = row.string("id"); screen = "chat" }
+                                    .padding(vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                GroupAvatar(
+                                    imageUrl = row.string("image_url"),
+                                    memberUids = rowMembers,
+                                    friendsByUid = names,
+                                    ownerUid = owner,
+                                    modifier = Modifier.size(59.dp),
+                                    showRing = true
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = title(row),
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = row.obj("latest_message")?.let(::text).orEmpty(),
+                                        color = Color.White.copy(alpha = 0.50f),
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Text("›", color = Color.Gray)
                             }
                         }
                     }
-                    Button(onClick = { selected = emptySet(); query = ""; screen = "pick" }, modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = yellow)) { Text("Nhóm mới", color = Color.Black) }
-                }
-                "pick", "add" -> {
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Tìm bạn bè…") }, singleLine = true)
-                    val choices = friends.filter { it.uid != owner && (screen != "add" || it.uid !in members) && (it.displayName.contains(query, true) || it.username.contains(query, true)) }
-                    LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
-                        items(choices.size) { index ->
-                            val f = choices[index]; val checked = f.uid in selected
-                            Column(Modifier.clickable { selected = if (checked) selected - f.uid else if (screen == "add") setOf(f.uid) else if (selected.size < 15) selected + f.uid else selected }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(84.dp).border(3.dp, if (checked) yellow else Color.DarkGray, CircleShape).padding(5.dp)) {
-                                    FriendFace(f, Modifier.fillMaxSize())
-                                    if (checked) Box(Modifier.align(Alignment.BottomEnd).size(24.dp).background(yellow, CircleShape), contentAlignment = Alignment.Center) { Text("✓", color = Color.Black) }
-                                }
-                                Text(name(f.uid), color = Color.White, maxLines = 1)
-                            }
-                        }
+                    Button(
+                        onClick = { selected = emptySet(); query = ""; screen = "pick" },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .height(54.dp),
+                        shape = RoundedCornerShape(28.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = yellow, contentColor = Color.Black)
+                    ) {
+                        Text("Nhóm mới", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
-                    Button(enabled = !busy && selected.size >= (if (screen == "add") 1 else 2), onClick = {
-                        if (screen == "pick") { groupName = selected.map { name(it) }.joinToString(", "); screen = "draft" }
-                        else write("groupUserOp", JsonObject().apply { addProperty("type", "addUser"); addProperty("group_id", id); addProperty("user_id", selected.first()) }) { screen = "info" }
-                    }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = yellow)) { Text(if (screen == "add") "Thêm vào nhóm" else "Nhóm mới (${selected.size})", color = Color.Black) }
-                }
-                "info" -> {
-                    group?.let { GroupFace(it, names, Modifier.size(110.dp).align(Alignment.CenterHorizontally)) }
-                    OutlinedTextField(groupName, { groupName = it }, Modifier.fillMaxWidth(), label = { Text("Tên nhóm") })
-                    TextButton(enabled = !busy && groupName.isNotBlank(), onClick = { write("updateGroup", JsonObject().apply { addProperty("group_id", id); addProperty("name", groupName.trim()) }) }) { Text("Lưu tên nhóm", color = yellow) }
-                    TextButton(onClick = { selected = emptySet(); query = ""; screen = "add" }) { Text("＋ Thêm vào nhóm", color = yellow) }
-                    Text("Người mới có thể xem các tin nhắn trước đó", color = Color.Gray)
-                    LazyColumn(Modifier.weight(1f)) { items(members) { uid ->
-                        Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { FriendFace(names[uid], Modifier.size(44.dp)); Text(name(uid), Modifier.padding(start = 12.dp), color = Color.White) }
-                    } }
-                    TextButton(enabled = !busy && id != null, onClick = { leaveConfirm = true }) { Text("Rời nhóm", color = MaterialTheme.colorScheme.error) }
                 }
                 else -> {
-                    if (screen == "draft") OutlinedTextField(groupName, { groupName = it }, Modifier.fillMaxWidth(), label = { Text("Tên nhóm") })
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(records, key = { it.string("id").orEmpty() }) { m ->
-                            val own = m.string("user_id") == owner
+                    // Chat header ("chat", "draft", plus underlying backdrop for "info"/"add")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { back() }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Quay lại",
+                                tint = Color.White
+                            )
+                        }
+                        if (screen == "draft") {
+                            Text(
+                                text = groupName.ifBlank { "Nhóm mới" },
+                                color = Color.White,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(start = 6.dp, end = 12.dp)
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        groupName = group?.string("name").orEmpty()
+                                        screen = "info"
+                                    }
+                                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                GroupAvatar(
+                                    imageUrl = group?.string("image_url"),
+                                    memberUids = members,
+                                    friendsByUid = names,
+                                    ownerUid = owner,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = group?.let(::title) ?: "Nhóm",
+                                    color = Color.White,
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Thông tin nhóm",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    error?.let {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    if (screen == "draft") {
+                        LocketInputField(
+                            value = groupName,
+                            onValueChange = { groupName = it },
+                            placeholder = { Text("Tên nhóm") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp),
+                        reverseLayout = true,
+                        contentPadding = PaddingValues(vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        itemsIndexed(records, key = { _, m -> m.string("id").orEmpty() }) { index, m ->
+                            val senderUid = m.string("user_id")
+                            val own = senderUid == owner
                             val system = m.obj("content")?.string("type") != "text"
-                            if (system) Text(text(m), color = Color.Gray, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                            else Row(Modifier.fillMaxWidth(), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
-                                if (!own) FriendFace(names[m.string("user_id")], Modifier.size(34.dp))
-                                Column(Modifier.widthIn(max = 250.dp).padding(horizontal = 6.dp)) {
-                                    if (!own) Text(name(m.string("user_id")), color = Color.Gray, fontSize = 12.sp)
-                                    Text(text(m), color = if (own) Color.Black else Color.White, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (own) Color(0xFFE6E6E6) else Color(0xFF393939)).combinedClickable(onClick = {}, onLongClick = { if (own) deleteCandidate = m.string("id") }).padding(12.dp))
+                            val msgMs = normalizeGroupTimestampMs(m.long("created_at"))
+                            val older = records.getOrNull(index + 1)
+                            val olderMs = normalizeGroupTimestampMs(older?.long("created_at"))
+                            val zone = ZoneId.systemDefault()
+                            val showTimestamp = msgMs > 0L && (
+                                older == null ||
+                                    olderMs <= 0L ||
+                                    (msgMs - olderMs) >= 15 * 60_000L ||
+                                    Instant.ofEpochMilli(msgMs).atZone(zone).toLocalDate() !=
+                                        Instant.ofEpochMilli(olderMs).atZone(zone).toLocalDate()
+                                )
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (showTimestamp) {
+                                    Text(
+                                        text = formatGroupTimestamp(msgMs),
+                                        color = Color(0xFF8E8E93),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 6.dp, bottom = 10.dp)
+                                    )
+                                }
+                                if (system) {
+                                    Text(
+                                        text = text(m),
+                                        color = Color(0xFF8E8E93),
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp)
+                                    )
+                                } else if (own) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        Text(
+                                            text = text(m),
+                                            color = Color.Black,
+                                            fontSize = 16.sp,
+                                            modifier = Modifier
+                                                .widthIn(max = 260.dp)
+                                                .clip(RoundedCornerShape(20.dp))
+                                                .background(Color(0xFFE5E5EA))
+                                                .combinedClickable(
+                                                    onClick = {},
+                                                    onLongClick = { deleteCandidate = m.string("id") }
+                                                )
+                                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.Start,
+                                        verticalAlignment = Alignment.Bottom
+                                    ) {
+                                        val senderFriend = names[senderUid]
+                                        val senderName = name(senderUid)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .background(LocketAvatarBg),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            AvatarAsyncImage(
+                                                model = senderFriend?.avatarUrl.orEmpty(),
+                                                contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(),
+                                                name = senderName
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column(modifier = Modifier.widthIn(max = 260.dp)) {
+                                            Text(
+                                                text = senderName,
+                                                color = Color(0xFF9E9E9E),
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(start = 4.dp, bottom = 3.dp)
+                                            )
+                                            Text(
+                                                text = text(m),
+                                                color = Color.White,
+                                                fontSize = 16.sp,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .background(Color(0xFF262628))
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
-                        if (cursor != null && id != null) item { TextButton(onClick = { val active = id ?: return@TextButton; val before = cursor ?: return@TextButton; scope.launch { loadMessages(active, before) } }) { Text("Tải tin cũ") } }
+                        if (cursor != null && id != null) {
+                            item {
+                                TextButton(
+                                    onClick = {
+                                        val active = id ?: return@TextButton
+                                        val before = cursor ?: return@TextButton
+                                        scope.launch { loadMessages(active, before) }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Tải tin cũ", color = Color(0xFF8E8E93))
+                                }
+                            }
+                        }
                     }
-                    if (screen == "draft") Text("Nhóm được tạo khi gửi tin nhắn đầu tiên.", color = Color.Gray)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(message, { message = it }, Modifier.weight(1f), placeholder = { Text("Tin nhắn…") }, shape = RoundedCornerShape(26.dp), maxLines = 3)
-                        if (message.isBlank() && screen == "chat") listOf("💛", "🔥", "😍").forEach { emoji ->
-                            TextButton(enabled = !busy, onClick = { send(emoji) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(38.dp)) { Text(emoji, fontSize = 20.sp) }
-                        } else TextButton(enabled = !busy && message.isNotBlank(), onClick = { send(message) }) { Text("Gửi", color = yellow) }
+
+                    if (screen == "draft") {
+                        Text(
+                            text = "Nhóm được tạo khi gửi tin nhắn đầu tiên.",
+                            color = Color(0xFF8E8E93),
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    // Pill Input Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(Color(0xFF1C1C1E))
+                            .padding(horizontal = 18.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicTextField(
+                            value = message,
+                            onValueChange = { message = it },
+                            modifier = Modifier.weight(1f),
+                            textStyle = TextStyle(
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = LocketFontFamily
+                            ),
+                            cursorBrush = SolidColor(Color.White),
+                            maxLines = 3,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { send(message) }),
+                            decorationBox = { innerTextField ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (message.isEmpty()) {
+                                        Text(
+                                            text = "Gửi tin nhắn...",
+                                            color = Color(0xFF8E8E93),
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
+                        )
+                        if (message.isNotBlank()) {
+                            IconButton(
+                                onClick = { send(message) },
+                                enabled = !busy,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = if (busy) 0.4f else 0.9f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowUpward,
+                                        contentDescription = "Gửi",
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        } else if (screen == "chat") {
+                            for (emoji in listOf("🔥", "😍", "💛")) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable(enabled = !busy) { send(emoji) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(emoji, fontSize = 23.sp)
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    showEmojiSheet = true
+                                },
+                                enabled = !busy,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AddReaction,
+                                    contentDescription = "Thêm biểu cảm",
+                                    tint = Color(0xFF8E8E93),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = yellow)
         }
     }
-    deleteCandidate?.let { messageId ->
-        AlertDialog(onDismissRequest = { deleteCandidate = null }, title = { Text("Thu hồi tin nhắn?") },
-            confirmButton = { TextButton(enabled = !busy, onClick = {
-                val active = id ?: return@TextButton
-                deleteCandidate = null
-                write("groupChatOp", JsonObject().apply {
-                    addProperty("type", "deleteMessage"); addProperty("group_id", active); addProperty("message_id", messageId)
-                }) { records = records.filterNot { it.string("id") == messageId } }
-            }) { Text("Thu hồi") } }, dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Hủy") } })
-    }
-    if (leaveConfirm) AlertDialog(onDismissRequest = { leaveConfirm = false }, title = { Text("Rời nhóm?") },
-        text = { Text("Bạn sẽ không còn nhận tin nhắn từ nhóm này.") },
-        confirmButton = { TextButton(enabled = !busy, onClick = {
-            val active = id ?: return@TextButton
-            leaveConfirm = false
-            write("groupUserOp", JsonObject().apply {
-                addProperty("type", "removeUser"); addProperty("group_id", active); addProperty("user_id", owner)
-                addProperty("timestamp", System.currentTimeMillis()); addProperty("fully_remove_self", true)
-            }) { groups = groups.filterNot { it.string("id") == active }; id = null; screen = "list" }
-        }) { Text("Rời nhóm") } }, dismissButton = { TextButton(onClick = { leaveConfirm = false }) { Text("Hủy") } })
-}
 
-@Composable
-private fun FriendFace(friend: Friend?, modifier: Modifier) {
-    Box(modifier.clip(CircleShape).background(Color.DarkGray), contentAlignment = Alignment.Center) {
-        com.locket.app.ui.components.AvatarAsyncImage(friend?.avatarUrl.orEmpty(), null, Modifier.fillMaxSize(), name = friend?.let { it.displayName.ifBlank { it.username } }.orEmpty())
+    if (showEmojiSheet) {
+        MomentEmojiSheet(
+            onDismiss = { showEmojiSheet = false },
+            onPick = {
+                showEmojiSheet = false
+                if (!busy) send(it)
+            }
+        )
     }
-}
 
-@Composable
-private fun GroupFace(group: JsonObject, names: Map<String, Friend>, modifier: Modifier) {
-    Box(modifier.clip(CircleShape).background(Color.DarkGray).padding(4.dp), contentAlignment = Alignment.Center) {
-        val url = group.string("image_url")
-        if (url?.startsWith("https://") == true) SkeletonAsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Column(Modifier.fillMaxSize()) {
-            group.rows("users").mapNotNull { it.string("user_id") }.take(4).chunked(2).forEach { row ->
-                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.Center) {
-                    row.forEach { FriendFace(names[it], Modifier.weight(1f).fillMaxHeight().aspectRatio(1f)) }
+    // Group Info Bottom Sheet
+    if (screen == "info" && group != null) {
+        val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val serverMuted = group.bool("muted") ?: false
+        val isMuted = mutedOverride ?: serverMuted
+
+        ModalBottomSheet(
+            onDismissRequest = { back() },
+            sheetState = infoSheetState,
+            containerColor = Color(0xFF0E0E10),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 10.dp)
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0xFF48484A))
+                )
+            }
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.92f)
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        GroupAvatar(
+                            imageUrl = group.string("image_url"),
+                            memberUids = members,
+                            friendsByUid = names,
+                            ownerUid = owner,
+                            modifier = Modifier.size(104.dp)
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = title(group),
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            IconButton(
+                                onClick = {
+                                    groupName = group.string("name") ?: title(group)
+                                    editNameOpen = true
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = "Đổi tên nhóm",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+                }
+
+                // "Mời" section
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                selected = emptySet()
+                                query = ""
+                                screen = "add"
+                            }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier.size(44.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawCircle(
+                                    color = Color(0xFF555558),
+                                    style = Stroke(
+                                        width = 1.5.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+                                    )
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Mời",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Mời",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Người mới có thể xem các tin nhắn trước đó",
+                                color = Color(0xFF8E8E93),
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp
+                            )
+                        }
+                    }
+                }
+
+                // Member rows
+                items(members, key = { it }) { uid ->
+                    val memberFriend = names[uid]
+                    val memberAvatar = if (uid == owner) currentUser.profilePictureUrl else memberFriend?.avatarUrl.orEmpty()
+                    GroupInfoMemberRow(
+                        name = name(uid),
+                        avatarUrl = memberAvatar,
+                        onMoreClick = { memberMenuUid = uid }
+                    )
+                }
+
+                // Bottom settings card
+                item {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xFF1C1C1E))
+                            .padding(horizontal = 18.dp, vertical = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.NotificationsOff,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text(
+                                text = "Tắt thông báo nhóm",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = isMuted,
+                                onCheckedChange = { next ->
+                                    val active = id ?: return@Switch
+                                    mutedOverride = next
+                                    write(
+                                        "groupChatOp",
+                                        JsonObject().apply {
+                                            addProperty("type", "mute")
+                                            addProperty("group_id", active)
+                                            addProperty("muted", next)
+                                        }
+                                    )
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = Color(0xFF3A3A3C),
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = Color(0xFF2C2C2E),
+                                    uncheckedBorderColor = Color.Transparent
+                                )
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(enabled = !busy && id != null) { leaveConfirm = true }
+                                .padding(vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text(
+                                text = "Rời nhóm",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
+    }
+
+    // Add-to-Group Bottom Sheet
+    if (screen == "add") {
+        val choices = friends.filter {
+            it.uid != owner &&
+                it.uid !in members &&
+                (it.displayName.contains(query, true) || it.username.contains(query, true))
+        }
+        GroupMemberPickerSheet(
+            friends = choices,
+            selectedUids = selected,
+            query = query,
+            onQueryChange = { query = it },
+            onToggleFriend = { f ->
+                selected = if (f.uid in selected) selected - f.uid else selected + f.uid
+            },
+            onDismiss = { back() },
+            title = "Thêm vào nhóm",
+            confirmLabel = "Thêm vào nhóm",
+            confirmEnabled = !busy && selected.isNotEmpty(),
+            onConfirm = {
+                val active = id ?: return@GroupMemberPickerSheet
+                val targets = selected.toList()
+                if (targets.isEmpty() || busy) return@GroupMemberPickerSheet
+                busy = true; error = null
+                scope.launch {
+                    try {
+                        for (uid in targets) {
+                            api.groupCall(
+                                "groupUserOp",
+                                JsonObject().apply {
+                                    addProperty("type", "addUser")
+                                    addProperty("group_id", active)
+                                    addProperty("user_id", uid)
+                                },
+                                owner
+                            ).onFailure { error = it.message }
+                        }
+                        revision++
+                        selected = emptySet()
+                        screen = "info"
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        )
+    }
+
+    if (editNameOpen && id != null) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) editNameOpen = false },
+            containerColor = LocketModalBg,
+            title = { Text("Đổi tên nhóm", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                LocketInputField(
+                    value = groupName,
+                    onValueChange = { groupName = it },
+                    placeholder = { Text("Tên nhóm") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && groupName.isNotBlank(),
+                    onClick = {
+                        val active = id ?: return@TextButton
+                        editNameOpen = false
+                        write("updateGroup", JsonObject().apply {
+                            addProperty("group_id", active)
+                            addProperty("name", groupName.trim())
+                        })
+                    }
+                ) { Text("Lưu", color = yellow, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editNameOpen = false }) { Text("Hủy", color = Color.White) }
+            }
+        )
+    }
+
+    memberMenuUid?.let { uid ->
+        val isSelf = uid == owner
+        AlertDialog(
+            onDismissRequest = { memberMenuUid = null },
+            containerColor = LocketModalBg,
+            title = { Text(name(uid), color = Color.White, fontWeight = FontWeight.Bold) },
+            confirmButton = {
+                if (isSelf) {
+                    TextButton(onClick = { memberMenuUid = null; leaveConfirm = true }) {
+                        Text("Rời nhóm", color = MaterialTheme.colorScheme.error)
+                    }
+                } else {
+                    TextButton(
+                        enabled = !busy && id != null,
+                        onClick = {
+                            val active = id ?: return@TextButton
+                            memberMenuUid = null
+                            write("groupUserOp", JsonObject().apply {
+                                addProperty("type", "removeUser")
+                                addProperty("group_id", active)
+                                addProperty("user_id", uid)
+                            })
+                        }
+                    ) { Text("Xóa khỏi nhóm", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { memberMenuUid = null }) { Text("Đóng", color = Color.White) }
+            }
+        )
+    }
+
+    deleteCandidate?.let { messageId ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            containerColor = LocketModalBg,
+            title = { Text("Thu hồi tin nhắn?", color = Color.White) },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        val active = id ?: return@TextButton
+                        deleteCandidate = null
+                        write("groupChatOp", JsonObject().apply {
+                            addProperty("type", "deleteMessage")
+                            addProperty("group_id", active)
+                            addProperty("message_id", messageId)
+                        }) { records = records.filterNot { it.string("id") == messageId } }
+                    }
+                ) { Text("Thu hồi", color = yellow) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text("Hủy", color = Color.White) }
+            }
+        )
+    }
+
+    if (leaveConfirm) {
+        AlertDialog(
+            onDismissRequest = { leaveConfirm = false },
+            containerColor = LocketModalBg,
+            title = { Text("Rời nhóm?", color = Color.White) },
+            text = { Text("Bạn sẽ không còn nhận tin nhắn từ nhóm này.", color = Color(0xFF8E8E93)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        val active = id ?: return@TextButton
+                        leaveConfirm = false
+                        write("groupUserOp", JsonObject().apply {
+                            addProperty("type", "removeUser")
+                            addProperty("group_id", active)
+                            addProperty("user_id", owner)
+                            addProperty("timestamp", System.currentTimeMillis())
+                            addProperty("fully_remove_self", true)
+                        }) {
+                            groups = groups.filterNot { it.string("id") == active }
+                            if (initialGroupId != null) onDismiss() else { id = null; screen = "list" }
+                        }
+                    }
+                ) { Text("Rời nhóm", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { leaveConfirm = false }) { Text("Hủy", color = Color.White) }
+            }
+        )
     }
 }
 

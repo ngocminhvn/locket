@@ -26,7 +26,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import com.locket.app.ui.components.AvatarAsyncImage
+import com.locket.app.ui.components.GroupAvatar
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -52,11 +57,52 @@ fun ConversationsScreen(
     val currentUser by viewModel.currentUser.collectAsState()
 
     var localNewChatOpen by remember { mutableStateOf(false) }
-    var groupsOpen by remember(currentUser.uid) { mutableStateOf(false) }
+    var selectedGroupId by remember(currentUser.uid) { mutableStateOf<String?>(null) }
     var createGroupOpen by remember(currentUser.uid) { mutableStateOf(false) }
+    var groupRows by remember(currentUser.uid) { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var groupRefreshTick by remember(currentUser.uid) { mutableIntStateOf(0) }
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen
     fun setNewChatOpen(open: Boolean) {
         if (sharedNewChatOpen != null) onSharedNewChatChange(open) else localNewChatOpen = open
+    }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(currentUser.uid, groupRefreshTick) {
+        if (currentUser.uid.isBlank()) return@LaunchedEffect
+        val args = JsonObject().apply {
+            add("current_group_ids", JsonArray())
+            addProperty("last_fetched_at", 0)
+        }
+        viewModel.apiClient.groupCall("getGroupsState", args, currentUser.uid).onSuccess { data ->
+            if (data.get("groups")?.isJsonArray == true) {
+                groupRows = data.getAsJsonArray("groups")
+                    .mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }
+                    .filter { row ->
+                        row.get("id")?.takeIf { it.isJsonPrimitive }?.asString?.isNotBlank() == true &&
+                            row.get("users")?.takeIf { it.isJsonArray }?.asJsonArray
+                                ?.any { u -> u.isJsonObject && u.asJsonObject.get("user_id")?.takeIf { p -> p.isJsonPrimitive }?.asString == currentUser.uid } == true
+                    }
+            }
+        }
+    }
+    LaunchedEffect(currentUser.uid, lifecycle) {
+        if (currentUser.uid.isBlank()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            var retry = 1000L
+            while (true) {
+                try {
+                    viewModel.apiClient.groupEvents(currentUser.uid).collect {
+                        groupRefreshTick++
+                        retry = 1000L
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+                kotlinx.coroutines.delay(retry)
+                retry = (retry * 2).coerceAtMost(30000L)
+            }
+        }
     }
 
     // The ViewModel owns the foreground realtime listener and REST reconnect fallback.
@@ -108,6 +154,50 @@ fun ConversationsScreen(
                         if (last != null) viewModel.prefetchVisibleAvatars(conversations.drop(last).take(4).map { it.friend.avatarUrl }, avatarPx)
                     }
             }
+            val friendsByUid = remember(friends) { friends.associateBy { it.uid } }
+            val unifiedEntries = remember(conversations, groupRows, friendsByUid, currentUser.uid) {
+                val directEntries = conversations.map { conv ->
+                    ConversationListEntry.Direct(
+                        conv = conv,
+                        sortTimestampMs = conv.lastMessageAtMs ?: 0L
+                    )
+                }
+                val groupEntries = groupRows.mapNotNull { row ->
+                    val gid = row.get("id")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val memberUids = row.get("users")?.takeIf { it.isJsonArray }?.asJsonArray
+                        ?.mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject?.get("user_id")?.takeIf { p -> p.isJsonPrimitive }?.asString }
+                        .orEmpty()
+                    val groupName = row.get("name")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
+                        ?: memberUids.filter { it != currentUser.uid }.joinToString(", ") { uid ->
+                            friendsByUid[uid]?.let { it.displayName.ifBlank { it.username } }.orEmpty().ifBlank { uid }
+                        }.ifBlank { "Nhóm" }
+                    val imageUrl = row.get("image_url")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                    val latest = row.get("latest_message")?.takeIf { it.isJsonObject }?.asJsonObject
+                    val latestContent = latest?.get("content")?.takeIf { it.isJsonObject }?.asJsonObject
+                    val preview = when (latestContent?.get("type")?.takeIf { it.isJsonPrimitive }?.asString) {
+                        "text" -> latestContent.get("content")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                        "userAddedToGroup" -> "Đã thêm thành viên vào nhóm"
+                        "userRemovedFromGroup" -> "Thành viên đã rời nhóm"
+                        "groupNameChanged" -> "Đã đổi tên nhóm"
+                        "groupImageChanged" -> "Đã thay đổi ảnh nhóm"
+                        else -> if (latestContent?.get("moment_id") != null) "Khoảnh khắc" else ""
+                    }
+                    val rawTs = row.get("last_updated_at")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let { runCatching { it.asLong }.getOrNull() } ?: 0L
+                    val tsMs = if (rawTs in 1L..999_999_999_999L) rawTs * 1000L else rawTs
+                    ConversationListEntry.Group(
+                        id = gid,
+                        title = groupName,
+                        imageUrl = imageUrl,
+                        memberUids = memberUids,
+                        lastMessage = preview,
+                        sortTimestampMs = tsMs
+                    )
+                }
+                (directEntries + groupEntries).sortedWith(
+                    compareByDescending<ConversationListEntry> { it.sortTimestampMs }.thenBy { it.key }
+                )
+            }
+
             LazyColumn(
                 state = conversationListState,
                 modifier = Modifier
@@ -115,70 +205,115 @@ fun ConversationsScreen(
                     .weight(1f),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             ) {
-                item(key = "group_browser") {
-                    TextButton(onClick = { groupsOpen = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text("Trò chuyện nhóm") }
-                }
-                items(conversations, key = { it.id }) { conv ->
-                    val unread = conv.unreadCount > 0
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenChatDetail(conv.friend) }
-                            .heightIn(min = 84.dp)
-                            .padding(horizontal = 13.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(59.dp)
-                                .border(2.5.dp, if (unread) LocketYellow else LocketSheetSurface, CircleShape)
-                                .padding(5.dp)
-                                .clip(CircleShape)
-                                .background(LocketAvatarBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username })
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                // Ten that; chua resolve duoc thi hien username, roi UID that —
-                                // khong de trong (bug anh chup man hinh: hang khong ten).
-                                // UID dai 28 ky tu khong duoc wrap xuong dong 2 (bug anh chup:
-                                // duoi UID "3"/"Yp1" hien ra nhu 1 dong ten rieng) — cat 1 dong.
-                                text = conv.friend.displayName.ifBlank { conv.friend.username.ifBlank { conv.friend.uid } },
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(conversationDate(conv), color = if (unread) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.50f), fontSize = 15.sp, fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium)
-                            }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = conv.lastMessage,
-                                    color = Color.White.copy(alpha = if (unread) 0.90f else 0.50f),
-                                    fontSize = 16.sp,
-                                    fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                items(unifiedEntries, key = { it.key }) { entry ->
+                    when (entry) {
+                        is ConversationListEntry.Group -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedGroupId = entry.id }
+                                    .heightIn(min = 84.dp)
+                                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                GroupAvatar(
+                                    imageUrl = entry.imageUrl,
+                                    memberUids = entry.memberUids,
+                                    friendsByUid = friendsByUid,
+                                    ownerUid = currentUser.uid,
+                                    modifier = Modifier.size(59.dp),
+                                    showRing = true
                                 )
-                                if (unread) {
-                                    Spacer(Modifier.width(10.dp))
-                                    Box(Modifier.size(14.dp).background(LocketYellow, CircleShape))
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = entry.title,
+                                            color = Color.White,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = formatRelativeTimestamp(entry.sortTimestampMs.takeIf { it > 0L }, ""),
+                                            color = Color.White.copy(alpha = 0.50f),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = entry.lastMessage,
+                                        color = Color.White.copy(alpha = 0.50f),
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
+                        is ConversationListEntry.Direct -> {
+                            val conv = entry.conv
+                            val unread = conv.unreadCount > 0
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenChatDetail(conv.friend) }
+                                    .heightIn(min = 84.dp)
+                                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(59.dp)
+                                        .border(2.5.dp, if (unread) LocketYellow else LocketSheetSurface, CircleShape)
+                                        .padding(5.dp)
+                                        .clip(CircleShape)
+                                        .background(LocketAvatarBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username })
+                                }
 
+                                Spacer(modifier = Modifier.width(14.dp))
 
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = conv.friend.displayName.ifBlank { conv.friend.username.ifBlank { conv.friend.uid } },
+                                            color = Color.White,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(conversationDate(conv), color = if (unread) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.50f), fontSize = 15.sp, fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium)
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = conv.lastMessage,
+                                            color = Color.White.copy(alpha = if (unread) 0.90f else 0.50f),
+                                            fontSize = 16.sp,
+                                            fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (unread) {
+                                            Spacer(Modifier.width(10.dp))
+                                            Box(Modifier.size(14.dp).background(LocketYellow, CircleShape))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -204,7 +339,19 @@ fun ConversationsScreen(
             )
         }
 
-        if (groupsOpen || createGroupOpen) GroupsBrowseDialog(viewModel, currentUser.uid, friends, startCreate = createGroupOpen) { groupsOpen = false; createGroupOpen = false }
+        if (selectedGroupId != null || createGroupOpen) {
+            GroupsBrowseDialog(
+                viewModel = viewModel,
+                owner = currentUser.uid,
+                friends = friends,
+                startCreate = createGroupOpen,
+                initialGroupId = selectedGroupId
+            ) {
+                selectedGroupId = null
+                createGroupOpen = false
+                groupRefreshTick++
+            }
+        }
 
         // New Chat Dialog
         if (showNewChatDialog) {
@@ -231,8 +378,34 @@ fun ConversationsScreen(
     }
 }
 
-private fun conversationDate(conv: Conversation): String {
-    val timestamp = conv.lastMessageAtMs ?: return conv.timeAgo
+private sealed interface ConversationListEntry {
+    val key: String
+    val sortTimestampMs: Long
+
+    data class Direct(
+        val conv: Conversation,
+        override val sortTimestampMs: Long
+    ) : ConversationListEntry {
+        override val key: String = "dm_${conv.id}"
+    }
+
+    data class Group(
+        val id: String,
+        val title: String,
+        val imageUrl: String?,
+        val memberUids: List<String>,
+        val lastMessage: String,
+        override val sortTimestampMs: Long
+    ) : ConversationListEntry {
+        override val key: String = "grp_$id"
+    }
+}
+
+private fun conversationDate(conv: Conversation): String =
+    formatRelativeTimestamp(conv.lastMessageAtMs, conv.timeAgo)
+
+private fun formatRelativeTimestamp(timestamp: Long?, fallback: String): String {
+    if (timestamp == null || timestamp <= 0L) return fallback
     val zone = ZoneId.systemDefault()
     val date = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
     val today = java.time.LocalDate.now(zone)
