@@ -122,6 +122,41 @@ fun CameraScreen(
 
     val currentUser by viewModel.currentUser.collectAsState()
     val friends by viewModel.friends.collectAsState()
+    // Load recipients once on camera entry, not after every capture.
+    // Null means the initial group request has not finished yet.
+    val latestRecipientFriends by rememberUpdatedState(friends)
+    var groups by remember(currentUser.uid) { mutableStateOf<List<MomentRecipientGroup>?>(null) }
+    LaunchedEffect(currentUser.uid) {
+        val owner = currentUser.uid
+        if (owner.isBlank()) {
+            groups = emptyList()
+            return@LaunchedEffect
+        }
+        val args = com.google.gson.JsonObject().apply {
+            add("current_group_ids", com.google.gson.JsonArray())
+            addProperty("last_fetched_at", 0)
+        }
+        viewModel.apiClient.groupCall("getGroupsState", args, owner).onSuccess { data ->
+            fun com.google.gson.JsonObject.string(key: String): String? = get(key)
+                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
+            groups = (data.get("groups")?.takeIf { it.isJsonArray }?.asJsonArray ?: com.google.gson.JsonArray())
+                .mapNotNull { element ->
+                    val row = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    val id = row.string("id") ?: return@mapNotNull null
+                    val members = row.get("users")?.takeIf { it.isJsonArray }?.asJsonArray
+                        ?.mapNotNull { it.takeIf { u -> u.isJsonObject }?.asJsonObject?.string("user_id") }.orEmpty()
+                    if (owner !in members) return@mapNotNull null
+                    val title = row.string("name") ?: members.filter { it != owner }.mapNotNull { uid ->
+                        latestRecipientFriends.firstOrNull { it.uid == uid }?.let { it.displayName.ifBlank { it.username } }?.takeIf { it.isNotBlank() }
+                    }.joinToString(", ").ifBlank { "Nhóm" }
+                    MomentRecipientGroup(id, title, row.string("image_url"), members)
+                }.distinctBy { it.id }
+        }.onFailure { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            android.util.Log.w("LocketCamera", "Group recipients unavailable", error)
+            groups = emptyList()
+        }
+    }
     var rollcallOpen by remember(currentUser.uid) { mutableStateOf(false) }
     if (rollcallOpen) RollcallBrowseDialog(viewModel, currentUser.uid, friends) { rollcallOpen = false }
     val isSyncing by viewModel.isSyncing.collectAsState()
@@ -848,31 +883,6 @@ fun CameraScreen(
             }
         }
         val ownStreak = cameraStreak
-        val groups by produceState<List<MomentRecipientGroup>>(emptyList(), currentUser.uid) {
-            value = emptyList()
-            val owner = currentUser.uid
-            if (owner.isBlank()) return@produceState
-            val args = com.google.gson.JsonObject().apply {
-                add("current_group_ids", com.google.gson.JsonArray())
-                addProperty("last_fetched_at", 0)
-            }
-            viewModel.apiClient.groupCall("getGroupsState", args, owner).onSuccess { data ->
-                fun com.google.gson.JsonObject.string(key: String): String? = get(key)
-                    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
-                value = (data.get("groups")?.takeIf { it.isJsonArray }?.asJsonArray ?: com.google.gson.JsonArray())
-                    .mapNotNull { element ->
-                        val row = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                        val id = row.string("id") ?: return@mapNotNull null
-                        val members = row.get("users")?.takeIf { it.isJsonArray }?.asJsonArray
-                            ?.mapNotNull { it.takeIf { u -> u.isJsonObject }?.asJsonObject?.string("user_id") }.orEmpty()
-                        if (owner !in members) return@mapNotNull null
-                        val title = row.string("name") ?: members.filter { it != owner }.mapNotNull { uid ->
-                            friends.firstOrNull { it.uid == uid }?.let { it.displayName.ifBlank { it.username } }?.takeIf { it.isNotBlank() }
-                        }.joinToString(", ").ifBlank { "Nhóm" }
-                        MomentRecipientGroup(id, title, row.string("image_url"), members)
-                    }.distinctBy { it.id }
-            }
-        }
         rememberMomentReviewSlots(
             bitmap = bitmap,
             previewBitmap = if (isPhoto) uploadPreview else bitmap,
@@ -884,7 +894,8 @@ fun CameraScreen(
             preparedThumbnail = prepared,
             videoFile = capturedVideo,
             friends = friends,
-            groups = groups,
+            groups = groups.orEmpty(),
+            recipientsReady = groups != null,
             selfUid = currentUser.uid,
             selfAvatarUrl = currentUser.profilePictureUrl,
             selfAvatarName = currentUser.displayName.ifBlank { currentUser.username },

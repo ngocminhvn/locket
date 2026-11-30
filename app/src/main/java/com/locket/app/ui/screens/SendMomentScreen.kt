@@ -114,6 +114,7 @@ internal fun rememberMomentReviewSlots(
     videoFile: File?,
     friends: List<Friend>,
     groups: List<MomentRecipientGroup>,
+    recipientsReady: Boolean,
     selfUid: String,
     selfAvatarUrl: String,
     selfAvatarName: String,
@@ -552,7 +553,7 @@ internal fun rememberMomentReviewSlots(
                 IconButton(onClick = onCancel, enabled = !isPosting && !saving, modifier = Modifier.size(56.dp)) {
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
-                val canSend = (videoFile != null || previewBitmap != null) && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+                val canSend = recipientsReady && (videoFile != null || previewBitmap != null) && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
                 Box(Modifier.size(98.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
                     .clickable(enabled = canSend) {
@@ -580,6 +581,11 @@ internal fun rememberMomentReviewSlots(
         recipients = {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val itemWidth = maxWidth * 0.208f
+                if (!recipientsReady) {
+                    Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White)
+                    }
+                } else {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth().padding(start = maxWidth * 0.118f, end = maxWidth * 0.05f),
                     contentPadding = PaddingValues(vertical = 8.dp)
@@ -588,6 +594,14 @@ internal fun rememberMomentReviewSlots(
                     RecipientAvatar("Tất cả", "", sendAll, true, !isPosting, itemWidth) {
                         sendAll = true
                         selfOnly = false
+                        selectedGroupId = null
+                        selected = emptySet()
+                    }
+                }
+                if (selfUid.isNotBlank()) item(key = "self-recipient") {
+                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth, avatarName = selfAvatarName) {
+                        sendAll = false
+                        selfOnly = true
                         selectedGroupId = null
                         selected = emptySet()
                     }
@@ -604,14 +618,6 @@ internal fun rememberMomentReviewSlots(
                         selectedGroupId = next
                     }
                 }
-                if (selfUid.isNotBlank()) item(key = "self-recipient") {
-                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth, avatarName = selfAvatarName) {
-                        sendAll = false
-                        selfOnly = true
-                        selectedGroupId = null
-                        selected = emptySet()
-                    }
-                }
                 items(recipientFriends, key = { it.uid }) { friend ->
                     RecipientAvatar(friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } },
                         friend.avatarUrl, !sendAll && !selfOnly && friend.uid in selected, false, !isPosting, itemWidth) {
@@ -622,6 +628,7 @@ internal fun rememberMomentReviewSlots(
                             selected = setOf(friend.uid)
                         } else selected = if (friend.uid in selected) selected - friend.uid else selected + friend.uid
                     }
+                }
                 }
                 }
             }
