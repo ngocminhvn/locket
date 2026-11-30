@@ -1610,7 +1610,7 @@ class LocketViewModel(
                     throw e
                 } catch (e: Exception) {
                     if (activeAccount(item.owner)) {
-                        item.failure = e.message ?: "Không gửi được khoảnh khắc"
+                        item.failure = com.locket.app.api.safeMomentDiagnostic(e.message ?: "Không gửi được khoảnh khắc (${e.javaClass.simpleName})")
                         if (!item.confirmed) {
                             withContext(Dispatchers.IO) { runCatching { uploadStore.save(item) } }
                             failedUploads[item.id] = item
@@ -1638,7 +1638,9 @@ class LocketViewModel(
             when (mediaPhase(item.thumbnailUrl, item.md5, item.hasVideo, item.videoUrl)) {
                 MomentMediaPhase.THUMBNAIL -> {
                     val upload = apiClient.uploadMomentThumbnail(item.thumbnail, item.owner, mediaId)
-                    check(upload.success && !upload.downloadUrl.isNullOrBlank()) { upload.errorMessage ?: "Lỗi tải ảnh" }
+                    check(upload.success && !upload.downloadUrl.isNullOrBlank()) {
+                        "Bước upload ảnh: " + com.locket.app.api.safeMomentDiagnostic(upload.errorMessage ?: "Storage không trả URL ảnh")
+                    }
                     item.md5 = checkNotNull(upload.md5)
                     item.thumbnailUrl = upload.downloadUrl
                 }
@@ -1651,7 +1653,9 @@ class LocketViewModel(
                         java.io.File(item.directory, "video-session.json.bak").exists()
                     val upload = if (experimental || hasSession) apiClient.uploadVideoResumable(source, item.owner, mediaId)
                         else apiClient.uploadMomentVideo(source, item.owner, mediaId)
-                    check(upload.success && !upload.downloadUrl.isNullOrBlank()) { upload.errorMessage ?: "Lỗi tải video" }
+                    check(upload.success && !upload.downloadUrl.isNullOrBlank()) {
+                        "Bước upload video: " + com.locket.app.api.safeMomentDiagnostic(upload.errorMessage ?: "Storage không trả URL video")
+                    }
                     item.videoUrl = upload.downloadUrl
                 }
                 MomentMediaPhase.READY_TO_POST -> break
