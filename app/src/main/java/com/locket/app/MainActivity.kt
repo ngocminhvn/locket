@@ -61,7 +61,22 @@ class MainActivity : ComponentActivity() {
     ) { }
 
     private val chatNotificationRequest = kotlinx.coroutines.flow.MutableStateFlow(0)
-    private val widgetHomeRequest = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private data class WidgetOpenRequest(val generation: Int, val owner: String,
+        val momentId: String?, val snapshot: com.locket.app.model.Moment?)
+    private val widgetHomeRequest = kotlinx.coroutines.flow.MutableStateFlow<WidgetOpenRequest?>(null)
+    private var widgetGeneration = 0
+
+    private fun enqueueWidgetOpen(intent: android.content.Intent) {
+        val session = (application as LocketApplication).sessionManager
+        val owner = session.currentUser.uid
+        val requestedOwner = intent.getStringExtra(com.locket.app.widget.LocketWidgetUpdater.EXTRA_WIDGET_OWNER)
+        val target = intent.getStringExtra(com.locket.app.widget.LocketWidgetUpdater.EXTRA_WIDGET_MOMENT)
+            ?.takeIf { requestedOwner == owner && owner.isNotBlank() }
+        val widgetId = intent.getIntExtra(com.locket.app.widget.LocketWidgetUpdater.EXTRA_WIDGET_ID,
+            android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID)
+        val snapshot = com.locket.app.widget.LocketWidgetUpdater.displayedMoment(applicationContext, owner, widgetId, target)
+        widgetHomeRequest.value = WidgetOpenRequest(++widgetGeneration, owner, target, snapshot)
+    }
     private val pushRoute = kotlinx.coroutines.flow.MutableStateFlow<com.locket.app.push.PushRoute?>(null)
 
     private fun notificationRoute(intent: android.content.Intent) =
@@ -76,7 +91,7 @@ class MainActivity : ComponentActivity() {
         val route = notificationRoute(intent)
         if (route != null) pushRoute.value = route
         else if (intent.getBooleanExtra("open_chat", false)) chatNotificationRequest.value++
-        else if (intent.getBooleanExtra("open_home", false)) widgetHomeRequest.value++
+        else if (intent.getBooleanExtra("open_home", false)) enqueueWidgetOpen(intent)
     }
 
     private fun requestNotificationPermission() {
@@ -114,7 +129,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) pushRoute.value = notificationRoute(intent)
+        if (savedInstanceState == null) {
+            pushRoute.value = notificationRoute(intent)
+            if (pushRoute.value == null && intent.getBooleanExtra("open_home", false)) enqueueWidgetOpen(intent)
+        }
 
         val sessionManager = (application as LocketApplication).sessionManager
         if (sessionManager.isLoggedIn) prewarmCameraProvider()
@@ -152,6 +170,7 @@ class MainActivity : ComponentActivity() {
                 var showProfileScreen by remember { mutableStateOf(false) }
                 var selectedGridIndex by remember { mutableStateOf(0) }
                 var widgetHomeGeneration by remember { mutableIntStateOf(0) }
+                var widgetTargetId by remember { mutableStateOf<String?>(null) }
                 var activeChatFriend by remember { mutableStateOf<Friend?>(null) }
                 var homeTabSwipeEnabled by remember { mutableStateOf(true) }
                 val mainTab = when (currentScreen) {
@@ -216,6 +235,7 @@ class MainActivity : ComponentActivity() {
                             viewModel.setReplyToFriend(null)
                             viewModel.selectFriend(null)
                             viewModel.refreshFeed()
+                            widgetTargetId = null
                             val target = route.target
                             if (target != null && viewModel.moments.value.none { it.id == target }) {
                                 kotlinx.coroutines.withTimeoutOrNull(5_000L) {
@@ -244,19 +264,37 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val widgetRequest by widgetHomeRequest.collectAsState()
-                LaunchedEffect(widgetRequest) {
-                    if (widgetRequest > 0 && isLoggedIn) {
-                        showProfileScreen = false
-                        showFriendsModal = false
-                        activeChatFriend = null
-                        selectedGridIndex = 0
-                        homeTabSwipeEnabled = true
-                        viewModel.closeChat()
-                        viewModel.setReplyToFriend(null)
-                        viewModel.selectFriend(null)
-                        currentScreen = "feed"
-                        // Recreate only the home pager for this explicit widget navigation.
-                        widgetHomeGeneration++
+                LaunchedEffect(widgetRequest, isLoggedIn) {
+                    val request = widgetRequest ?: return@LaunchedEffect
+                    if (!isLoggedIn) { widgetHomeRequest.value = null; return@LaunchedEffect }
+                    showProfileScreen = false
+                    showFriendsModal = false
+                    activeChatFriend = null
+                    homeTabSwipeEnabled = true
+                    viewModel.closeChat()
+                    viewModel.setReplyToFriend(null)
+                    viewModel.selectFriend(null)
+                    val target = try {
+                        kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                            viewModel.prepareWidgetOpen(request.owner, request.momentId, request.snapshot)
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                    if (widgetHomeRequest.value != request) return@LaunchedEffect
+                    if (target != null) {
+                        kotlinx.coroutines.withTimeoutOrNull(1_000L) {
+                            viewModel.filteredMoments.first { rows -> rows.any { it.id == target } }
+                        }
+                    }
+                    selectedGridIndex = viewModel.filteredMoments.value.indexOfFirst { it.id == target }.coerceAtLeast(0)
+                    lastViewedMomentId = target
+                    widgetTargetId = target
+                    currentScreen = "feed"
+                    widgetHomeGeneration++
+                    widgetHomeRequest.value = null
+                    if (request.momentId != null && target == null) {
+                        com.locket.app.ui.components.reportFailure("Ảnh trên widget không còn khả dụng hoặc chưa tải được.",
+                            "Không mở được ảnh từ widget", onRetry = { enqueueWidgetOpen(intent) })
                     }
                 }
 
@@ -291,6 +329,11 @@ class MainActivity : ComponentActivity() {
                         .background(LocketBlack)
                 ) {
                     when {
+                        widgetRequest != null && isLoggedIn -> {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.Center),
+                                color = com.locket.app.ui.theme.LocketYellow)
+                        }
                         showProfileScreen -> {
                             ProfileScreen(
                                 viewModel = viewModel,
@@ -361,6 +404,7 @@ class MainActivity : ComponentActivity() {
                             val headerPage = pager.currentPage
                             val feedChrome = isGrid || homeNavFeed
                             fun returnToViewedMoment() {
+                                widgetTargetId = null
                                 val id = lastViewedMomentId
                                 selectedGridIndex = viewModel.filteredMoments.value.indexOfFirst { it.id == id }
                                     .takeIf { it >= 0 } ?: 0
@@ -499,6 +543,7 @@ class MainActivity : ComponentActivity() {
                                                 gridState = homeGridState,
                                                 onMomentClick = { index, id ->
                                                     lastViewedMomentId = id
+                                                    widgetTargetId = null
                                                     selectedGridIndex = index
                                                     homeNavFeed = true
                                                     homeNavVisible = true
@@ -513,6 +558,7 @@ class MainActivity : ComponentActivity() {
                                                 viewModel = viewModel,
                                                 startOnCamera = currentScreen != "feed",
                                                 initialMomentIndex = selectedGridIndex,
+                                                initialMomentId = widgetTargetId,
                                                 onNavigate = { destination ->
                                                     if (destination == "profile") showProfileScreen = true
                                                     else currentScreen = destination
