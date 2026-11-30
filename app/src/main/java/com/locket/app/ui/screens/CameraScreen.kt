@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.*
 import android.media.MediaMetadataRetriever
 import android.widget.VideoView
 import java.io.File
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
@@ -808,7 +807,8 @@ fun CameraScreen(
     val review = capturedBitmap?.let { bitmap ->
         val isPhoto = capturedVideo == null
         val original = capturedUploadOriginal
-        val prepared = remember(bitmap, isPhoto, original) {
+        var prepareAttempt by remember(bitmap) { mutableIntStateOf(0) }
+        val prepared = remember(bitmap, isPhoto, original, prepareAttempt) {
             if (isPhoto) viewModel.prepareMomentThumbnail(bitmap, original) else null
         }
         var persistingUpload by remember(bitmap) { mutableStateOf(false) }
@@ -816,32 +816,23 @@ fun CameraScreen(
         DisposableEffect(prepared) {
             onDispose { if (!transferred[0]) prepared?.cancel() }
         }
-        var snapshotFile by remember(bitmap, isPhoto) { mutableStateOf<File?>(null) }
-        LaunchedEffect(bitmap, prepared) {
+        // The review displays the decoded, exact upload payload, not a JPEG
+        // snapshot of the capture. Keep the source bitmap for original export.
+        var uploadPreview by remember(prepared) { mutableStateOf<Bitmap?>(null) }
+        var previewFailed by remember(prepared) { mutableStateOf(false) }
+        LaunchedEffect(prepared) {
             if (prepared == null) return@LaunchedEffect
-            var temp: File? = null
             try {
-                // Display the frozen real frame immediately while its JPEG
-                // snapshot and independent upload thumbnail are prepared.
-                try {
-                    withContext(Dispatchers.IO) {
-                        val file = File.createTempFile("locket-snapshot-", ".jpg", context.cacheDir)
-                        temp = file
-                        file.outputStream().use { out ->
-                            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out))
-                        }
-                    }
-                    snapshotFile = temp
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    temp?.delete()
-                    temp = null
-                    android.util.Log.w("LocketCamera", "JPEG snapshot cache failed", e)
+                val bytes = prepared.await()
+                uploadPreview = withContext(Dispatchers.Default) {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: error("Không giải mã được ảnh chuẩn bị gửi")
                 }
-                awaitCancellation()
-            } finally {
-                temp?.delete()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                previewFailed = true
+                android.util.Log.w("LocketCamera", "Upload preview failed", e)
             }
         }
         val moments by viewModel.moments.collectAsState()
@@ -884,7 +875,9 @@ fun CameraScreen(
         }
         rememberMomentReviewSlots(
             bitmap = bitmap,
-            snapshotFile = snapshotFile,
+            previewBitmap = if (isPhoto) uploadPreview else bitmap,
+            previewFailed = previewFailed,
+            onRetryPreview = { prepareAttempt++ },
             originalJpeg = capturedOriginalJpeg,
             showPhotoInfo = cameraPreferences.showPhotoInfo,
             captureDetails = captureDetails,
@@ -903,7 +896,7 @@ fun CameraScreen(
                 viewModel.setReplyToFriend(null)
             },
             onSend = { caption, recipients, overlaysJson, selfOnly, expectedOwner, groupId ->
-                if (!persistingUpload) {
+                if (!persistingUpload && (!isPhoto || uploadPreview != null)) {
                     persistingUpload = true
                     val video = capturedVideo
                     scope.launch {

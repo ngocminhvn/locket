@@ -104,8 +104,9 @@ internal class MomentReviewSlots(
 @Composable
 internal fun rememberMomentReviewSlots(
     bitmap: Bitmap,
-    previewBitmap: Bitmap = bitmap,
-    snapshotFile: File? = null,
+    previewBitmap: Bitmap? = bitmap,
+    previewFailed: Boolean = false,
+    onRetryPreview: () -> Unit = {},
     originalJpeg: ByteArray? = null,
     showPhotoInfo: Boolean = false,
     captureDetails: String? = null,
@@ -449,23 +450,9 @@ internal fun rememberMomentReviewSlots(
                         } },
                         onRelease = { it.stopPlayback() }
                     )
-                } else {
+                } else if (previewBitmap != null) {
                     val painter = remember(previewBitmap) { BitmapPainter(previewBitmap.asImageBitmap()) }
-                    if (snapshotFile == null) {
-                        Image(painter, "Ảnh vừa chụp", Modifier.fillMaxSize().then(imageTransform), contentScale = ContentScale.Crop)
-                    } else {
-                        SkeletonAsyncImage(
-                            model = remember(snapshotFile, context) {
-                                ImageRequest.Builder(context).data(Uri.fromFile(snapshotFile))
-                                    .crossfade(false).build()
-                            },
-                            contentDescription = "Ảnh vừa chụp",
-                            placeholder = painter,
-                            error = painter,
-                            modifier = Modifier.fillMaxSize().then(imageTransform),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
+                    Image(painter, "Ảnh chuẩn bị gửi", Modifier.fillMaxSize().then(imageTransform), contentScale = ContentScale.Crop)
                 }
 
                 HorizontalPager(
@@ -516,7 +503,20 @@ internal fun rememberMomentReviewSlots(
                         }
                     }
                 }
-                if (!editingText && videoFile == null && zoom > 1f) {
+                if (videoFile == null && previewBitmap == null) {
+                    Column(Modifier.align(Alignment.Center).background(Color.Black, RoundedCornerShape(16.dp)).padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (previewFailed) {
+                            Text("Không xử lý được ảnh", color = Color.White)
+                            TextButton(onClick = onRetryPreview) { Text("Thử lại") }
+                        } else {
+                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
+                            Text("Đang xử lý ảnh…", color = Color.White, fontSize = 13.sp)
+                        }
+                    }
+                }
+                if (!editingText && videoFile == null && previewBitmap != null && zoom > 1f) {
                     Text(String.format(Locale.US, "%.1f×", zoom), color = Color.White, fontSize = 12.sp,
                         modifier = Modifier.align(Alignment.TopStart).padding(16.dp).clip(CircleShape)
                             .background(Color(0x99000000)).clickable { zoom = 1f; offset = Offset.Zero }
@@ -552,7 +552,7 @@ internal fun rememberMomentReviewSlots(
                 IconButton(onClick = onCancel, enabled = !isPosting && !saving, modifier = Modifier.size(56.dp)) {
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
-                val canSend = !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+                val canSend = (videoFile != null || previewBitmap != null) && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
                 Box(Modifier.size(98.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
                     .clickable(enabled = canSend) {
@@ -629,7 +629,7 @@ internal fun rememberMomentReviewSlots(
     )
 
     if (infoOpen && showPhotoInfo && videoFile == null) {
-        PhotoInfoDialog(bitmap, snapshotFile, preparedThumbnail, captureDetails) { infoOpen = false }
+        PhotoInfoDialog(bitmap, preparedThumbnail, captureDetails) { infoOpen = false }
     }
     if (sheet) {
         CaptionPickerSheet(onDismiss = { sheet = false }, compact = true) {
@@ -915,7 +915,7 @@ private fun CaptionChip(
 
 @Composable
 private fun PhotoInfoDialog(
-    bitmap: Bitmap, snapshotFile: File?, prepared: Deferred<ByteArray>?,
+    bitmap: Bitmap, prepared: Deferred<ByteArray>?,
     captureDetails: String?, onClose: () -> Unit
 ) {
     val webp by produceState<String>("Đang xử lý…", prepared) {
@@ -935,30 +935,19 @@ private fun PhotoInfoDialog(
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { "Không đọc được ảnh đã mã hóa" }
     }
-    val jpeg by produceState<String>("Đang chuẩn bị JPEG…", snapshotFile) {
-        value = if (snapshotFile == null) "Chưa có tệp JPEG lưu ảnh" else withContext(Dispatchers.IO) {
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(snapshotFile.absolutePath, options)
-            if (options.outWidth <= 0 || options.outHeight <= 0) "Không đọc được tệp JPEG"
-            else "${options.outWidth} × ${options.outHeight} px\n${options.outMimeType ?: "Không rõ MIME"} · ${photoByteSize(snapshotFile.length())}\nMức nén encoder: 85/100"
-        }
-    }
     AlertDialog(onDismissRequest = onClose, title = { Text("Thông tin ảnh") },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Ảnh sau xử lý", fontWeight = FontWeight.Bold)
+                Text("Ảnh nguồn trước khi mã hóa", fontWeight = FontWeight.Bold)
                 Text("${bitmap.width} × ${bitmap.height} px · ${bitmap.width.toLong() * bitmap.height} pixel")
                 Text("Bitmap: ${bitmap.config ?: "Không rõ"}\nBộ nhớ: ${photoByteSize(bitmap.byteCount.toLong())}\nAlpha: ${if (bitmap.hasAlpha()) "Có" else "Không"}")
                 if (android.os.Build.VERSION.SDK_INT >= 26) Text("Không gian màu: ${bitmap.colorSpace?.name ?: "Không rõ"}")
                 captureDetails?.let { Text(it) }
                 HorizontalDivider()
-                Text("Ảnh lưu (JPEG)", fontWeight = FontWeight.Bold)
-                Text(jpeg)
-                HorizontalDivider()
-                Text("Ảnh chuẩn bị gửi", fontWeight = FontWeight.Bold)
+                Text("Ảnh xem trước và gửi", fontWeight = FontWeight.Bold)
                 Text(webp)
-                Text("Ảnh JPEG/PNG/WebP gốc phù hợp được giữ nguyên bytes khi nhỏ hơn 1 MiB (bao gồm metadata gốc). Ảnh cần xử lý được tối ưu WebP theo dung lượng; chỉ giảm độ phân giải khi cần. Zoom xem trước không thay đổi ảnh gửi.", fontSize = 12.sp)
+                Text("Ảnh JPEG/PNG/WebP gốc phù hợp được giữ nguyên bytes khi nhỏ hơn 1 MiB (bao gồm metadata gốc). Ảnh cần xử lý được tối ưu WebP theo dung lượng; chỉ giảm độ phân giải khi cần. Màn hình xem trước giải mã đúng dữ liệu sẽ gửi. Zoom xem trước không thay đổi ảnh gửi.", fontSize = 12.sp)
             }
         }, confirmButton = { TextButton(onClick = onClose) { Text("Đóng") } })
 }

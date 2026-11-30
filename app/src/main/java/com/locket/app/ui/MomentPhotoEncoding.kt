@@ -8,6 +8,8 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import kotlin.math.roundToInt
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 // Live storage verification: exactly 1 MiB was rejected; keep encoded files
 // slightly below the observed limit. An already-valid original can use the
@@ -65,16 +67,16 @@ private fun encodeWithinLimit(bitmap: Bitmap, format: Bitmap.CompressFormat, qua
  * the review-owned bitmap. All calls belong on a worker dispatcher.
  */
 @Suppress("DEPRECATION")
-internal fun encodeMomentThumbnail(source: Bitmap, original: ByteArray? = null): ByteArray {
+internal suspend fun encodeMomentThumbnail(source: Bitmap, original: ByteArray? = null): ByteArray {
     original?.takeIf(::validOriginal)?.let { return it }
     return encodeAdaptive(source, videoThumbnail = false)
 }
 
-internal fun encodeVideoMomentThumbnail(source: Bitmap): ByteArray =
+internal suspend fun encodeVideoMomentThumbnail(source: Bitmap): ByteArray =
     encodeAdaptive(source, videoThumbnail = true)
 
 @Suppress("DEPRECATION")
-private fun encodeAdaptive(source: Bitmap, videoThumbnail: Boolean): ByteArray {
+private suspend fun encodeAdaptive(source: Bitmap, videoThumbnail: Boolean): ByteArray {
     val side = minOf(source.width, source.height)
     require(side > 0)
     val format = when {
@@ -86,6 +88,7 @@ private fun encodeAdaptive(source: Bitmap, videoThumbnail: Boolean): ByteArray {
     // working bitmap to avoid huge transient allocations for imported photos.
     var target = minOf(side, 4096)
     while (true) {
+        currentCoroutineContext().ensureActive()
         val scale = target.toFloat() / side
         val frame = if (source.width == side && source.height == side && target == side) source
             else Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2,
@@ -96,10 +99,17 @@ private fun encodeAdaptive(source: Bitmap, videoThumbnail: Boolean): ByteArray {
             if (!videoThumbnail && target <= 2048 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 encodeWithinLimit(frame, Bitmap.CompressFormat.WEBP_LOSSLESS, 80)?.let { return it }
             }
-            val qualities = if (videoThumbnail) intArrayOf(85, 75, 65)
-                else intArrayOf(100, 95, 90, 85, 75, 65)
-            for (quality in qualities) {
-                encodeWithinLimit(frame, format, quality)?.let { return it }
+            if (videoThumbnail) {
+                for (quality in intArrayOf(85, 75, 65)) {
+                    currentCoroutineContext().ensureActive()
+                    encodeWithinLimit(frame, format, quality)?.let { return it }
+                }
+            } else {
+                val context = currentCoroutineContext()
+                findPhotoQuality { quality ->
+                    context.ensureActive()
+                    encodeWithinLimit(frame, format, quality)
+                }?.let { return it }
             }
         } finally {
             if (frame !== source) frame.recycle()
@@ -107,4 +117,27 @@ private fun encodeAdaptive(source: Bitmap, videoThumbnail: Boolean): ByteArray {
         check(target > 1) { "Không thể tạo ảnh nhỏ hơn 1 MiB" }
         target = (target * 0.8f).roundToInt().coerceIn(1, target - 1)
     }
+}
+
+
+// Try maximum quality first. If oversized, binary-search the existing quality
+// ladder, retaining the best successful bytes rather than re-encoding them.
+// Encoded sizes are approximately monotonic, not guaranteed; each accepted
+// result is independently checked against the byte budget by the encoder.
+internal fun findPhotoQuality(encode: (Int) -> ByteArray?): ByteArray? {
+    encode(100)?.let { return it }
+    val levels = intArrayOf(65, 75, 85, 90, 95)
+    var low = 0
+    var high = levels.lastIndex
+    var best: ByteArray? = null
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        val candidate = encode(levels[mid])
+        if (candidate == null) high = mid - 1
+        else {
+            best = candidate
+            low = mid + 1
+        }
+    }
+    return best
 }

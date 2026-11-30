@@ -1562,10 +1562,9 @@ class LocketViewModel(
         UploadCaption.validate(caption, overlaysJson)
         if (videoFile != null) check(videoFile.length() in 1L..com.locket.app.model.MomentVideoLimits.MAX_BYTES) { "Video không hợp lệ hoặc vượt quá 100 MB" }
         val bytes = if (videoFile == null) {
-            val prepared = try { preparedThumbnail?.await() }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { null }
-            prepared ?: withContext(Dispatchers.Default) { encodeMomentThumbnail(bitmap, originalPhoto) }
+            // A reviewed payload must never silently change after preview.
+            preparedThumbnail?.await()
+                ?: withContext(Dispatchers.Default) { encodeMomentThumbnail(bitmap, originalPhoto) }
         } else withContext(Dispatchers.Default) { encodeVideoMomentThumbnail(bitmap) }
         if (!activeAccount(owner)) return@withLock false
         uploadSequence = maxOf(uploadSequence + 1, System.currentTimeMillis())
