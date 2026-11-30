@@ -329,7 +329,7 @@ fun HomeMomentScreen(
                     },
                     onError = { err ->
                         deleting = false
-                        Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
+                        com.locket.app.ui.components.reportFailure("Lỗi: $err")
                     })
             }
         }
@@ -382,7 +382,7 @@ fun HomeMomentScreen(
                                     menuAction = null
                                 },
                                 onError = { err ->
-                                    Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
+                                    com.locket.app.ui.components.reportFailure("Lỗi: $err")
                                     menuAction = null
                                 }
                             )
@@ -397,7 +397,7 @@ fun HomeMomentScreen(
                                     menuAction = null
                                 },
                                 onError = { err ->
-                                    Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
+                                    com.locket.app.ui.components.reportFailure("Lỗi: $err")
                                     menuAction = null
                                 }
                             )
@@ -412,7 +412,7 @@ fun HomeMomentScreen(
                                     menuAction = null
                                 },
                                 onError = { err ->
-                                    Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
+                                    com.locket.app.ui.components.reportFailure("Lỗi: $err")
                                     menuAction = null
                                 }
                             )
@@ -477,7 +477,7 @@ internal fun MomentReactionBar(
                 }
             },
             onError = { err ->
-                Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
+                com.locket.app.ui.components.reportFailure("Lỗi: $err")
             }
         )
     }
