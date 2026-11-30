@@ -58,7 +58,7 @@
             android:layout_height="40dp"
             android:layout_gravity="top|start"
             android:layout_margin="4dp"
-            android:padding="6dp"
+            android:padding="9dp"
             android:src="@drawable/widget_refresh_icon"
             android:contentDescription="Làm mới widget" />
         <ProgressBar
@@ -67,7 +67,7 @@
             android:layout_height="40dp"
             android:layout_gravity="top|start"
             android:layout_margin="4dp"
-            android:padding="6dp"
+            android:padding="9dp"
             android:indeterminateOnly="true"
             android:indeterminateDrawable="@drawable/widget_refresh_spinner"
             android:contentDescription="Đang làm mới widget"
