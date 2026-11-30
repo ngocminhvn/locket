@@ -8,7 +8,7 @@ import com.locket.app.R
 
 internal enum class FontStyle(val label: String, val description: String) {
     ANDROID("Android", "Roboto"),
-    IOS("iOS", "Sunghyun Sans"),
+    IOS("Gần iOS", "Sunghyun Sans"),
     NUNITO("Hiện tại", "Nunito")
 }
 
