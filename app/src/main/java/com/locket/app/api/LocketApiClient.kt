@@ -2429,33 +2429,12 @@ class LocketApiClient(
                 .build()
 
             awaitHttp(request, nonReplayClient) { it.code to it.body.string() }.let { (code, responseBody) ->
-                val respStr = responseBody
-                if (code in 200..299) {
-                    val root = gson.fromJson(respStr, JsonObject::class.java)
-                    val json = root.getAsJsonObject("result")
-                        ?: return@withContext PostResult(false, errorMessage = "Phản hồi đăng khoảnh khắc không hợp lệ")
-                    val status = json.get("status")?.asInt ?: 0
-                    if (status in 200..299 && json.getAsJsonArray("errors")?.size().let { it == null || it == 0 }) {
-                        val data = json.get("data")
-                        val item = when {
-                            data?.isJsonObject == true -> data.asJsonObject
-                            data?.isJsonArray == true -> data.asJsonArray.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
-                            else -> null
-                        }
-                        val id = optString(item, "canonical_uid").ifBlank { optString(item, "moment_uid") }.ifBlank { optString(item, "id") }
-                        PostResult(success = true, momentId = id.ifBlank { null })
-                    } else {
-                        val err = json.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi máy chủ ($status)"
-                        PostResult(success = false, errorMessage = err)
-                    }
-                } else {
-                    PostResult(success = false, errorMessage = "HTTP ${code}: $respStr")
-                }
+                parsePostMomentResponse(code, responseBody)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            PostResult(success = false, errorMessage = e.localizedMessage ?: "Lỗi gửi moment")
+            PostResult(success = false, errorMessage = "postMomentV2 · Lỗi kết nối/xử lý (${e.javaClass.simpleName}): ${safeMomentDiagnostic(e.localizedMessage.orEmpty())}")
         }
     }
 
