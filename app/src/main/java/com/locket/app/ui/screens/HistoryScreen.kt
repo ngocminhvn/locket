@@ -382,6 +382,7 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
     var ownOnly by remember(allMoments) { mutableStateOf(false) }
     var speed by remember(allMoments) { mutableFloatStateOf(1f) }
     var speedMenu by remember { mutableStateOf(false) }
+    var exportOpen by remember { mutableStateOf(false) }
     val ownCount = remember(allMoments, owner) { allMoments.count { it.userUid == owner } }
     val playlist = remember(allMoments, ownOnly, owner) {
         if (ownOnly) allMoments.filter { it.userUid == owner } else allMoments
@@ -412,6 +413,9 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
                 Column(Modifier.weight(1f)) {
                     Text("Rewind", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("Tháng ${month.monthValue}/${month.year}", color = Color.LightGray, fontSize = 13.sp)
+                }
+                IconButton(onClick = { playing = false; exportOpen = true }, enabled = playlist.size >= 2) {
+                    Icon(Icons.Default.Share, "Xuất video", tint = Color.White)
                 }
                 IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Đóng", tint = Color.White) }
             }
@@ -474,6 +478,7 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
             }
         }
     }
+    if (exportOpen) RewindExportDialog(playlist, month, speed, onDismiss = { exportOpen = false })
 }
 
 
