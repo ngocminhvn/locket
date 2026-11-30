@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,7 +58,8 @@ internal fun FailureDetails(
     message: String,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.error,
-    fontSize: TextUnit = 13.sp
+    fontSize: TextUnit = 13.sp,
+    onRetry: (() -> Unit)? = null
 ) {
     val detail = remember(message) { safeMomentDiagnostic(message) }
     val context = LocalContext.current
@@ -67,8 +69,11 @@ internal fun FailureDetails(
                 .verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
                 color = color, fontSize = fontSize)
         }
-        TextButton(onClick = { copyFailure(context, detail) },
-            modifier = Modifier.align(Alignment.End)) { Text("Copy mã lỗi") }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (onRetry != null) TextButton(onClick = onRetry, modifier = Modifier.weight(1f)) { Text("Thử lại") }
+            else Spacer(Modifier.weight(1f))
+            TextButton(onClick = { copyFailure(context, detail) }, modifier = Modifier.weight(1f)) { Text("Copy mã lỗi") }
+        }
     }
 }
 
@@ -103,12 +108,11 @@ internal fun FailureBanner(
                         .verticalScroll(rememberScrollState()), fontSize = 12.sp)
                 }
             } else {
-                Text(detail, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(detail, modifier = Modifier.fillMaxWidth().clickable { expanded = true },
+                    fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (warning != null) Text(warning, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
-                Text(if (expanded) "Thu gọn" else "Chi tiết lỗi", fontSize = 12.sp)
-            }
+            if (expanded) TextButton(onClick = { expanded = false }) { Text("Thu gọn", fontSize = 12.sp) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { onRetry?.invoke() }, enabled = onRetry != null, modifier = Modifier.weight(1f)) {
                     Text(retryLabel, color = if (onRetry != null) LocketYellow else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f))
