@@ -1323,7 +1323,7 @@ fun CameraScreen(
 /** Cached rounded-square perimeter; progress reads state in the draw phase only. */
 private fun Modifier.recordingPreviewProgress(progress: () -> Float): Modifier = drawWithCache {
     val strokeWidth = 4.dp.toPx()
-    val inset = strokeWidth / 2f + 0.5.dp.toPx()
+    val inset = strokeWidth / 2f
     val left = inset
     val top = inset
     val right = size.width - inset
@@ -1346,10 +1346,9 @@ private fun Modifier.recordingPreviewProgress(progress: () -> Float): Modifier =
     }
     val measure = PathMeasure().apply { setPath(perimeter, false) }
     val segment = Path()
-    val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+    val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
     onDrawBehind {
         val fraction = progress().coerceIn(0f, 1f)
-        drawPath(perimeter, color = LocketYellow.copy(alpha = 0.22f), style = stroke)
         if (fraction >= 1f) {
             drawPath(perimeter, color = LocketYellow, style = stroke)
         } else if (fraction > 0f) {
