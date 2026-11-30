@@ -190,7 +190,7 @@ fun ProfileScreen(
             Text(
                 text = user.displayName.ifBlank { user.username.ifBlank { "Tài khoản Locket" } },
                 color = Color.White,
-                style = profileTextStyle(24.sp, 29.sp, FontWeight.SemiBold)
+                style = profileTextStyle(24.sp, 29.sp, FontWeight.Bold)
             )
             Spacer(modifier = Modifier.height(4.dp))
             Row(
