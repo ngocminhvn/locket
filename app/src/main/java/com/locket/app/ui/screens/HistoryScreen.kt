@@ -32,6 +32,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Download
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -123,6 +124,7 @@ fun HistoryScreen(
     var rewindMoments by remember(currentUser.uid, rewindMonth) { mutableStateOf<List<Moment>?>(null) }
     var rewindError by remember(currentUser.uid, rewindMonth) { mutableStateOf<String?>(null) }
     var rewindAttempt by remember(currentUser.uid, rewindMonth) { mutableIntStateOf(0) }
+    var rewindOptions by remember(currentUser.uid, rewindMonth) { mutableStateOf<RewindOptions?>(null) }
     LaunchedEffect(currentUser.uid, rewindMonth, zone, rewindAttempt, tabActive) {
         val month = rewindMonth ?: return@LaunchedEffect
         if (!tabActive) { rewindMonth = null; return@LaunchedEffect }
@@ -290,22 +292,15 @@ fun HistoryScreen(
         rewindMonth?.let { month ->
             val playlist = rewindMoments
             val dismiss = { rewindMonth = null }
-            if (!playlist.isNullOrEmpty()) {
-                RewindPlayer(playlist, month, currentUser.uid, zone, onDismiss = dismiss)
+            val options = rewindOptions
+            if (options != null && !playlist.isNullOrEmpty()) {
+                val selected = remember(playlist, options, currentUser.uid) {
+                    if (options.ownOnly) playlist.filter { it.userUid == currentUser.uid } else playlist
+                }
+                if (selected.isNotEmpty()) RewindPlayer(selected, month, currentUser.uid, zone, options, onDismiss = dismiss)
+                else RewindOptionsDialog(month, playlist, currentUser.uid, rewindError, { rewindAttempt++ }, dismiss) { rewindOptions = it }
             } else {
-                AlertDialog(onDismissRequest = dismiss,
-                    title = { Text("Rewind · ${month.monthValue}/${month.year}") },
-                    text = {
-                        if (playlist == null && rewindError == null) Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CircularProgressIndicator(Modifier.size(24.dp))
-                            Text("Đang lấy kỷ niệm trong tháng…")
-                        } else Text(rewindError ?: "Không có Locket trong tháng này.")
-                    },
-                    confirmButton = {
-                        if (playlist != null || rewindError != null) TextButton(onClick = { rewindAttempt++ }) { Text("Thử lại") }
-                    },
-                    dismissButton = { TextButton(onClick = dismiss) { Text("Đóng") } })
+                RewindOptionsDialog(month, playlist, currentUser.uid, rewindError, { rewindAttempt++ }, dismiss) { rewindOptions = it }
             }
         }
 
@@ -380,18 +375,85 @@ private fun RewindCard(monthTitle: String, enabled: Boolean, onPlay: () -> Unit)
     }
 }
 
+private data class RewindOptions(
+    val ownOnly: Boolean = false,
+    val imageDurationMs: Long = 900L,
+    val videoSpeed: Float = 1f
+)
+
+@Composable
+private fun RewindOptionsDialog(
+    month: java.time.YearMonth,
+    moments: List<Moment>?,
+    owner: String,
+    error: String?,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+    onPlay: (RewindOptions) -> Unit
+) {
+    var options by remember(month, owner) { mutableStateOf(RewindOptions()) }
+    val ownCount = moments?.count { it.userUid == owner }
+    val count = if (options.ownOnly) ownCount else moments?.size
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text("Rewind · Tháng ${month.monthValue}/${month.year}") },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Nội dung", fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !options.ownOnly, onClick = { options = options.copy(ownOnly = false) },
+                        label = { Text("Tất cả") })
+                    FilterChip(selected = options.ownOnly, onClick = { options = options.copy(ownOnly = true) },
+                        enabled = ownCount == null || ownCount > 0, label = { Text("Chỉ mình") })
+                }
+                Text("Thời gian mỗi ảnh", fontWeight = FontWeight.SemiBold)
+                listOf(300L, 500L, 900L, 1200L, 1500L, 2000L).chunked(3).forEach { durations ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        durations.forEach { duration ->
+                            FilterChip(selected = options.imageDurationMs == duration,
+                                onClick = { options = options.copy(imageDurationMs = duration) },
+                                modifier = Modifier.weight(1f),
+                                label = { Text((duration / 1000f).toString().replace('.', ',') + "s", maxLines = 1) })
+                        }
+                    }
+                }
+                Text("Tốc độ video", fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0.5f, 1f, 1.5f, 2f).forEach { rate ->
+                        FilterChip(selected = options.videoSpeed == rate,
+                            onClick = { options = options.copy(videoSpeed = rate) },
+                            modifier = Modifier.weight(1f), label = { Text(if (rate % 1f == 0f) "${rate.toInt()}×" else "$rate×", maxLines = 1) })
+                    }
+                }
+                when {
+                    error != null -> Text(error, color = MaterialTheme.colorScheme.error)
+                    moments == null -> Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(Modifier.size(22.dp))
+                        Text("Đang lấy kỷ niệm…")
+                    }
+                    count == 0 -> Text("Không có Locket phù hợp trong tháng này.")
+                    else -> Text("$count Locket", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (error != null || moments?.isEmpty() == true) TextButton(onClick = onRetry) { Text("Thử lại") }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onPlay(options) }, enabled = (count ?: 0) > 0 && error == null,
+                colors = ButtonDefaults.buttonColors(containerColor = LocketYellow, contentColor = Color.Black)) {
+                Icon(Icons.Default.PlayArrow, null)
+                Text("Phát Rewind")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } })
+}
+
 @Composable
 private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, owner: String,
-    zone: java.time.ZoneId, onDismiss: () -> Unit) {
-    var ownOnly by remember(allMoments) { mutableStateOf(false) }
-    var speed by remember(allMoments) { mutableFloatStateOf(1f) }
-    var speedMenu by remember { mutableStateOf(false) }
+    zone: java.time.ZoneId, options: RewindOptions, onDismiss: () -> Unit) {
+    val playlist = allMoments
+    val speed = options.videoSpeed
     var exportOpen by remember { mutableStateOf(false) }
-    var controlsVisible by remember { mutableStateOf(false) }
-    val ownCount = remember(allMoments, owner) { allMoments.count { it.userUid == owner } }
-    val playlist = remember(allMoments, ownOnly, owner) {
-        if (ownOnly) allMoments.filter { it.userUid == owner } else allMoments
-    }
+    var actionsMoment by remember { mutableStateOf<Moment?>(null) }
     var page by remember(playlist) { mutableIntStateOf(0) }
     var playing by remember(playlist) { mutableStateOf(true) }
     val active = playlist[page]
@@ -407,21 +469,23 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
     LaunchedEffect(active.id, ready, failed, playing, foreground, finished, speed) {
         if (!playing || !foreground || finished) return@LaunchedEffect
         if (video == null && (ready || failed)) {
-            delay(if (failed) 1500L else (900L / speed).toLong())
+            delay(if (failed) 1500L else options.imageDurationMs)
             next()
         }
     }
-    val showControls = controlsVisible || finished || (failed && video != null)
+    val showControls = !playing || finished
+    fun togglePlayback() {
+        if (finished) { page = 0; finished = false; playing = true }
+        else if (failed && video != null) { playing = true; next() }
+        else playing = !playing
+    }
     val dateLabel = remember(active.timestampSeconds, zone) {
         val date = java.time.Instant.ofEpochSecond(active.timestampSeconds).atZone(zone).toLocalDate()
         val weekday = if (date.dayOfWeek.value == 7) "CHỦ NHẬT" else "THỨ ${date.dayOfWeek.value + 1}"
         "$weekday, THÁNG ${date.monthValue} ${date.dayOfMonth}"
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black).clickable(
-            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-            indication = null
-        ) { controlsVisible = !controlsVisible }, contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
                 contentAlignment = Alignment.Center) {
                 val side = minOf(maxWidth, maxHeight)
@@ -454,6 +518,18 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
                             Icon(Icons.Default.Favorite, null, tint = Color.Black.copy(alpha = .75f), modifier = Modifier.size(13.dp))
                         }
                     }
+                    // A Compose overlay receives taps even over the video TextureView.
+                    Box(Modifier.matchParentSize().clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = if (playing) "Tạm dừng Rewind" else "Tiếp tục Rewind",
+                        onClick = { togglePlayback() }
+                    ), contentAlignment = Alignment.Center) {
+                        if (showControls) Box(Modifier.size(64.dp).clip(CircleShape)
+                            .background(Color.Black.copy(alpha = .55f)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(40.dp))
+                        }
+                    }
                 }
             }
             if (showControls) {
@@ -469,22 +545,12 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
                         }
                         IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Đóng", tint = Color.White) }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(selected = !ownOnly, onClick = { ownOnly = false }, label = { Text("Tất cả") })
-                        FilterChip(selected = ownOnly, onClick = { ownOnly = true }, enabled = ownCount > 0,
-                            label = { Text("Chỉ mình ($ownCount)") })
-                        Box {
-                            TextButton(onClick = { speedMenu = true }) { Text("${speed}×", color = LocketYellow) }
-                            DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
-                                listOf(0.5f, 1f, 1.5f, 2f).forEach { rate ->
-                                    DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; speedMenu = false })
-                                }
-                            }
-                        }
-                    }
-                    LinearProgressIndicator(progress = { (page + 1f) / playlist.size }, modifier = Modifier.fillMaxWidth(),
-                        color = LocketYellow, trackColor = Color.DarkGray)
+                    Slider(value = page.toFloat(), onValueChange = {
+                        val target = it.toInt().coerceIn(0, playlist.lastIndex)
+                        if (page != target) { page = target; finished = false }
+                    }, valueRange = 0f..playlist.lastIndex.coerceAtLeast(1).toFloat(),
+                        enabled = playlist.size > 1, modifier = Modifier.fillMaxWidth(),
+                        colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
                     .background(Color.Black.copy(alpha = .72f)).padding(vertical = 12.dp),
@@ -495,22 +561,34 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
                         IconButton(onClick = { if (page > 0) { page--; finished = false } }, enabled = page > 0) {
                             Icon(Icons.Default.SkipPrevious, "Trước", tint = Color.White)
                         }
-                        FilledIconButton(onClick = {
-                            if (finished) { page = 0; finished = false; playing = true }
-                            else if (failed && video != null) { playing = true; next() }
-                            else playing = !playing
-                        }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocketYellow, contentColor = Color.Black)) {
+                        FilledIconButton(onClick = { togglePlayback() }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocketYellow, contentColor = Color.Black)) {
                             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Tạm dừng" else "Phát")
                         }
                         IconButton(onClick = { next() }, enabled = page < playlist.lastIndex) {
                             Icon(Icons.Default.SkipNext, "Tiếp", tint = Color.White)
                         }
                     }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        TextButton(onClick = { actionsMoment = active }) {
+                            Icon(Icons.Default.Download, null, tint = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (video == null) "Lưu / chia sẻ ảnh" else "Lưu / chia sẻ video", color = Color.White)
+                        }
+                        TextButton(onClick = { exportOpen = true }, enabled = playlist.size >= 2) {
+                            Icon(Icons.Default.Share, null, tint = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Xuất Rewind", color = Color.White)
+                        }
+                    }
                 }
             }
         }
     }
-    if (exportOpen) RewindExportDialog(playlist, month, speed, onDismiss = { exportOpen = false })
+    if (exportOpen) RewindExportDialog(playlist, month, speed, options.imageDurationMs, onDismiss = { exportOpen = false })
+    actionsMoment?.let { moment ->
+        MomentActionsSheet(moment, own = moment.userUid == owner, onDismiss = { actionsMoment = null },
+            onAction = {}, shareOnly = true, compact = true)
+    }
 }
 
 
