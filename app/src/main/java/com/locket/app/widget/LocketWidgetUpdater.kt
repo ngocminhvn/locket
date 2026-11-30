@@ -226,7 +226,7 @@ object LocketWidgetUpdater {
             // Only skip successful scheduled renders. Explicit UI/configuration updates
             // still render, and missing images are retried on the next refresh.
             val renderKey = "widget_render:$id"
-            val signature = gson.toJson(listOf("v5-widget-full-square", selection, named?.id, named?.thumbnailUrl, named?.userName,
+            val signature = gson.toJson(listOf("v6-unicode-avatar-refresh", selection, named?.id, named?.thumbnailUrl, named?.userName,
                 named?.caption, named?.overlaysJson, avatarUrl, newCount, side,
                 com.locket.app.ui.screens.AppearancePrefs.frame(context),
                 WidgetFrameRenderer.settings(context),

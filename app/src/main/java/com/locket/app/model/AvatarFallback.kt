@@ -9,14 +9,18 @@ import java.text.Normalizer
 
 /** One visual fallback for Compose and RemoteViews. No I/O or synthetic URL. */
 internal object AvatarFallback {
-    private val wordPattern = Regex("[\\p{L}\\p{M}]+")
-    private val letterPattern = Regex("\\p{L}\\p{M}*")
+    private val wordPattern = Regex("[\\p{L}\\p{M}\\u200C\\u200D]+")
+    private val graphemePattern = Regex("\\X")
+    private val letterPattern = Regex("\\p{L}")
 
-    // Preserve the user's capitalization, diacritics and Unicode letters.
+    // Count user-visible Unicode grapheme clusters, not UTF-16 code units.
+    // Preserve original case, script, combining marks and joiners.
     fun initials(name: String): String {
         val normalized = Normalizer.normalize(name, Normalizer.Form.NFC)
         val words = wordPattern.findAll(normalized)
-            .map { word -> letterPattern.findAll(word.value).map { it.value }.toList() }
+            .map { word -> graphemePattern.findAll(word.value)
+                .map { it.value }.filter { letterPattern.containsMatchIn(it) }
+                .take(2).toList() }
             .filter { it.isNotEmpty() }.take(2).toList()
         return when {
             words.size >= 2 -> words.joinToString("") { it.first() }
