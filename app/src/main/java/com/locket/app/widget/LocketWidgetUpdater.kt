@@ -226,7 +226,7 @@ object LocketWidgetUpdater {
             // Only skip successful scheduled renders. Explicit UI/configuration updates
             // still render, and missing images are retried on the next refresh.
             val renderKey = "widget_render:$id"
-            val signature = gson.toJson(listOf("v6-unicode-avatar-refresh", selection, named?.id, named?.thumbnailUrl, named?.userName,
+            val signature = gson.toJson(listOf("v7-widget-edge-controls", selection, named?.id, named?.thumbnailUrl, named?.userName,
                 named?.caption, named?.overlaysJson, avatarUrl, newCount, side,
                 com.locket.app.ui.screens.AppearancePrefs.frame(context),
                 WidgetFrameRenderer.settings(context),
@@ -269,7 +269,9 @@ object LocketWidgetUpdater {
                 views.setViewLayoutHeight(refreshId, 40f * scale, android.util.TypedValue.COMPLEX_UNIT_DIP)
             }
         }
-        val refreshPadding = (6f * scale * context.resources.displayMetrics.density).toInt()
+        // Preserve the tap target; only shrink the visible refresh glyph.
+        val refreshScale = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) scale else 1f
+        val refreshPadding = (9f * refreshScale * context.resources.displayMetrics.density).toInt()
         for (refreshId in intArrayOf(R.id.widget_refresh, R.id.widget_refresh_loading)) {
             views.setViewPadding(refreshId, refreshPadding, refreshPadding, refreshPadding, refreshPadding)
         }
@@ -323,7 +325,9 @@ object LocketWidgetUpdater {
         // Same avatar fallback as Compose, even with no profile URL or a failed download.
         val realAvatar = loadBitmap(context, avatarUrl, 192, network)
         val avatar = realAvatar ?: com.locket.app.model.AvatarFallback.bitmap(latest.userName, widget = true)
-        val inset = 10f * scale
+        // A framed photo already has the desired footer spacing. Without the ring,
+        // bring the footer closer to the rounded edge without clipping the avatar.
+        val inset = (if (frame == 0) 7f else 10f) * scale
         val avatarDp = 32f * scale
         val gapDp = 6f * scale
         val caption = WidgetCaptionRenderer.render(context, latest,
@@ -435,7 +439,7 @@ object LocketWidgetUpdater {
  * Shared with the appearance preview; no second, inset outline over the photo.
  */
 internal object WidgetFrameRenderer {
-    const val RENDER_VERSION = 3
+    const val RENDER_VERSION = 4
     const val ADAPTIVE = 21
     const val CUSTOM = 24
     val names = listOf("Không có", "Hồng", "Cam", "Vàng", "Xanh lá", "Xanh ngọc",
@@ -502,7 +506,7 @@ internal object WidgetFrameRenderer {
         val size = sidePx.toInt().coerceIn(1, 512)
         val side = size.toFloat()
         val radius = (cornerRadiusPx * side / sidePx.coerceAtLeast(1f)).coerceIn(0f, side / 2f)
-        val thickness = side * when (frame) {
+        val thickness = side * 0.78f * when (frame) {
             17 -> .044f
             16, 14 -> .035f
             26 -> .009f
