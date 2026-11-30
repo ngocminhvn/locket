@@ -21,10 +21,6 @@ internal object AvatarFallback {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = Color.rgb(30, 30, 30)
         canvas.drawCircle(center, center, center, paint)
-        paint.color = Color.rgb(7, 7, 7)
-        canvas.drawCircle(center, center, side * 0.464f, paint)
-        paint.color = Color.rgb(30, 30, 30)
-        canvas.drawCircle(center, center, side * 0.43f, paint)
         paint.color = Color.rgb(148, 148, 148)
         paint.typeface = Typeface.create("sans-serif-rounded", Typeface.BOLD)
         paint.textAlign = Paint.Align.CENTER
