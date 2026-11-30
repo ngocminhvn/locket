@@ -117,7 +117,7 @@ fun ProfileScreen(
             }
             if (bytes == null) {
                 isUploadingAvatar = false
-                Toast.makeText(context, "Không đọc được ảnh đã chọn", Toast.LENGTH_SHORT).show()
+                com.locket.app.ui.components.reportFailure("Không đọc được ảnh đã chọn")
                 return@launch
             }
             viewModel.updateProfilePicture(
@@ -128,7 +128,7 @@ fun ProfileScreen(
                 },
                 onError = { err ->
                     isUploadingAvatar = false
-                    Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
+                    com.locket.app.ui.components.reportFailure("Lỗi: $err")
                 }
             )
         }
@@ -585,7 +585,7 @@ private fun BlockedUsersBottomSheet(
                                             unblockingUid = null
                                         },
                                         onError = { err ->
-                                            Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
+                                            com.locket.app.ui.components.reportFailure("Lỗi: $err")
                                             unblockingUid = null
                                         }
                                     )
@@ -629,7 +629,7 @@ internal fun QrShareBottomSheet(
     var renderError by remember(inviteLink, user.profilePictureUrl) { mutableStateOf(false) }
 
     fun loadLink() = viewModel.loadInviteLink { err ->
-        Toast.makeText(context, "Lỗi tạo link mời: $err", Toast.LENGTH_LONG).show()
+        com.locket.app.ui.components.reportFailure("Lỗi tạo link mời: $err")
     }
     LaunchedEffect(Unit) { loadLink() }
     LaunchedEffect(inviteLink, user.profilePictureUrl) {
@@ -660,7 +660,7 @@ internal fun QrShareBottomSheet(
         } catch (_: android.content.ActivityNotFoundException) {
             try { context.startActivity(Intent.createChooser(send, "Chia sẻ hồ sơ")) }
             catch (_: android.content.ActivityNotFoundException) {
-                Toast.makeText(context, "Không có ứng dụng chia sẻ", Toast.LENGTH_SHORT).show()
+                com.locket.app.ui.components.reportFailure("Không có ứng dụng chia sẻ")
             }
         }
     }
@@ -717,7 +717,7 @@ internal fun QrShareBottomSheet(
                             saved.onSuccess {
                                 Toast.makeText(context, "Đã lưu QR vào Thư viện", Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
-                                Toast.makeText(context, "Lỗi lưu mã QR: ${err.message}", Toast.LENGTH_LONG).show()
+                                com.locket.app.ui.components.reportFailure("Lỗi lưu mã QR: ${err.message}")
                             }
                         } finally { isSavingQr = false }
                     }
@@ -951,7 +951,7 @@ private fun EditNameDialog(
                         },
                         onError = { err ->
                             isLoading = false
-                            Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
+                            com.locket.app.ui.components.reportFailure("Lỗi: $err")
                         }
                     )
                 },
