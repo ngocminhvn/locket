@@ -164,6 +164,7 @@ class MainActivity : ComponentActivity() {
                 // Keep the photo grid's scroll position alive across route changes.
                 // A different account or friend filter starts with a fresh position.
                 val gridOwner by viewModel.currentUser.collectAsState()
+                var hiddenUploadFailures by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(emptySet<Long>()) }
                 val gridFilter by viewModel.selectedFriend.collectAsState()
                 var lastViewedMomentId by remember(isLoggedIn, gridOwner.uid, gridFilter?.uid) { mutableStateOf<String?>(null) }
                 val homeGridState = key(isLoggedIn, gridOwner.uid, gridFilter?.uid) {
@@ -582,11 +583,12 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    if (isLoggedIn) uploadFailures.firstOrNull()?.let { failure ->
+                    if (isLoggedIn) uploadFailures.firstOrNull { it.id !in hiddenUploadFailures }?.let { failure ->
                         com.locket.app.ui.components.FailureBanner(
                             title = "Gửi khoảnh khắc thất bại",
                             message = failure.message,
-                            onDismiss = { viewModel.discardMomentUpload(failure.id) },
+                            onDismiss = { hiddenUploadFailures = hiddenUploadFailures + failure.id },
+                            onDiscard = { viewModel.discardMomentUpload(failure.id) },
                             onRetry = { viewModel.retryMomentUpload(failure.id) },
                             warning = if (failure.mayHavePosted) "Kiểm tra lịch sử trước khi gửi lại để tránh đăng trùng." else null,
                             retryLabel = if (failure.mayHavePosted) "Vẫn thử lại" else "Thử lại",
