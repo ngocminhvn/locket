@@ -1285,8 +1285,6 @@ private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: Stri
         }.getOrNull() }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Rollcall của $name", style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp))
         if (photos.isNotEmpty()) {
             val pager = rememberPagerState(pageCount = { photos.size })
             val scope = rememberCoroutineScope()
