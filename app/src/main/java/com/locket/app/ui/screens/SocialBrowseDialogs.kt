@@ -486,12 +486,8 @@ internal fun GroupsBrowseDialog(
                     }
 
                     error?.let {
-                        Text(
-                            text = it,
-                            color = MaterialTheme.colorScheme.error,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
+                        com.locket.app.ui.components.FailureDetails(it,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     }
 
                     if (screen == "draft") {
@@ -970,7 +966,7 @@ internal fun GroupsBrowseDialog(
                                 modifier = Modifier.padding(start = 38.dp, bottom = 6.dp))
                         }
                         muteError?.let { reason ->
-                            Text(reason, color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
+                            com.locket.app.ui.components.FailureDetails(reason, color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
                                 modifier = Modifier.padding(start = 38.dp, bottom = 6.dp))
                         }
                         Row(
