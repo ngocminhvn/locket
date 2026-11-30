@@ -107,6 +107,8 @@ class LocketViewModel(
     private val momentWriteLock = Mutex()
     private val cachedFeed = CachedHistory()
     private val cachedOwn = CachedHistory()
+    // Count synchronization can advance the server cursor without hydrating the UI index.
+    private var ownHistoryHasCountOnlyPages = false
     private var serverFeedHasMore = true
     private val _serverOwnHasMore = MutableStateFlow(true)
     internal val serverOwnHistoryHasMore = _serverOwnHasMore.asStateFlow()
@@ -119,24 +121,45 @@ class LocketViewModel(
     private fun publishHistoryAvailability() {
         _historyHasMore.value = cachedFeed.hasMore || serverFeedHasMore
         _ownHistoryHasMore.value = cachedOwn.hasMore || serverOwnHasMore
-        _displayOwnCoveredThrough.value = listOfNotNull(cachedOwn.coveredThrough, _ownHistoryCoveredThrough.value).minOrNull()
+        _displayOwnCoveredThrough.value = if (ownHistoryHasCountOnlyPages && cachedOwn.hasMore) {
+            cachedOwn.coveredThrough
+        } else listOfNotNull(cachedOwn.coveredThrough, _ownHistoryCoveredThrough.value).minOrNull()
     }
 
     private class CachedHistory {
         var next: LocketCache.MomentCursor? = null
         var hasMore = true
         var coveredThrough: Long? = null
+        private var lastRead: LocketCache.MomentCursor? = null
 
         fun advance(page: LocketCache.MomentPage) {
             next = page.next
             hasMore = next != null
-            if (page.rows.isNotEmpty()) coveredThrough = page.rows.last().timestampSeconds
+            if (page.rows.isNotEmpty()) {
+                val last = page.rows.last()
+                coveredThrough = last.timestampSeconds
+                lastRead = LocketCache.MomentCursor(last.timestampSeconds, last.id)
+            }
+        }
+
+        // New rows older than the last consumed key can be hydrated from that key.
+        // If an insertion precedes it, restart so the calendar cannot skip a row.
+        fun onInsert(rows: List<Moment>) {
+            if (rows.isEmpty()) return
+            val last = lastRead
+            if (last == null || rows.any { it.timestampSeconds >= last.time }) {
+                reset()
+            } else if (!hasMore) {
+                next = last
+                hasMore = true
+            }
         }
 
         fun reset() {
             next = null
             hasMore = true
             coveredThrough = null
+            lastRead = null
         }
     }
 
@@ -230,9 +253,9 @@ class LocketViewModel(
 
     // Independent cursor: calendar queries own posts only and never advance
     // the friends-feed pagination cursor.
-    fun loadOwnHistory(verifyRecent: Boolean = false, prefetch: Boolean = true) {
+    fun loadOwnHistory(verifyRecent: Boolean = false, prefetch: Boolean = true, countOnly: Boolean = false) {
         if (!_isLoggedIn.value || _ownHistoryLoading.value ||
-            (if (verifyRecent) !serverOwnHasMore else !_ownHistoryHasMore.value)) return
+            (if (verifyRecent || countOnly) !serverOwnHasMore else !_ownHistoryHasMore.value)) return
         _ownHistoryLoading.value = true
         _ownHistoryError.value = null
         val account = sessionManager.currentUser.uid
@@ -241,7 +264,7 @@ class LocketViewModel(
                 cacheReady.await()
                 if (!activeAccount(account)) return@launch
                 cacheClearJob?.join()
-                if (!verifyRecent && loadCachedHistory(account, ownOnly = true)) return@launch
+                if (!verifyRecent && !countOnly && loadCachedHistory(account, ownOnly = true)) return@launch
                 if (!activeAccount(account) || !serverOwnHasMore) return@launch
                 historyReads.track { outdated ->
                     val page = apiClient.fetchHistoryPage(ownHistoryCursor, ownOnly = true).getOrThrow()
@@ -250,9 +273,13 @@ class LocketViewModel(
                         it.copy(userName = _currentUser.value.displayName.ifBlank { "Bạn" },
                             userAvatarUrl = _currentUser.value.profilePictureUrl)
                     }
-                    mergeMoments(account, own, outdated = outdated)
+                    if (countOnly) {
+                        storeOwnCountPage(account, own, outdated)
+                    } else {
+                        mergeMoments(account, own, outdated = outdated)
+                    }
                     if (!activeAccount(account)) return@track
-                    if (prefetch) prefetchThumbnails(own.take(8).map { it.thumbnailUrl })
+                    if (prefetch && !countOnly) prefetchThumbnails(own.take(8).map { it.thumbnailUrl })
                     val next = page.nextPageToken
                     if (next != null && next == ownHistoryCursor) error("Máy chủ trả lại cùng con trỏ")
                     ownHistoryCursor = next
@@ -266,6 +293,26 @@ class LocketViewModel(
                 _ownHistoryError.value = e.localizedMessage ?: "Không tải được kỷ niệm"
             } finally {
                 _ownHistoryLoading.value = false
+            }
+        }
+    }
+
+    private suspend fun storeOwnCountPage(account: String, rows: List<Moment>, outdated: Set<String>) {
+        momentWriteLock.withLock {
+            if (!activeAccount(account)) return
+            val candidates = rows.filter { it.userUid == account && it.id !in outdated && it.id !in deletedMomentIds }
+                .distinctBy { it.id }
+            val existing = cache.momentsByIds(candidates.map { it.id })
+            if (!activeAccount(account)) return
+            // Never replace a cached or live record with a potentially older REST snapshot.
+            val missing = candidates.filter { it.id !in existing && it.id !in outdated && it.id !in deletedMomentIds }
+            withContext(kotlinx.coroutines.NonCancellable) {
+                cache.applyMomentChanges(account, missing, emptySet(), null, false)
+                if (activeAccount(account)) {
+                    ownHistoryHasCountOnlyPages = true
+                    cachedOwn.onInsert(missing)
+                    publishHistoryAvailability()
+                }
             }
         }
     }
@@ -762,6 +809,16 @@ class LocketViewModel(
 
     fun setReplyToFriend(friend: Friend?) {
         _replyToFriend.value = friend
+    }
+
+    internal fun observeOwnMomentCount(account: String): Flow<Int?> = flow {
+        cacheReady.await()
+        cacheClearJob?.join()
+        if (account.isBlank() || !activeAccount(account)) emit(null)
+        else emitAll(cache.observeOwnMomentCount(account))
+    }.catch { error ->
+        if (error is CancellationException) throw error
+        emit(null)
     }
 
     internal fun observeOwnStreak(account: String, today: java.time.LocalDate, zone: java.time.ZoneId): Flow<Int> = flow {
@@ -2501,6 +2558,7 @@ class LocketViewModel(
         ownHistoryCursor = null
         _ownHistoryLoading.value = false
         cachedOwn.reset()
+        ownHistoryHasCountOnlyPages = false
         serverOwnHasMore = true
         _ownHistoryHasMore.value = true
         _ownHistoryError.value = null
