@@ -2334,7 +2334,8 @@ class LocketApiClient(
         updateStreakForYyyymmdd: String? = null,
         expectedUid: String,
         restoreStreakForYyyymmdd: Int? = null,
-        selfOnly: Boolean = false
+        selfOnly: Boolean = false,
+        groupId: String? = null
     ): PostResult = withContext(Dispatchers.IO) {
         val owner = getUid()
         val token = getToken()
@@ -2352,7 +2353,8 @@ class LocketApiClient(
             val innerData = JsonObject().apply {
                 addProperty("thumbnail_url", thumbnailUrl)
                 if (caption.caption.isNotBlank()) addProperty("caption", caption.caption)
-                MomentAudience.write(this, expectedUid, recipients, selfOnly)
+                MomentAudience.write(this, expectedUid, recipients, selfOnly, groupId)
+                require(groupId == null || restoreStreakForYyyymmdd == null) { "Không thể dùng bài nhóm để khôi phục chuỗi" }
                 if (caption.overlays.size() > 0) add("overlays", caption.overlays)
                 addProperty("md5", md5)
                 if (!videoUrl.isNullOrBlank()) addProperty("video_url", videoUrl)
