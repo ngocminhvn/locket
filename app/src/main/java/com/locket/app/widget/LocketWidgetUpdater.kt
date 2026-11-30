@@ -52,6 +52,7 @@ object LocketWidgetUpdater {
     private const val RECONCILE_MS = 24 * 60 * 60 * 1000L
     private const val OVERLAP_MS = 60 * 60 * 1000L
     private const val MAX_TRACKED = 2_000
+    private const val BADGE_RECHECK_MS = 30 * 60 * 1000L
 
     private data class CountState(val checkedAt: Long, val fullAt: Long, val scannedAt: Long, val posts: Map<String, Long>)
 
@@ -104,10 +105,10 @@ object LocketWidgetUpdater {
     fun updateAll(context: Context): kotlinx.coroutines.Job =
         CoroutineScope(Dispatchers.IO).launch { renderAll(context.applicationContext, false) }
 
-    internal suspend fun refreshAll(context: Context): Boolean =
-        kotlinx.coroutines.withContext(Dispatchers.IO) { renderAll(context.applicationContext, true) }
+    internal suspend fun refreshAll(context: Context, automatic: Boolean = false): Boolean =
+        kotlinx.coroutines.withContext(Dispatchers.IO) { renderAll(context.applicationContext, true, automatic) }
 
-    private suspend fun renderAll(context: Context, network: Boolean): Boolean = renderLock.withLock {
+    private suspend fun renderAll(context: Context, network: Boolean, automatic: Boolean = false): Boolean = renderLock.withLock {
         val app = context.applicationContext as com.locket.app.LocketApplication
         val session = app.sessionManager
         val manager = AppWidgetManager.getInstance(context)
@@ -187,6 +188,17 @@ object LocketWidgetUpdater {
                     val prior = session.readAux(owner, stateKey)?.let { raw ->
                         runCatching { gson.fromJson(raw, CountState::class.java) }.getOrNull()
                     }
+                    // Unchanged latest moment: reuse the badge briefly rather than rescanning
+                    // history on every tick. Manual refresh and changed latest always reconcile.
+                    val unchangedLatest = latest?.id == local?.id &&
+                        latest?.timestampSeconds == local?.timestampSeconds
+                    val now = System.currentTimeMillis()
+                    if (automatic && unchangedLatest && prior != null &&
+                        prior.checkedAt == checkedAt && now - prior.scannedAt in 0L until BADGE_RECHECK_MS &&
+                        now - prior.fullAt in 0L until RECONCILE_MS &&
+                        session.readAux(owner, countKey) == "$checkedAt:${prior.posts.size}") {
+                        return@getOrPut prior.posts.size
+                    }
                     val state = countNewMoments(api, owner, selection, checkedAt, prior, firstPages[selection])
                     state.posts.size.also { count ->
                         if (active() && session.readAux(owner, CHECKED_AT) == checkedAt.toString()) {
@@ -205,12 +217,17 @@ object LocketWidgetUpdater {
             // Only skip successful scheduled renders. Explicit UI/configuration updates
             // still render, and missing images are retried on the next refresh.
             val renderKey = "widget_render:$id"
-            val signature = gson.toJson(listOf(selection, named?.id, named?.thumbnailUrl,
+            val signature = gson.toJson(listOf("v2", selection, named?.id, named?.thumbnailUrl,
                 named?.caption, named?.overlaysJson, avatarUrl, newCount, side,
                 com.locket.app.ui.screens.AppearancePrefs.frame(context),
                 WidgetFrameRenderer.settings(context),
                 context.resources.displayMetrics.densityDpi, WidgetFrameRenderer.RENDER_VERSION,
                 WidgetCaptionRenderer.RENDER_VERSION))
+            // Skip decoding images, drawing captions/frames and launcher IPC when the
+            // last complete render is still valid. Explicit changes and failed images retry.
+            if (automatic && active() && session.readAux(owner, CHECKED_AT) == checkedAt.toString() &&
+                session.readAux(owner, "widget_friend:$id").orEmpty() == selection &&
+                session.readAux(owner, renderKey) == signature) continue
             // Always bind the manual refresh action, including widgets upgraded from old renders.
             val (views, complete) = buildViews(context, named, scale, side, avatarUrl, newCount, network)
             if (session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty() != owner ||

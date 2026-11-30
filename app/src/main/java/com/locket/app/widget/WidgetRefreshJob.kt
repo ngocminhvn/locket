@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.os.PersistableBundle
+import android.os.PowerManager
 import com.locket.app.LocketApplication
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +30,10 @@ class WidgetRefreshJob : JobService() {
             return false
         }
         if (automatic) {
+            if (!isScreenInteractive(app)) {
+                android.util.Log.i("LocketWidget", "FCM refresh skipped: screen off at execution")
+                return false
+            }
             val now = System.currentTimeMillis()
             val owner = session.currentUser.uid
             val previous = session.readAux(owner, LAST_AUTO_ATTEMPT)?.toLongOrNull() ?: 0L
@@ -45,7 +50,7 @@ class WidgetRefreshJob : JobService() {
                 val online = network != null && connectivity?.getNetworkCapabilities(network)
                     ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
                 val success = online && kotlinx.coroutines.withTimeoutOrNull(60_000L) {
-                    LocketWidgetUpdater.refreshAll(applicationContext)
+                    LocketWidgetUpdater.refreshAll(applicationContext, automatic = automatic)
                 } == true
                 android.util.Log.i("LocketWidget", "Widget refresh source=${if (automatic) "fcm" else "manual"} success=$success")
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -55,7 +60,7 @@ class WidgetRefreshJob : JobService() {
             } finally {
                 if (jobs[params.jobId] === coroutineContext[Job]) {
                     jobs.remove(params.jobId)
-                    LocketWidgetUpdater.setRefreshLoading(applicationContext, false)
+                    if (!automatic) LocketWidgetUpdater.setRefreshLoading(applicationContext, false)
                     jobFinished(params, false)
                 }
             }
@@ -65,7 +70,7 @@ class WidgetRefreshJob : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         jobs.remove(params.jobId)?.cancel()
-        LocketWidgetUpdater.setRefreshLoading(applicationContext, false)
+        if (!params.extras.getBoolean(AUTOMATIC)) LocketWidgetUpdater.setRefreshLoading(applicationContext, false)
         return false
     }
 
@@ -81,7 +86,10 @@ class WidgetRefreshJob : JobService() {
         private const val IMMEDIATE = 41202
         private const val AUTOMATIC = "automatic"
         private const val LAST_AUTO_ATTEMPT = "widget_last_fcm_attempt"
-        private const val AUTO_MIN_GAP_MS = 10 * 60 * 1000L
+        private const val AUTO_MIN_GAP_MS = 5 * 60 * 1000L
+
+        private fun isScreenInteractive(context: Context): Boolean =
+            context.getSystemService(PowerManager::class.java)?.isInteractive == true
 
         @Synchronized
         fun schedule(context: Context, immediate: Boolean = false, automatic: Boolean = false) {
@@ -101,6 +109,10 @@ class WidgetRefreshJob : JobService() {
             // Never stack another job behind an already scheduled or running refresh.
             if (scheduler.getPendingJob(IMMEDIATE) != null) return
             if (automatic) {
+                if (!isScreenInteractive(context)) {
+                    android.util.Log.i("LocketWidget", "FCM refresh skipped: screen off")
+                    return
+                }
                 val previous = session.readAux(session.currentUser.uid, LAST_AUTO_ATTEMPT)?.toLongOrNull() ?: 0L
                 if (System.currentTimeMillis() - previous in 0L until AUTO_MIN_GAP_MS) return
             }
