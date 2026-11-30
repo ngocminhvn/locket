@@ -580,7 +580,10 @@ class MainActivity : ComponentActivity() {
                                                 onSharedFriendFilterChange = { homeFilterOpen = it },
                                                 tabTransitionProgress = homeChromeProgress,
                                                 onVerticalChromeProgress = { homeVerticalProgress = it },
-                                                onSettledMoment = { lastViewedMomentId = it }
+                                                onSettledMoment = {
+                                                    lastViewedMomentId = it
+                                                    if (it == widgetTargetId) widgetTargetId = null
+                                                }
                                             )
                                             }
                                         }
