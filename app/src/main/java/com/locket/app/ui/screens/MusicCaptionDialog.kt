@@ -294,7 +294,7 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
                     }
                     searchError?.let { message ->
                         item {
-                            Text(message, color = Color.White.copy(alpha = 0.75f), modifier = Modifier.padding(8.dp))
+                            com.locket.app.ui.components.FailureDetails(message, color = Color.White.copy(alpha = 0.75f), modifier = Modifier.padding(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(enabled = !isBusy && !searching, onClick = { retrySearch++ }) { Text("Thử lại", color = green) }
                                 TextButton(enabled = !isBusy, onClick = { openSpotifySearch(normalized) }) {
