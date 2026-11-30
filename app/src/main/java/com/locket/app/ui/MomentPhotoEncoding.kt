@@ -1,36 +1,110 @@
 package com.locket.app.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.os.Build
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.OutputStream
+import kotlin.math.roundToInt
+
+// Live storage verification: exactly 1 MiB was rejected; keep encoded files
+// slightly below the observed limit. An already-valid original can use the
+// full verified exclusive limit without another lossy encode.
+internal const val MOMENT_IMAGE_LIMIT = 1_048_576
+private const val ENCODE_TARGET = 1_040_000
+private val supportedImageTypes = setOf("image/jpeg", "image/png", "image/webp")
+
+/** Read at most the exclusive upload limit, without loading a large original into RAM. */
+internal fun readSmallMomentOriginal(input: InputStream): ByteArray? {
+    val result = ByteArrayOutputStream()
+    val buffer = ByteArray(32 * 1024)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) return result.toByteArray().takeIf { it.isNotEmpty() }
+        if (result.size() + count >= MOMENT_IMAGE_LIMIT) return null
+        result.write(buffer, 0, count)
+    }
+}
+
+private fun validOriginal(bytes: ByteArray): Boolean {
+    if (bytes.isEmpty() || bytes.size >= MOMENT_IMAGE_LIMIT) return false
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    return bounds.outMimeType in supportedImageTypes && bounds.outWidth > 0 && bounds.outHeight > 0
+}
+
+/** Discard excess encoder bytes rather than allocating an unbounded output buffer. */
+private class BoundedImageOutput(private val limit: Int) : OutputStream() {
+    private val bytes = ByteArrayOutputStream()
+    private var exceeded = false
+    override fun write(b: Int) {
+        if (exceeded) return
+        if (bytes.size() == limit) { exceeded = true; return }
+        bytes.write(b)
+    }
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        if (exceeded) return
+        if (len > limit - bytes.size()) { exceeded = true; return }
+        bytes.write(b, off, len)
+    }
+    fun result(): ByteArray? = if (exceeded || bytes.size() == 0) null else bytes.toByteArray()
+}
+
+private fun encodeWithinLimit(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int): ByteArray? {
+    val output = BoundedImageOutput(ENCODE_TARGET)
+    check(bitmap.compress(format, quality, output)) { "Không thể mã hóa ảnh" }
+    return output.result()
+}
 
 /**
- * Match the ordinary Locket thumbnail defaults recorded in the API spec.
- * Crop to the displayed square and never upscale a smaller camera frame.
- * Call on a worker dispatcher; the source remains owned by the review UI.
+ * Preserve verified formats byte-for-byte when possible. Otherwise use the
+ * reviewed square frame, try lossless and high-quality WebP first, and reduce
+ * resolution only if the current size cannot fit. Never upscale or recycle
+ * the review-owned bitmap. All calls belong on a worker dispatcher.
  */
-internal fun encodeMomentThumbnail(source: Bitmap): ByteArray =
-    ByteArrayOutputStream().use { stream ->
-        encodeMomentThumbnail(source, stream)
-        stream.toByteArray()
-    }
+@Suppress("DEPRECATION")
+internal fun encodeMomentThumbnail(source: Bitmap, original: ByteArray? = null): ByteArray {
+    original?.takeIf(::validOriginal)?.let { return it }
+    return encodeAdaptive(source, videoThumbnail = false)
+}
+
+internal fun encodeVideoMomentThumbnail(source: Bitmap): ByteArray =
+    encodeAdaptive(source, videoThumbnail = true)
 
 @Suppress("DEPRECATION")
-internal fun encodeMomentThumbnail(source: Bitmap, output: OutputStream) {
+private fun encodeAdaptive(source: Bitmap, videoThumbnail: Boolean): ByteArray {
     val side = minOf(source.width, source.height)
-    val target = minOf(side, 1020)
-    val scale = target.toFloat() / side
-    val thumbnail = Bitmap.createBitmap(
-        source, (source.width - side) / 2, (source.height - side) / 2,
-        side, side, Matrix().apply { setScale(scale, scale) }, true
-    )
-    try {
-        val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-            Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
-        check(thumbnail.compress(format, 83, output)) { "Không thể mã hóa WebP" }
-    } finally {
-        if (thumbnail !== source) thumbnail.recycle()
+    require(side > 0)
+    val format = when {
+        videoThumbnail -> Bitmap.CompressFormat.JPEG
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Bitmap.CompressFormat.WEBP_LOSSY
+        else -> Bitmap.CompressFormat.WEBP
+    }
+    // Camera and gallery already own the decoded frame. Bound the extra
+    // working bitmap to avoid huge transient allocations for imported photos.
+    var target = minOf(side, 4096)
+    while (true) {
+        val scale = target.toFloat() / side
+        val frame = if (source.width == side && source.height == side && target == side) source
+            else Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2,
+                side, side, Matrix().apply { setScale(scale, scale) }, true)
+        try {
+            // Lossless is useful for smaller frames; larger noisy photos are
+            // unlikely to fit and would waste an expensive encoding pass.
+            if (!videoThumbnail && target <= 2048 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                encodeWithinLimit(frame, Bitmap.CompressFormat.WEBP_LOSSLESS, 80)?.let { return it }
+            }
+            val qualities = if (videoThumbnail) intArrayOf(85, 75, 65)
+                else intArrayOf(100, 95, 90, 85, 75, 65)
+            for (quality in qualities) {
+                encodeWithinLimit(frame, format, quality)?.let { return it }
+            }
+        } finally {
+            if (frame !== source) frame.recycle()
+        }
+        check(target > 1) { "Không thể tạo ảnh nhỏ hơn 1 MiB" }
+        target = (target * 0.8f).roundToInt().coerceIn(1, target - 1)
     }
 }
