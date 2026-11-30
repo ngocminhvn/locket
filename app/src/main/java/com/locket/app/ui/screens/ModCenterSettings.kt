@@ -393,44 +393,6 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
         }
     }
 
-    var showCaptionFontPicker by remember { mutableStateOf(false) }
-    val captionFont = LocalCaptionFontStyle.current
-    ProfileSettingsRow(
-        icon = { Icon(Icons.Default.TextFields, null, tint = Color(0xFFCCCCCC)) },
-        title = "Font chú thích trang trí",
-        subtitle = captionFont.label,
-        trailing = { Icon(Icons.Default.ChevronRight, null, tint = LocketTextDim) },
-        onClick = { showCaptionFontPicker = true }
-    )
-    if (showCaptionFontPicker) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showCaptionFontPicker = false }) {
-            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp), color = LocketModalBg) {
-                Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Font chú thích trang trí", fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                    Text("Chỉ đổi cách hiển thị trên thiết bị này; không đổi font của người nhận.", color = LocketTextDim, fontSize = 13.sp)
-                    CaptionFontStyle.entries.forEach { style ->
-                        Card(onClick = {
-                            CaptionFontPrefs.set(context, style)
-                            LocketWidgetUpdater.updateAll(context.applicationContext)
-                            showCaptionFontPicker = false
-                        }) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(style.label, fontWeight = FontWeight.Bold)
-                                    Text("Locket • Happy day!", fontFamily = captionFontFamily(style),
-                                        fontWeight = style.weight, fontSize = style.size.sp)
-                                }
-                                RadioButton(selected = captionFont == style, onClick = null)
-                            }
-                        }
-                    }
-                    TextButton(onClick = { showCaptionFontPicker = false }, modifier = Modifier.align(Alignment.End)) { Text("Đóng") }
-                }
-            }
-        }
-    }
-
     StreakRecoverySetting(viewModel)
 
     // Nut tat "Hien luot xem" (chip luot xem tren moment cua minh,

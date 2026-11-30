@@ -46,18 +46,16 @@ fun LocketTheme(content: @Composable () -> Unit) {
         }
     }
     var fontStyle by remember(context) { mutableStateOf(FontStylePrefs.get(context)) }
-    var captionFont by remember(context) { mutableStateOf(CaptionFontPrefs.get(context)) }
     DisposableEffect(context) {
         val prefs = FontStylePrefs.prefs(context)
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             fontStyle = FontStylePrefs.get(context)
-            captionFont = CaptionFontPrefs.get(context)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     val typography = remember(fontStyle) { locketTypography(fontFamilyFor(fontStyle)) }
-    CompositionLocalProvider(LocalOverscrollFactory provides null, LocalLocketFontStyle provides fontStyle, LocalCaptionFontStyle provides captionFont) {
+    CompositionLocalProvider(LocalOverscrollFactory provides null, LocalLocketFontStyle provides fontStyle) {
         MaterialExpressiveTheme(
             colorScheme = DarkColorScheme,
             typography = typography,

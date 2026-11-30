@@ -142,7 +142,7 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
             "image" -> if (name.startsWith("https://")) SkeletonAsyncImage(name, null, Modifier.size(22.dp))
             else -> if (type == "music") Icon(Icons.Default.MusicNote, null, tint = Color(0xFF1ED760), modifier = Modifier.size(20.dp))
         }
-        val font = if (type == "static_content") LocalCaptionFontStyle.current else CaptionFontStyle.DEFAULT
+        val font = decorativeCaptionFont(type, data?.text.orEmpty().ifBlank { data?.altText.orEmpty() })
         Text(label, color = foreground, fontSize = font.size.sp, fontWeight = font.weight,
             fontFamily = captionFontFamily(font),
             maxLines = data?.maxLines ?: 4,

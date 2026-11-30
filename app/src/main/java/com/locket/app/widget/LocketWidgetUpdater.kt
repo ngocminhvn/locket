@@ -232,8 +232,7 @@ object LocketWidgetUpdater {
                 WidgetFrameRenderer.settings(context),
                 context.resources.displayMetrics.densityDpi, WidgetFrameRenderer.RENDER_VERSION,
                 WidgetCaptionRenderer.RENDER_VERSION,
-                com.locket.app.ui.theme.FontStylePrefs.get(context).name,
-                com.locket.app.ui.theme.CaptionFontPrefs.get(context).name))
+                com.locket.app.ui.theme.FontStylePrefs.get(context).name))
             // Skip decoding images, drawing captions/frames and launcher IPC when the
             // last complete render is still valid. Explicit changes and failed images retry.
             if (automatic && active() && session.readAux(owner, CHECKED_AT) == checkedAt.toString() &&
