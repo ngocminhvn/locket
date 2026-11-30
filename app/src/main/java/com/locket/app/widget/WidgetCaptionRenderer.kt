@@ -9,8 +9,7 @@ import android.graphics.Shader
 import android.graphics.RectF
 import android.graphics.Paint
 import android.graphics.Path
-import com.locket.app.ui.theme.CaptionFonts
-import com.locket.app.ui.theme.decorativeCaptionFont
+import com.locket.app.ui.theme.FontStylePrefs
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -23,7 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 6
+    const val RENDER_VERSION = 7
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -59,10 +58,9 @@ internal object WidgetCaptionRenderer {
         // Slightly smaller caption pill and text at every widget size; leave the avatar unchanged.
         val captionScale = widgetScale * 0.89f
         val scale = context.resources.displayMetrics.density * captionScale
-        val font = decorativeCaptionFont(type, data?.text.orEmpty().ifBlank { data?.altText.orEmpty() })
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = font.size * (14f / 17f)
-            typeface = CaptionFonts.typeface(context, font)
+            textSize = 14f
+            typeface = FontStylePrefs.widgetTypeface(context, bold = true)
             this.color = data?.foreground?.takeIf { styledCaption } ?: 0xFFFFFFFF.toInt()
         }
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)

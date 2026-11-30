@@ -1,50 +1,7 @@
-import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.tasks.OutputDirectory
-import org.gradle.api.tasks.TaskAction
-import java.net.URI
-import java.security.MessageDigest
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
-}
-
-// Gasoek One is an OFL font. Fetch the exact upstream blob at build time, not
-// at app runtime. Gradle reuses the generated resource on subsequent builds.
-abstract class PrepareGasoekFont : DefaultTask() {
-    @get:OutputDirectory
-    abstract val outputDirectory: DirectoryProperty
-
-    @TaskAction
-    fun prepare() {
-        val url = "https://raw.githubusercontent.com/JAMO-TYPEFACE/Gasoek/f6b875c95ad933c5f937c2494ae2337f5aef2694/Fonts/ttf/GasoekOne-Regular.ttf"
-        val expectedSize = 1061372
-        val expectedGitBlob = "115f65e6e05995f4ed51e77fa9e22aa7f528be14"
-        val connection = URI.create(url).toURL().openConnection().apply {
-            connectTimeout = 30000
-            readTimeout = 30000
-        }
-        val bytes = connection.getInputStream().use { it.readNBytes(expectedSize + 1) }
-        check(bytes.size == expectedSize) { "Gasoek font size does not match pinned source" }
-        val digest = MessageDigest.getInstance("SHA-1")
-        digest.update("blob ${bytes.size}\u0000".toByteArray(Charsets.UTF_8))
-        val actual = digest.digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
-        check(actual == expectedGitBlob) { "Gasoek font does not match pinned Git blob" }
-        val target = outputDirectory.file("font/gasoek_one.ttf").get().asFile
-        target.parentFile.mkdirs()
-        target.writeBytes(bytes)
-    }
-}
-
-val prepareGasoekFont = tasks.register<PrepareGasoekFont>("prepareGasoekFont") {
-    outputDirectory.set(layout.buildDirectory.dir("generated/gasoek/res"))
-}
-
-androidComponents {
-    onVariants(selector().all()) { variant ->
-        variant.sources.res?.addGeneratedSourceDirectory(prepareGasoekFont, PrepareGasoekFont::outputDirectory)
-    }
 }
 
 // Both distribution channels enable FCM when a real Firebase config is supplied.

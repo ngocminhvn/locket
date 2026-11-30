@@ -665,17 +665,17 @@ internal fun rememberMomentReviewSlots(
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
-                        CaptionChip("🪩 Party Time!", font = decorativeCaptionFont("static_content", "Party Time!"), foreground = Color.Black,
+                        CaptionChip("🪩 Party Time!", foreground = Color.Black,
                             gradient = Brush.verticalGradient(listOf(Color(0xFF65F6E0), Color(0xFFEFFF72)))) { choose(CaptionKind.PARTY) }
                         if (CaptionKind.NIGHT in general) {
-                            CaptionChip("🌙 Goodnight", font = decorativeCaptionFont("static_content", "Goodnight"), gradient = Brush.verticalGradient(listOf(Color(0xFF370C6F), Color(0xFF575CD4)))) { choose(CaptionKind.NIGHT) }
+                            CaptionChip("🌙 Goodnight", gradient = Brush.verticalGradient(listOf(Color(0xFF370C6F), Color(0xFF575CD4)))) { choose(CaptionKind.NIGHT) }
                         }
                         if (CaptionKind.MORNING in general) {
-                            CaptionChip("☀️ Good morning", font = decorativeCaptionFont("static_content", "Good morning"), gradient = Brush.verticalGradient(listOf(Color(0xFFEF7402), Color(0xFFEABF0F)))) { choose(CaptionKind.MORNING) }
+                            CaptionChip("☀️ Good morning", gradient = Brush.verticalGradient(listOf(Color(0xFFEF7402), Color(0xFFEABF0F)))) { choose(CaptionKind.MORNING) }
                         }
-                        CaptionChip("🕶 OOTD", font = decorativeCaptionFont("static_content", "OOTD"), foreground = Color(0xFF222222),
+                        CaptionChip("🕶 OOTD", foreground = Color(0xFF222222),
                             gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDDDDD)))) { choose(CaptionKind.OOTD) }
-                        CaptionChip("🥰 Miss you", font = decorativeCaptionFont("static_content", "Miss you"), gradient = Brush.verticalGradient(
+                        CaptionChip("🥰 Miss you", gradient = Brush.verticalGradient(
                             listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { choose(CaptionKind.MISS) }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -897,7 +897,6 @@ private fun CaptionChip(
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     iconTint: Color = Color.White.copy(alpha = 0.80f),
     gradient: Brush? = null,
-    font: CaptionFontStyle = CaptionFontStyle.DEFAULT,
     onClick: () -> Unit
 ) {
     Row(
@@ -909,8 +908,7 @@ private fun CaptionChip(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (icon != null) Icon(icon, null, tint = iconTint, modifier = Modifier.size(23.dp))
-        Text(label, color = foreground, fontSize = font.size.coerceAtMost(20).sp,
-            fontWeight = font.weight, fontFamily = captionFontFamily(font), maxLines = 1)
+        Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
