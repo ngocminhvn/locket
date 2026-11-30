@@ -42,6 +42,12 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,7 +79,8 @@ fun HistoryScreen(
     viewModel: LocketViewModel,
     onNavigate: (String) -> Unit,
     onOpenProfile: () -> Unit,
-    sharedProfileAvatar: Boolean = false
+    sharedProfileAvatar: Boolean = false,
+    tabActive: Boolean = true
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val sharedIndex by viewModel.momentIndex.collectAsState()
@@ -111,7 +118,9 @@ fun HistoryScreen(
     val historyHasMore by viewModel.ownHistoryHasMore.collectAsState()
     val historyError by viewModel.ownHistoryError.collectAsState()
     val coveredThrough by viewModel.displayOwnCoveredThrough.collectAsState()
-    var viewingMoment by remember { mutableStateOf<Moment?>(null) }
+    var viewingMoment by remember(currentUser.uid) { mutableStateOf<Moment?>(null) }
+    var rewindMoments by remember(currentUser.uid) { mutableStateOf<List<Moment>?>(null) }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
 
     val currentMonth = java.time.YearMonth.from(today)
     val oldestOwnMonth = index.oldestMonth
@@ -130,6 +139,15 @@ fun HistoryScreen(
     // Old -> new, open at the current month and stats, just like the reference.
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = calendarMonths.lastIndex)
     val totalCount = moments.size
+    // Finish both the cached and server cursors while Memories is visible, not only
+    // when scrolling to older months. No extra thumbnail prefetch for this scan.
+    LaunchedEffect(tabActive, lifecycleState, currentUser.uid, historyHasMore, historyLoading, historyError) {
+        if (tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
+            currentUser.uid.isNotBlank() && historyHasMore && !historyLoading && historyError == null) {
+            delay(350)
+            viewModel.loadOwnHistory(prefetch = false)
+        }
+    }
     val streak by remember(viewModel, currentUser.uid, today, zone) {
         viewModel.observeOwnStreak(currentUser.uid, today, zone)
     }.collectAsState(0)
@@ -202,6 +220,17 @@ fun HistoryScreen(
                 }
             }
 
+            item(key = "rewind") {
+                RewindCard(
+                    enabled = moments.any { it.thumbnailUrl.isNotBlank() || !it.videoUrl.isNullOrBlank() },
+                    onPlay = {
+                        rewindMoments = moments.filter { it.thumbnailUrl.isNotBlank() || !it.videoUrl.isNullOrBlank() }
+                            .distinctBy { it.id }.sortedWith(compareBy<Moment> { it.timestampSeconds }.thenBy { it.id })
+                    }
+                )
+                MemoryConnector()
+            }
+
             // Stats Pill: "💛 {totalCount} Locket | 🔥 {streak} ngày chuỗi"
             item {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -215,7 +244,7 @@ fun HistoryScreen(
                 ) {
                     Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFFFDE83), modifier = Modifier.size(21.dp))
                     Text(
-                        text = if (historyHasMore) "$totalCount đã tải" else "$totalCount Locket",
+                        text = if (historyHasMore) "$totalCount+ Locket" else "$totalCount Locket",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
@@ -247,6 +276,10 @@ fun HistoryScreen(
             .height(88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             .background(Brush.verticalGradient(listOf(Color.Transparent, bottomRampColor))))
 
+        rewindMoments?.takeIf { it.isNotEmpty() }?.let { playlist ->
+            RewindPlayer(playlist, partial = historyHasMore, onDismiss = { rewindMoments = null })
+        }
+
         // Memory Full-Screen Viewer Dialog
         viewingMoment?.let { moment ->
             MemoryDetailDialog(
@@ -275,6 +308,124 @@ fun HistoryScreen(
         }
     }
 }
+
+
+@Composable
+private fun RewindCard(enabled: Boolean, onPlay: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(102.dp)
+            .clip(RoundedCornerShape(30.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF222222), Color(0xFF51421C))))
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stars = listOf(.13f to .08f, .47f to .15f, .69f to .04f, .93f to .12f,
+                .02f to .38f, .50f to .55f, .34f to .83f, .63f to .98f, .88f to .93f)
+            stars.forEachIndexed { i, (x, y) ->
+                val cx = x * size.width
+                val cy = y * size.height
+                val r = (if (i % 3 == 0) 10.dp else 6.dp).toPx()
+                val star = Path().apply {
+                    moveTo(cx, cy - r)
+                    quadraticBezierTo(cx + r * .18f, cy - r * .18f, cx + r, cy)
+                    quadraticBezierTo(cx + r * .18f, cy + r * .18f, cx, cy + r)
+                    quadraticBezierTo(cx - r * .18f, cy + r * .18f, cx - r, cy)
+                    quadraticBezierTo(cx - r * .18f, cy - r * .18f, cx, cy - r)
+                    close()
+                }
+                drawPath(star, Color.White.copy(alpha = .10f))
+            }
+        }
+        Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Rewind", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+            Button(onClick = onPlay, enabled = enabled, shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = LocketYellow, contentColor = Color.Black),
+                contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.height(44.dp)) {
+                Icon(Icons.Default.PlayArrow, null, Modifier.size(22.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("PLAY", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RewindPlayer(playlist: List<Moment>, partial: Boolean, onDismiss: () -> Unit) {
+    var page by remember(playlist) { mutableIntStateOf(0) }
+    var playing by remember(playlist) { mutableStateOf(true) }
+    val active = playlist[page]
+    var ready by remember(active.id) { mutableStateOf(active.thumbnailUrl.isBlank()) }
+    var failed by remember(active.id) { mutableStateOf(false) }
+    var finished by remember(playlist) { mutableStateOf(false) }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val foreground = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val video = active.videoUrl?.takeIf { it.isNotBlank() }
+    fun next() {
+        if (page < playlist.lastIndex) page++ else { finished = true; playing = false }
+    }
+    LaunchedEffect(active.id, ready, failed, playing, foreground, finished) {
+        if (!playing || !foreground || finished) return@LaunchedEffect
+        if (video == null && (ready || failed)) {
+            delay(if (failed) 1500L else 2200L)
+            next()
+        }
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Rewind", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(if (partial) "Các Locket đã tải" else "Kỷ niệm của bạn", color = Color.LightGray, fontSize = 13.sp)
+                }
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Đóng", tint = Color.White) }
+            }
+            LinearProgressIndicator(progress = { (page + 1f) / playlist.size }, modifier = Modifier.fillMaxWidth(),
+                color = LocketYellow, trackColor = Color.DarkGray)
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(32.dp)).background(Color(0xFF202020))) {
+                    key(active.id) {
+                        if (active.thumbnailUrl.isNotBlank()) {
+                            SkeletonAsyncImage(active.thumbnailUrl, active.caption, Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                onLoading = { ready = false; failed = false },
+                                onSuccess = { ready = true; failed = false },
+                                onError = { failed = true })
+                        }
+                        if (video != null && !finished) {
+                            MomentVideo(video, Modifier.fillMaxSize(), autoPlay = playing && foreground,
+                                onFinished = { if (playing && foreground) next() },
+                                onFailure = { failed = true; playing = false })
+                        }
+                        if (failed) Text("Không tải được nội dung", color = Color.White, modifier = Modifier.align(Alignment.Center))
+                        if (active.overlay != null || active.caption.isNotBlank())
+                            MomentCaption(active, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+                    }
+                }
+            }
+            Text(remember(active.timestampSeconds) {
+                SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(active.timestampSeconds * 1000))
+            }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("${page + 1} / ${playlist.size}", color = Color.LightGray, fontSize = 13.sp)
+            Row(Modifier.padding(top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                IconButton(onClick = { if (page > 0) { page--; finished = false } }, enabled = page > 0) {
+                    Icon(Icons.Default.SkipPrevious, "Trước", tint = Color.White)
+                }
+                FilledIconButton(onClick = {
+                    if (finished) { page = 0; finished = false; playing = true }
+                    else playing = !playing
+                }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocketYellow, contentColor = Color.Black)) {
+                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Tạm dừng" else "Phát")
+                }
+                IconButton(onClick = { next() }, enabled = page < playlist.lastIndex) {
+                    Icon(Icons.Default.SkipNext, "Tiếp", tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
 
 data class CalendarMonthData(
     val year: Int,
