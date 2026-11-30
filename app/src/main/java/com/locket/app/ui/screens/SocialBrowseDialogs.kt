@@ -106,7 +106,7 @@ private fun formatGroupTimestamp(createdAtMs: Long): String {
 @Composable
 private fun SocialStatus(loading: Boolean, error: String?, empty: Boolean, emptyText: String) {
     if (loading) Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-    else if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+    else if (error != null) com.locket.app.ui.components.FailureDetails(error, color = MaterialTheme.colorScheme.error)
     else if (empty) Text(emptyText)
 }
 
@@ -355,7 +355,7 @@ internal fun GroupsBrowseDialog(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+                    error?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
                     LazyColumn(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)
