@@ -21,7 +21,8 @@ internal object FriendsApi {
             }.build()
             val request = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
             val page = client.newCall(request).execute().use { response ->
-                check(response.isSuccessful) { "Lỗi tải lời mời đã gửi: HTTP ${response.code}" }
+                check(response.isSuccessful) { momentResponseDiagnostic("Firestore/outgoing_friend_requests", response.code,
+                    response.peekBody(16_384L).string(), "Không tải được lời mời đã gửi") }
                 checkNotNull(gson.fromJson(response.body.string(), JsonObject::class.java))
             }
             page.getAsJsonArray("documents")?.forEach { document ->
