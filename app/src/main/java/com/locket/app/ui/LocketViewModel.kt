@@ -2750,6 +2750,12 @@ class LocketViewModel(
                         val conversationsTask = async { cache.observeConversations().first() }
                         momentWriteLock.withLock {
                             if (!activeAccount(startupAccount)) return@withLock
+                            // A prior server-confirmed deletion may have survived a
+                            // failed local transaction or process death. Purge those
+                            // exact IDs before hydrating Room again.
+                            if (deletedMomentIds.isNotEmpty()) {
+                                cache.applyMomentChanges(startupAccount, emptyList(), deletedMomentIds.toSet(), null, false)
+                            }
                             val page = cache.readMomentPage()
                             if (!activeAccount(startupAccount)) return@withLock
                             cachedFeed.advance(page)
