@@ -74,7 +74,7 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
     val targetUrl = spotifyUrl ?: data?.takeIf { it.kind == "link" }?.linkUrl?.takeIf { it.isNotBlank() }
     val action = if (targetUrl != null) Modifier.clickable {
         runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))) }
-            .onFailure { android.widget.Toast.makeText(context, "Không mở được liên kết", android.widget.Toast.LENGTH_SHORT).show() }
+            .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
     } else Modifier
     if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action))
 }
