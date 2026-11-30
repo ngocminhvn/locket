@@ -691,8 +691,7 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
                         CircularProgressIndicator(Modifier.padding(24.dp), color = LocketYellow)
                     } else if (viewers == null) {
                         com.locket.app.ui.components.FailureDetails(errors[moment.id] ?: "Chưa tải được hoạt động", color = Color.White.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(16.dp))
-                        TextButton(onClick = { viewModel.refreshMomentViews(moment) }) { Text("Thử lại", color = LocketYellow) }
+                            modifier = Modifier.padding(16.dp), onRetry = { viewModel.refreshMomentViews(moment) })
                     } else if (viewers.isEmpty()) {
                         Text("Chưa có lượt xem", color = Color.White.copy(alpha = 0.65f), modifier = Modifier.padding(24.dp))
                     } else {
