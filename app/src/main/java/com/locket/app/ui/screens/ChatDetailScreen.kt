@@ -789,7 +789,7 @@ private fun MessageBubble(
             Text(
                 text = msg.text,
                 color = if (msg.isMe) Color.Black else Color.White,
-                fontSize = 17.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) }.clip(shape)
                     .background(if (msg.isMe) sentColor else bubbleColor)
