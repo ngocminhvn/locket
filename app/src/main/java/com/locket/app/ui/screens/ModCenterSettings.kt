@@ -249,7 +249,7 @@ internal fun LocketUpdateHost(loggedIn: Boolean, content: @Composable () -> Unit
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
-                if (manual) message = e.localizedMessage ?: "Không kiểm tra được cập nhật"
+                if (manual) com.locket.app.ui.components.reportFailure("${e.javaClass.simpleName}: ${e.localizedMessage ?: "Không kiểm tra được cập nhật"}", "Kiểm tra cập nhật thất bại")
             } finally { busy = false }
         }
     }
@@ -287,7 +287,9 @@ internal fun LocketUpdateHost(loggedIn: Boolean, content: @Composable () -> Unit
                 TextButton(enabled = progress == null, onClick = {
                     val file = downloaded
                     if (file != null) {
-                        try { installUpdate(context, file) } catch (e: Exception) { message = e.localizedMessage }
+                        try { installUpdate(context, file) } catch (e: Exception) {
+                            com.locket.app.ui.components.reportFailure("${e.javaClass.simpleName}: ${e.localizedMessage.orEmpty()}", "Cài đặt thất bại")
+                        }
                     } else {
                         progress = 0f
                         scope.launch {
@@ -296,7 +298,10 @@ internal fun LocketUpdateHost(loggedIn: Boolean, content: @Composable () -> Unit
                                 downloaded = apk
                                 installUpdate(context, apk)
                             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (e: Exception) { release = null; message = e.localizedMessage ?: "Không tải được bản cập nhật" }
+                            catch (e: Exception) {
+                                release = null
+                                com.locket.app.ui.components.reportFailure("${e.javaClass.simpleName}: ${e.localizedMessage ?: "Không tải được bản cập nhật"}", "Cập nhật thất bại")
+                            }
                             finally { progress = null }
                         }
                     }
