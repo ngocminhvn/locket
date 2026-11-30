@@ -173,9 +173,17 @@ object LocketWidgetUpdater {
                 } ?: moment
             }
             val options = manager.getAppWidgetOptions(id)
-            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 150).takeIf { it > 0 } ?: 150
-            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 150).takeIf { it > 0 } ?: 150
-            val side = minOf(width, height)
+            // Pair the host's portrait/landscape dimensions rather than mixing
+            // the minimum width of one orientation with the minimum height of another.
+            val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 150).takeIf { it > 0 } ?: 150
+            val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 150).takeIf { it > 0 } ?: 150
+            val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minWidth).coerceAtLeast(minWidth)
+            val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minHeight).coerceAtLeast(minHeight)
+            val side = when (context.resources.configuration.orientation) {
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE -> minOf(maxWidth, minHeight)
+                android.content.res.Configuration.ORIENTATION_PORTRAIT -> minOf(minWidth, maxHeight)
+                else -> minOf(minWidth, minHeight)
+            }
             val scale = side / 150f
             val avatarUrl = named?.let { if (it.userUid == owner) session.currentUser.profilePictureUrl.ifBlank { it.userAvatarUrl } else friends[it.userUid]?.avatarUrl.orEmpty().ifBlank { it.userAvatarUrl } }.orEmpty()
             val countKey = "widget_new_count:$selection"
@@ -218,7 +226,7 @@ object LocketWidgetUpdater {
             // Only skip successful scheduled renders. Explicit UI/configuration updates
             // still render, and missing images are retried on the next refresh.
             val renderKey = "widget_render:$id"
-            val signature = gson.toJson(listOf("v4-avatar-solid", selection, named?.id, named?.thumbnailUrl, named?.userName,
+            val signature = gson.toJson(listOf("v5-widget-full-square", selection, named?.id, named?.thumbnailUrl, named?.userName,
                 named?.caption, named?.overlaysJson, avatarUrl, newCount, side,
                 com.locket.app.ui.screens.AppearancePrefs.frame(context),
                 WidgetFrameRenderer.settings(context),
@@ -256,6 +264,14 @@ object LocketWidgetUpdater {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             views.setViewLayoutWidth(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
             views.setViewLayoutHeight(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+            for (refreshId in intArrayOf(R.id.widget_refresh, R.id.widget_refresh_loading)) {
+                views.setViewLayoutWidth(refreshId, 40f * scale, android.util.TypedValue.COMPLEX_UNIT_DIP)
+                views.setViewLayoutHeight(refreshId, 40f * scale, android.util.TypedValue.COMPLEX_UNIT_DIP)
+            }
+        }
+        val refreshPadding = (6f * scale * context.resources.displayMetrics.density).toInt()
+        for (refreshId in intArrayOf(R.id.widget_refresh, R.id.widget_refresh_loading)) {
+            views.setViewPadding(refreshId, refreshPadding, refreshPadding, refreshPadding, refreshPadding)
         }
         val bitmap = latest?.let { loadBitmap(context, it.thumbnailUrl, network = network) }
         val frame = com.locket.app.ui.screens.AppearancePrefs.frame(context)
@@ -289,7 +305,7 @@ object LocketWidgetUpdater {
         if (latest != null && newCount > 0) {
             views.setImageViewBitmap(R.id.widget_new_count, buildCountBadge(context, newCount, scale))
             val inset = (8f * scale * context.resources.displayMetrics.density).toInt()
-            views.setViewPadding(R.id.widget_new_count, inset, inset, 0, 0)
+            views.setViewPadding(R.id.widget_new_count, 0, inset, inset, 0)
             views.setContentDescription(R.id.widget_new_count, "$newCount bài đăng mới")
         }
 
@@ -306,9 +322,9 @@ object LocketWidgetUpdater {
 
         // Same avatar fallback as Compose, even with no profile URL or a failed download.
         val realAvatar = loadBitmap(context, avatarUrl, 192, network)
-        val avatar = realAvatar ?: com.locket.app.model.AvatarFallback.bitmap(latest.userName)
-        val inset = 8f * scale
-        val avatarDp = 30f * scale
+        val avatar = realAvatar ?: com.locket.app.model.AvatarFallback.bitmap(latest.userName, widget = true)
+        val inset = 10f * scale
+        val avatarDp = 32f * scale
         val gapDp = 6f * scale
         val caption = WidgetCaptionRenderer.render(context, latest,
             (width - 2 * inset - avatarDp - gapDp).coerceAtLeast(1f), scale,
@@ -361,7 +377,7 @@ object LocketWidgetUpdater {
     private fun buildFooter(context: Context, avatar: Bitmap?, caption: Bitmap?, scale: Float): Bitmap? {
         if (avatar == null && caption == null) return null
         val density = context.resources.displayMetrics.density
-        val avatarSize = if (avatar != null) (30f * scale * density).toInt().coerceAtLeast(1) else 0
+        val avatarSize = if (avatar != null) (32f * scale * density).toInt().coerceAtLeast(1) else 0
         val gap = if (avatar != null && caption != null) (6f * scale * density).toInt() else 0
         val width = avatarSize + gap + (caption?.width ?: 0)
         val height = maxOf(avatarSize, caption?.height ?: 0)
