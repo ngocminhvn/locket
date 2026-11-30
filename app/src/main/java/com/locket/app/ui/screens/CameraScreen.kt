@@ -1292,7 +1292,7 @@ fun CameraScreen(
                     if (showCameraStreak) {
                         Box(Modifier.size(30.dp).background(Color(0xFFFFD77C), RoundedCornerShape(9.dp))
                             .semantics { contentDescription = "$cameraStreak ngày chuỗi" }, contentAlignment = Alignment.Center) {
-                            Text(cameraStreak.toString(), color = Color(0xFF21190A), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text(cameraStreak.toString(), color = Color(0xFF21190A), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.width(4.dp))
                     }
