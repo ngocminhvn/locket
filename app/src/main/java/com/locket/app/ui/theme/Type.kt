@@ -22,6 +22,14 @@ private val NunitoFamily = FontFamily(
     }
 )
 
+@OptIn(ExperimentalTextApi::class)
+private val InterFamily = FontFamily(
+    (100..900 step 100).map { weight ->
+        Font(R.font.inter_variable, weight = FontWeight(weight),
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+    }
+)
+
 private val SunghyunFamily = FontFamily(
     Font(R.font.sunghyun_regular, FontWeight.Normal),
     Font(R.font.sunghyun_medium, FontWeight.Medium),
@@ -32,6 +40,7 @@ private val SunghyunFamily = FontFamily(
 internal fun fontFamilyFor(style: FontStyle): FontFamily = when (style) {
     FontStyle.ANDROID -> FontFamily.SansSerif
     FontStyle.IOS -> SunghyunFamily
+    FontStyle.INTER -> InterFamily
     FontStyle.NUNITO -> NunitoFamily
 }
 

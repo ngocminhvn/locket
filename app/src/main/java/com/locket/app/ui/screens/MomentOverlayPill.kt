@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.remember
+import com.locket.app.ui.theme.*
 import com.locket.app.model.CaptionOverlay
 import com.locket.app.model.CaptionSymbol
 import com.locket.app.model.captionSymbol
@@ -141,7 +142,9 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
             "image" -> if (name.startsWith("https://")) SkeletonAsyncImage(name, null, Modifier.size(22.dp))
             else -> if (type == "music") Icon(Icons.Default.MusicNote, null, tint = Color(0xFF1ED760), modifier = Modifier.size(20.dp))
         }
-        Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+        val font = if (type == "static_content") LocalCaptionFontStyle.current else CaptionFontStyle.DEFAULT
+        Text(label, color = foreground, fontSize = font.size.sp, fontWeight = font.weight,
+            fontFamily = captionFontFamily(font),
             maxLines = data?.maxLines ?: 4,
             overflow = TextOverflow.Ellipsis)
     }
