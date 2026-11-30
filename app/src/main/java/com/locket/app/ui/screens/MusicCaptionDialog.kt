@@ -150,7 +150,7 @@ private fun SpotifyLinkDialog(initial: CaptionMusic?, onDismiss: () -> Unit, onS
                         supportingText = { Text("Kiểm tra hoặc nhập tên nghệ sĩ theo Spotify.") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth())
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
