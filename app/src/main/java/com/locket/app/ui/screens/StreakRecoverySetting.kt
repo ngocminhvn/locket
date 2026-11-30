@@ -98,7 +98,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
                         Image(bitmap.asImageBitmap(), "Ảnh sẽ gửi", Modifier.fillMaxWidth().aspectRatio(1f), contentScale = ContentScale.Fit)
                     }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    error?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
                     if (photo != null) TextButton(enabled = !busy, onClick = { picker.launch("image/*") }) { Text("Chọn ảnh khác") }
                 }
             },
