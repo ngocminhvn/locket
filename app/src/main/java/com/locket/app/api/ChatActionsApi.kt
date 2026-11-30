@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 /** Chat mutations only. All HTTP, authentication and deletion verification remain owned by LocketApiClient. */
 internal class ChatActionsApi(
     private val callEndpoint: suspend (String, JsonObject) -> JsonObject?,
+    private val describeFailure: (JsonObject?, String) -> String,
     private val confirmDeletion: suspend (String, JsonObject, String, String, DeleteConfirmation.Policy) -> Result<Boolean>
 ) {
     /** Danh dau 1 cuoc tro chuyen la da doc: callable markAsRead {conversation_uid}. */
@@ -21,7 +22,7 @@ internal class ChatActionsApi(
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi markAsRead"
+                val err = describeFailure(resp, "Lỗi markAsRead")
                 Result.failure(Exception(err))
             }
         } catch (e: Exception) {
@@ -43,7 +44,7 @@ internal class ChatActionsApi(
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi gửi reaction"
+                val err = describeFailure(resp, "Lỗi gửi reaction")
                 Result.failure(Exception(err))
             }
         } catch (e: Exception) {
@@ -117,7 +118,7 @@ internal class ChatActionsApi(
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi báo cáo tin nhắn"
+                val err = describeFailure(resp, "Lỗi báo cáo tin nhắn")
                 Result.failure(Exception(err))
             }
         } catch (e: Exception) {
