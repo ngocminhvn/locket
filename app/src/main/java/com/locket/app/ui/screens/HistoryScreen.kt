@@ -387,6 +387,7 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
     var speed by remember(allMoments) { mutableFloatStateOf(1f) }
     var speedMenu by remember { mutableStateOf(false) }
     var exportOpen by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(false) }
     val ownCount = remember(allMoments, owner) { allMoments.count { it.userUid == owner } }
     val playlist = remember(allMoments, ownOnly, owner) {
         if (ownOnly) allMoments.filter { it.userUid == owner } else allMoments
@@ -406,41 +407,25 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
     LaunchedEffect(active.id, ready, failed, playing, foreground, finished, speed) {
         if (!playing || !foreground || finished) return@LaunchedEffect
         if (video == null && (ready || failed)) {
-            delay(if (failed) 1500L else (2200L / speed).toLong())
+            delay(if (failed) 1500L else (900L / speed).toLong())
             next()
         }
     }
+    val showControls = controlsVisible || finished || (failed && video != null)
+    val dateLabel = remember(active.timestampSeconds, zone) {
+        val date = java.time.Instant.ofEpochSecond(active.timestampSeconds).atZone(zone).toLocalDate()
+        val weekday = if (date.dayOfWeek.value == 7) "CHỦ NHẬT" else "THỨ ${date.dayOfWeek.value + 1}"
+        "$weekday, THÁNG ${date.monthValue} ${date.dayOfMonth}"
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Rewind", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Text("Tháng ${month.monthValue}/${month.year}", color = Color.LightGray, fontSize = 13.sp)
-                }
-                IconButton(onClick = { playing = false; exportOpen = true }, enabled = playlist.size >= 2) {
-                    Icon(Icons.Default.Share, "Xuất video", tint = Color.White)
-                }
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Đóng", tint = Color.White) }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(selected = !ownOnly, onClick = { ownOnly = false }, label = { Text("Tất cả") })
-                FilterChip(selected = ownOnly, onClick = { ownOnly = true }, enabled = ownCount > 0,
-                    label = { Text("Chỉ mình ($ownCount)") })
-                Box {
-                    TextButton(onClick = { speedMenu = true }) { Text("${speed}×", color = LocketYellow) }
-                    DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
-                        listOf(0.5f, 1f, 1.5f, 2f).forEach { rate ->
-                            DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; speedMenu = false })
-                        }
-                    }
-                }
-            }
-            LinearProgressIndicator(progress = { (page + 1f) / playlist.size }, modifier = Modifier.fillMaxWidth(),
-                color = LocketYellow, trackColor = Color.DarkGray)
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(32.dp)).background(Color(0xFF202020))) {
+        Box(Modifier.fillMaxSize().background(Color.Black).clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication = null
+        ) { controlsVisible = !controlsVisible }, contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+                contentAlignment = Alignment.Center) {
+                val side = minOf(maxWidth, maxHeight)
+                Box(Modifier.size(side).clip(RoundedCornerShape(32.dp)).background(Color(0xFF202020))) {
                     key(active.id) {
                         if (active.thumbnailUrl.isNotBlank()) {
                             SkeletonAsyncImage(active.thumbnailUrl, active.caption, Modifier.fillMaxSize(),
@@ -456,28 +441,71 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
                         }
                         if (failed) Text("Không tải được nội dung", color = Color.White, modifier = Modifier.align(Alignment.Center))
                         if (active.overlay != null || active.caption.isNotBlank())
-                            MomentCaption(active, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+                            MomentCaption(active, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 42.dp))
+                    }
+                    Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .42f))))
+                        .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(dateLabel, color = Color.White.copy(alpha = .8f), fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Box(Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = .8f)),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Favorite, null, tint = Color.Black.copy(alpha = .75f), modifier = Modifier.size(13.dp))
+                        }
                     }
                 }
             }
-            Text(remember(active.timestampSeconds) {
-                java.time.Instant.ofEpochSecond(active.timestampSeconds).atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-            }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("${page + 1} / ${playlist.size}", color = Color.LightGray, fontSize = 13.sp)
-            Row(Modifier.padding(top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                IconButton(onClick = { if (page > 0) { page--; finished = false } }, enabled = page > 0) {
-                    Icon(Icons.Default.SkipPrevious, "Trước", tint = Color.White)
+            if (showControls) {
+                Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
+                    .background(Color.Black.copy(alpha = .72f)).padding(horizontal = 18.dp, vertical = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Rewind", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Text("Tháng ${month.monthValue}/${month.year}", color = Color.LightGray, fontSize = 13.sp)
+                        }
+                        IconButton(onClick = { playing = false; exportOpen = true }, enabled = playlist.size >= 2) {
+                            Icon(Icons.Default.Share, "Xuất video", tint = Color.White)
+                        }
+                        IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Đóng", tint = Color.White) }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(selected = !ownOnly, onClick = { ownOnly = false }, label = { Text("Tất cả") })
+                        FilterChip(selected = ownOnly, onClick = { ownOnly = true }, enabled = ownCount > 0,
+                            label = { Text("Chỉ mình ($ownCount)") })
+                        Box {
+                            TextButton(onClick = { speedMenu = true }) { Text("${speed}×", color = LocketYellow) }
+                            DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
+                                listOf(0.5f, 1f, 1.5f, 2f).forEach { rate ->
+                                    DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; speedMenu = false })
+                                }
+                            }
+                        }
+                    }
+                    LinearProgressIndicator(progress = { (page + 1f) / playlist.size }, modifier = Modifier.fillMaxWidth(),
+                        color = LocketYellow, trackColor = Color.DarkGray)
                 }
-                FilledIconButton(onClick = {
-                    if (finished) { page = 0; finished = false; playing = true }
-                    else if (failed && video != null) next()
-                    else playing = !playing
-                }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocketYellow, contentColor = Color.Black)) {
-                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Tạm dừng" else "Phát")
-                }
-                IconButton(onClick = { next() }, enabled = page < playlist.lastIndex) {
-                    Icon(Icons.Default.SkipNext, "Tiếp", tint = Color.White)
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                    .background(Color.Black.copy(alpha = .72f)).padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("${page + 1} / ${playlist.size}", color = Color.LightGray, fontSize = 13.sp)
+                    Row(Modifier.padding(top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        IconButton(onClick = { if (page > 0) { page--; finished = false } }, enabled = page > 0) {
+                            Icon(Icons.Default.SkipPrevious, "Trước", tint = Color.White)
+                        }
+                        FilledIconButton(onClick = {
+                            if (finished) { page = 0; finished = false; playing = true }
+                            else if (failed && video != null) { playing = true; next() }
+                            else playing = !playing
+                        }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocketYellow, contentColor = Color.Black)) {
+                            Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Tạm dừng" else "Phát")
+                        }
+                        IconButton(onClick = { next() }, enabled = page < playlist.lastIndex) {
+                            Icon(Icons.Default.SkipNext, "Tiếp", tint = Color.White)
+                        }
+                    }
                 }
             }
         }
