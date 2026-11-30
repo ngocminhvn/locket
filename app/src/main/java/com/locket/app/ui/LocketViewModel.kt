@@ -811,6 +811,35 @@ class LocketViewModel(
         _replyToFriend.value = friend
     }
 
+    private val rewindLock = Mutex()
+
+    internal suspend fun loadMonthlyRewind(account: String, month: java.time.YearMonth,
+        zone: java.time.ZoneId, refresh: Boolean = false): List<Moment> = rewindLock.withLock {
+        cacheReady.await()
+        cacheClearJob?.join()
+        check(activeAccount(account)) { "Phiên đăng nhập đã thay đổi" }
+        val range = rewindMonthRange(month, zone)
+        val eventKey = "${month}:${zone.id}"
+        fun allowed(row: Moment): Boolean = row.id !in deletedMomentIds && row.userUid !in hiddenFriendUids
+        val cached = momentWriteLock.withLock {
+            check(activeAccount(account)) { "Phiên đăng nhập đã thay đổi" }
+            cache.readRewind(account, eventKey).filter(::allowed)
+        }
+        if (!refresh && cached.isNotEmpty()) return@withLock cached
+        // The server samples the feed; Room supplements it with real cached moments.
+        // No server-side Rewind event is written, and no sample pollutes the history count.
+        val sampled = apiClient.getSampledMoments(account, range.first, range.second, REWIND_MAX_MOMENTS).getOrThrow()
+        momentWriteLock.withLock {
+            check(activeAccount(account)) { "Phiên đăng nhập đã thay đổi" }
+            val candidates = cache.rewindCandidates(account, range.first / 1000, range.second / 1000, REWIND_MAX_MOMENTS)
+            val selected = finalizeRewindPicks((candidates + sampled).filter(::allowed),
+                account, range.first, range.second)
+            check(activeAccount(account)) { "Phiên đăng nhập đã thay đổi" }
+            cache.saveRewind(account, eventKey, selected)
+            selected
+        }
+    }
+
     internal fun observeOwnMomentCount(account: String): Flow<Int?> = flow {
         cacheReady.await()
         cacheClearJob?.join()

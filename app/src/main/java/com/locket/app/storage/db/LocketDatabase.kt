@@ -58,6 +58,14 @@ data class MomentEntity(
     @androidx.room.ColumnInfo(defaultValue = "'[]'") val overlaysJson: String = "[]"
 )
 
+// Sampled feed entries are separate from the personal history and its count.
+@Entity(tableName = "rewind_picks", primaryKeys = ["owner", "eventKey", "id"])
+data class RewindPickEntity(
+    val owner: String, val eventKey: String, val id: String, val senderUid: String,
+    val thumbnailUrl: String, val videoUrl: String?, val caption: String,
+    val timestampSeconds: Long, val overlaysJson: String
+)
+
 @Entity(tableName = "friends")
 data class FriendEntity(
     @PrimaryKey val uid: String,
@@ -245,6 +253,36 @@ object Converters {
 
 @Dao
 interface LocketDao {
+    @Query("SELECT * FROM rewind_picks WHERE owner = :owner AND eventKey = :eventKey ORDER BY timestampSeconds ASC, id ASC")
+    suspend fun rewindPicks(owner: String, eventKey: String): List<RewindPickEntity>
+
+    @Query("SELECT * FROM moments WHERE userUid = :owner AND timestampSeconds >= :start AND timestampSeconds < :end AND isLocal = 0 ORDER BY timestampSeconds ASC, id ASC LIMIT :limit")
+    suspend fun rewindOwnCandidates(owner: String, start: Long, end: Long, limit: Int): List<MomentEntity>
+
+    @Query("SELECT * FROM moments WHERE userUid != :owner AND timestampSeconds >= :start AND timestampSeconds < :end AND isLocal = 0 ORDER BY timestampSeconds ASC, id ASC LIMIT :limit")
+    suspend fun rewindOtherCandidates(owner: String, start: Long, end: Long, limit: Int): List<MomentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRewindPicks(rows: List<RewindPickEntity>)
+
+    @Query("DELETE FROM rewind_picks WHERE owner = :owner AND eventKey = :eventKey")
+    suspend fun deleteRewindEvent(owner: String, eventKey: String)
+
+    @Query("DELETE FROM rewind_picks WHERE id IN (:ids)")
+    suspend fun deleteRewindPicks(ids: List<String>)
+
+    @Query("DELETE FROM rewind_picks WHERE senderUid = :uid")
+    suspend fun deleteRewindPicksBySender(uid: String)
+
+    @Query("DELETE FROM rewind_picks")
+    suspend fun clearRewindPicks()
+
+    @Transaction
+    suspend fun replaceRewindPicks(owner: String, eventKey: String, rows: List<RewindPickEntity>) {
+        deleteRewindEvent(owner, eventKey)
+        if (rows.isNotEmpty()) insertRewindPicks(rows)
+    }
+
     // Moments: moi nhat len truoc (giong thu tu feed cua API)
     @Query("SELECT * FROM moments ORDER BY timestampSeconds DESC, id DESC LIMIT :limit")
     suspend fun newestMoments(limit: Int): List<MomentEntity>
@@ -427,6 +465,7 @@ interface LocketDao {
         clearFriends()
         clearConversations()
         clearAllChatMessages()
+        clearRewindPicks()
     }
 }
 
@@ -435,8 +474,8 @@ interface LocketDao {
 // ---------------------------------------------------------------------------
 
 @Database(
-    entities = [MomentEntity::class, FriendEntity::class, ConversationEntity::class, ChatMessageEntity::class],
-    version = 5,
+    entities = [MomentEntity::class, FriendEntity::class, ConversationEntity::class, ChatMessageEntity::class, RewindPickEntity::class],
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

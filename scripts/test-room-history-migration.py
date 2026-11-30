@@ -20,7 +20,7 @@ PRAGMA user_version = 4;
 
 def migration(connection):
     source = (APP / "LocketApplication.kt").read_text()
-    version4 = source.split("Migration(4, 5)", 1)[1].split(".fallbackToDestructiveMigration", 1)[0]
+    version4 = source.split("Migration(4, 5)", 1)[1].split("Migration(5, 6)", 1)[0]
     statements = re.findall(r'db.execSQL\("([^"]+)"\)', version4)
     assert len(statements) == 3
     with connection:
@@ -52,6 +52,14 @@ def main():
     tables = ("moments", "chat_messages", "friends", "conversations")
     before = {table: connection.execute(f"SELECT * FROM {table}").fetchall() for table in tables}
     migration(connection)
+    source = (APP / "LocketApplication.kt").read_text()
+    version5 = source.split("Migration(5, 6)", 1)[1].split(".fallbackToDestructiveMigration", 1)[0]
+    statements = re.findall(r'db.execSQL\("([^"]+)"\)', version5)
+    assert len(statements) == 1
+    with connection:
+        connection.execute(statements[0])
+        connection.execute("INSERT INTO rewind_picks VALUES ('owner-0','2026-11','sample','friend','thumb',NULL,'',1,'[]')")
+    assert connection.execute("SELECT count(*) FROM rewind_picks").fetchone() == (1,)
     for table in tables:
         assert len(before[table]) > 0
         assert set(connection.execute(f"SELECT * FROM {table}")) == set(before[table])

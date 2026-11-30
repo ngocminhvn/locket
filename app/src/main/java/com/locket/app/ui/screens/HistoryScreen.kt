@@ -119,7 +119,20 @@ fun HistoryScreen(
     val historyError by viewModel.ownHistoryError.collectAsState()
     val coveredThrough by viewModel.displayOwnCoveredThrough.collectAsState()
     var viewingMoment by remember(currentUser.uid) { mutableStateOf<Moment?>(null) }
-    var rewindMoments by remember(currentUser.uid) { mutableStateOf<Pair<List<Moment>, Boolean>?>(null) }
+    var rewindMonth by remember(currentUser.uid) { mutableStateOf<java.time.YearMonth?>(null) }
+    var rewindMoments by remember(currentUser.uid, rewindMonth) { mutableStateOf<List<Moment>?>(null) }
+    var rewindError by remember(currentUser.uid, rewindMonth) { mutableStateOf<String?>(null) }
+    var rewindAttempt by remember(currentUser.uid, rewindMonth) { mutableIntStateOf(0) }
+    LaunchedEffect(currentUser.uid, rewindMonth, zone, rewindAttempt, tabActive) {
+        val month = rewindMonth ?: return@LaunchedEffect
+        if (!tabActive) { rewindMonth = null; return@LaunchedEffect }
+        rewindMoments = null
+        rewindError = null
+        try {
+            rewindMoments = viewModel.loadMonthlyRewind(currentUser.uid, month, zone, refresh = rewindAttempt > 0)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { rewindError = e.message ?: "Không tải được Rewind" }
+    }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
 
     val currentMonth = java.time.YearMonth.from(today)
@@ -211,6 +224,10 @@ fun HistoryScreen(
                     onTodayAddClick = { onNavigate("camera") }
                 )
                 MemoryConnector()
+                RewindCard(monthData.monthTitle, enabled = currentUser.uid.isNotBlank(), onPlay = {
+                    rewindMonth = java.time.YearMonth.of(monthData.year, monthData.month)
+                })
+                MemoryConnector()
             }
             if (historyError != null) {
                 item(key = "history-error") {
@@ -219,17 +236,6 @@ fun HistoryScreen(
                         TextButton(onClick = { viewModel.loadOwnHistory() }) { Text("Thử lại", color = LocketYellow) }
                     }
                 }
-            }
-
-            item(key = "rewind") {
-                RewindCard(
-                    enabled = moments.any { it.thumbnailUrl.isNotBlank() || !it.videoUrl.isNullOrBlank() },
-                    onPlay = {
-                        rewindMoments = moments.filter { it.thumbnailUrl.isNotBlank() || !it.videoUrl.isNullOrBlank() }
-                            .distinctBy { it.id }.sortedWith(compareBy<Moment> { it.timestampSeconds }.thenBy { it.id }) to historyHasMore
-                    }
-                )
-                MemoryConnector()
             }
 
             // Stats Pill: "💛 {totalCount} Locket | 🔥 {streak} ngày chuỗi"
@@ -277,8 +283,26 @@ fun HistoryScreen(
             .height(88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             .background(Brush.verticalGradient(listOf(Color.Transparent, bottomRampColor))))
 
-        rewindMoments?.takeIf { it.first.isNotEmpty() }?.let { (playlist, partial) ->
-            RewindPlayer(playlist, partial = partial, onDismiss = { rewindMoments = null })
+        rewindMonth?.let { month ->
+            val playlist = rewindMoments
+            val dismiss = { rewindMonth = null }
+            if (!playlist.isNullOrEmpty()) {
+                RewindPlayer(playlist, month, currentUser.uid, zone, onDismiss = dismiss)
+            } else {
+                AlertDialog(onDismissRequest = dismiss,
+                    title = { Text("Rewind · ${month.monthValue}/${month.year}") },
+                    text = {
+                        if (playlist == null && rewindError == null) Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CircularProgressIndicator(Modifier.size(24.dp))
+                            Text("Đang lấy kỷ niệm trong tháng…")
+                        } else Text(rewindError ?: "Không có Locket trong tháng này.")
+                    },
+                    confirmButton = {
+                        if (playlist != null || rewindError != null) TextButton(onClick = { rewindAttempt++ }) { Text("Thử lại") }
+                    },
+                    dismissButton = { TextButton(onClick = dismiss) { Text("Đóng") } })
+            }
         }
 
         // Memory Full-Screen Viewer Dialog
@@ -312,7 +336,7 @@ fun HistoryScreen(
 
 
 @Composable
-private fun RewindCard(enabled: Boolean, onPlay: () -> Unit) {
+private fun RewindCard(monthTitle: String, enabled: Boolean, onPlay: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(102.dp)
             .clip(RoundedCornerShape(30.dp))
@@ -337,8 +361,10 @@ private fun RewindCard(enabled: Boolean, onPlay: () -> Unit) {
             }
         }
         Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Rewind", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text("Rewind", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(monthTitle, color = Color.LightGray, fontSize = 13.sp)
+            }
             Button(onClick = onPlay, enabled = enabled, shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = LocketYellow, contentColor = Color.Black),
                 contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.height(44.dp)) {
@@ -351,12 +377,20 @@ private fun RewindCard(enabled: Boolean, onPlay: () -> Unit) {
 }
 
 @Composable
-private fun RewindPlayer(playlist: List<Moment>, partial: Boolean, onDismiss: () -> Unit) {
+private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, owner: String,
+    zone: java.time.ZoneId, onDismiss: () -> Unit) {
+    var ownOnly by remember(allMoments) { mutableStateOf(false) }
+    var speed by remember(allMoments) { mutableFloatStateOf(1f) }
+    var speedMenu by remember { mutableStateOf(false) }
+    val ownCount = remember(allMoments, owner) { allMoments.count { it.userUid == owner } }
+    val playlist = remember(allMoments, ownOnly, owner) {
+        if (ownOnly) allMoments.filter { it.userUid == owner } else allMoments
+    }
     var page by remember(playlist) { mutableIntStateOf(0) }
     var playing by remember(playlist) { mutableStateOf(true) }
     val active = playlist[page]
-    var ready by remember(active.id) { mutableStateOf(active.thumbnailUrl.isBlank()) }
-    var failed by remember(active.id) { mutableStateOf(false) }
+    var ready by remember(active.id, playlist) { mutableStateOf(active.thumbnailUrl.isBlank()) }
+    var failed by remember(active.id, playlist) { mutableStateOf(false) }
     var finished by remember(playlist) { mutableStateOf(false) }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val foreground = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
@@ -364,10 +398,10 @@ private fun RewindPlayer(playlist: List<Moment>, partial: Boolean, onDismiss: ()
     fun next() {
         if (page < playlist.lastIndex) page++ else { finished = true; playing = false }
     }
-    LaunchedEffect(active.id, ready, failed, playing, foreground, finished) {
+    LaunchedEffect(active.id, ready, failed, playing, foreground, finished, speed) {
         if (!playing || !foreground || finished) return@LaunchedEffect
         if (video == null && (ready || failed)) {
-            delay(if (failed) 1500L else 2200L)
+            delay(if (failed) 1500L else (2200L / speed).toLong())
             next()
         }
     }
@@ -377,9 +411,23 @@ private fun RewindPlayer(playlist: List<Moment>, partial: Boolean, onDismiss: ()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Rewind", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Text(if (partial) "Các Locket đã tải" else "Kỷ niệm của bạn", color = Color.LightGray, fontSize = 13.sp)
+                    Text("Tháng ${month.monthValue}/${month.year}", color = Color.LightGray, fontSize = 13.sp)
                 }
                 IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Đóng", tint = Color.White) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = !ownOnly, onClick = { ownOnly = false }, label = { Text("Tất cả") })
+                FilterChip(selected = ownOnly, onClick = { ownOnly = true }, enabled = ownCount > 0,
+                    label = { Text("Chỉ mình ($ownCount)") })
+                Box {
+                    TextButton(onClick = { speedMenu = true }) { Text("${speed}×", color = LocketYellow) }
+                    DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
+                        listOf(0.5f, 1f, 1.5f, 2f).forEach { rate ->
+                            DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; speedMenu = false })
+                        }
+                    }
+                }
             }
             LinearProgressIndicator(progress = { (page + 1f) / playlist.size }, modifier = Modifier.fillMaxWidth(),
                 color = LocketYellow, trackColor = Color.DarkGray)
@@ -394,7 +442,7 @@ private fun RewindPlayer(playlist: List<Moment>, partial: Boolean, onDismiss: ()
                                 onError = { failed = true })
                         }
                         if (video != null && !finished) {
-                            MomentVideo(video, Modifier.fillMaxSize(), autoPlay = playing && foreground,
+                            MomentVideo(video, Modifier.fillMaxSize(), autoPlay = playing && foreground, playbackSpeed = speed,
                                 onFinished = { if (playing && foreground) next() },
                                 onFailure = { failed = true; playing = false })
                         }
@@ -405,7 +453,7 @@ private fun RewindPlayer(playlist: List<Moment>, partial: Boolean, onDismiss: ()
                 }
             }
             Text(remember(active.timestampSeconds) {
-                SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(active.timestampSeconds * 1000))
+                java.time.Instant.ofEpochSecond(active.timestampSeconds).atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
             }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text("${page + 1} / ${playlist.size}", color = Color.LightGray, fontSize = 13.sp)
             Row(Modifier.padding(top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically,

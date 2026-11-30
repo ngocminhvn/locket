@@ -80,7 +80,7 @@ internal object MomentVideoCache {
 @OptIn(UnstableApi::class)
 @Composable
 internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: Boolean = true,
-    onFinished: (() -> Unit)? = null, onFailure: (() -> Unit)? = null) {
+    onFinished: (() -> Unit)? = null, onFailure: (() -> Unit)? = null, playbackSpeed: Float = 1f) {
     val latestFinished by rememberUpdatedState(onFinished)
     val latestFailure by rememberUpdatedState(onFailure)
     val context = LocalContext.current
@@ -120,7 +120,10 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             player.prepare()
             onDispose { player.removeListener(listener); player.release() }
         }
-        LaunchedEffect(player, autoPlay) { player.playWhenReady = autoPlay }
+        LaunchedEffect(player, autoPlay, playbackSpeed) {
+            player.setPlaybackSpeed(playbackSpeed)
+            player.playWhenReady = autoPlay
+        }
         Box(modifier) {
             AndroidView(factory = { ctx -> TextureView(ctx).apply {
                 alpha = 0f

@@ -56,6 +56,11 @@ class LocketApplication : Application(), ImageLoaderFactory {
                     db.execSQL("CREATE INDEX index_chat_messages_conversationId_createdAtMs_id ON chat_messages(conversationId, createdAtMs, id)")
                 }
             })
+            .addMigrations(object : Migration(5, 6) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS rewind_picks (owner TEXT NOT NULL, eventKey TEXT NOT NULL, id TEXT NOT NULL, senderUid TEXT NOT NULL, thumbnailUrl TEXT NOT NULL, videoUrl TEXT, caption TEXT NOT NULL, timestampSeconds INTEGER NOT NULL, overlaysJson TEXT NOT NULL, PRIMARY KEY(owner, eventKey, id))")
+                }
+            })
             .fallbackToDestructiveMigration()
             .build()
         cache = LocketCache(database, sessionManager)

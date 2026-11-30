@@ -55,7 +55,36 @@ class LocketCache(
     }
 
     internal suspend fun deleteMomentsByOwner(account: String, owner: String) {
-        if (isActive(account)) dao.deleteMomentsByOwner(owner)
+        if (isActive(account)) db.withTransaction {
+            dao.deleteMomentsByOwner(owner)
+            dao.deleteRewindPicksBySender(owner)
+        }
+    }
+
+    internal suspend fun readRewind(owner: String, eventKey: String): List<Moment> {
+        if (!isActive(owner)) return emptyList()
+        val rows = dao.rewindPicks(owner, eventKey)
+        return if (!isActive(owner)) emptyList() else rows.map {
+            Moment(id = it.id, userUid = it.senderUid, userName = "", thumbnailUrl = it.thumbnailUrl,
+                videoUrl = it.videoUrl, caption = it.caption, timestampSeconds = it.timestampSeconds,
+                overlaysJson = it.overlaysJson)
+        }
+    }
+
+    internal suspend fun rewindCandidates(owner: String, start: Long, end: Long, limit: Int): List<Moment> {
+        if (!isActive(owner)) return emptyList()
+        val own = dao.rewindOwnCandidates(owner, start, end, limit)
+        val others = dao.rewindOtherCandidates(owner, start, end, limit)
+        return if (!isActive(owner)) emptyList() else (own + others).map { it.toModel() }
+    }
+
+    internal suspend fun saveRewind(owner: String, eventKey: String, moments: List<Moment>) {
+        if (!isActive(owner)) return
+        val rows = moments.map {
+            RewindPickEntity(owner, eventKey, it.id, it.userUid, it.thumbnailUrl,
+                it.videoUrl, it.caption, it.timestampSeconds, it.overlaysJson)
+        }
+        dao.replaceRewindPicks(owner, eventKey, rows)
     }
 
     internal fun observeOwnMomentCount(owner: String): Flow<Int?> =
@@ -133,7 +162,10 @@ class LocketCache(
     ) {
         val entities = withContext(Dispatchers.Default) { upserts.map { it.toEntity() } }
         if (!isActive(account)) return
-        if (entities.isNotEmpty() || deleted.isNotEmpty()) dao.applyMomentDelta(entities, deleted)
+        if (entities.isNotEmpty() || deleted.isNotEmpty()) db.withTransaction {
+            dao.applyMomentDelta(entities, deleted)
+            deleted.chunked(400).forEach { dao.deleteRewindPicks(it) }
+        }
         if (widgetChanged && isActive(account)) {
             val latest = dao.newestMoments(1).firstOrNull()?.toModel() ?: newest
             if (isActive(account)) sessionManager.saveWidgetMoment(account, latest)
@@ -155,7 +187,10 @@ class LocketCache(
             upserts to deleted
         }
         if (!isActive(account)) return
-        if (delta.first.isNotEmpty() || delta.second.isNotEmpty()) dao.applyMomentDelta(delta.first, delta.second)
+        if (delta.first.isNotEmpty() || delta.second.isNotEmpty()) db.withTransaction {
+            dao.applyMomentDelta(delta.first, delta.second)
+            delta.second.chunked(400).forEach { dao.deleteRewindPicks(it) }
+        }
         if (isActive(account) && (before.firstOrNull() != after.firstOrNull() || !sessionManager.hasWidgetMoment(account))) {
             val latest = dao.newestMoments(1).firstOrNull()?.toModel() ?: after.firstOrNull()
             if (isActive(account)) sessionManager.saveWidgetMoment(account, latest)

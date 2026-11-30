@@ -1401,6 +1401,39 @@ class LocketApiClient(
         }
     }
 
+    /** Read-only Time Travel sampling. Both boundaries are epoch milliseconds. */
+    internal suspend fun getSampledMoments(owner: String, start: Long, end: Long, count: Int): Result<List<Moment>> = withContext(Dispatchers.IO) {
+        try {
+            require(start < end && count in 1..120)
+            check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
+            val payload = JsonObject().apply {
+                add("data", JsonObject().apply {
+                    addProperty("start", start)
+                    addProperty("end", end)
+                    addProperty("count", count)
+                })
+            }
+            val bytes = checkNotNull(callEndpointBytes("getSampledMoments", payload.toString().toByteArray(Charsets.UTF_8),
+                propagateFailure = true, cancellable = true, expectedUid = owner))
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
+            val result = root.get("result")?.takeIf { it.isJsonObject }?.asJsonObject
+                ?: error("Rewind: thiếu kết quả từ máy chủ")
+            val errors = result.get("errors")
+            check(root.get("error")?.isJsonNull != false && result.get("status")?.asInt == 200 &&
+                (errors == null || errors.isJsonNull || errors.isJsonArray && errors.asJsonArray.size() == 0)) {
+                "Máy chủ không trả được Rewind"
+            }
+            val rows = momentArray(result) ?: error("Rewind: định dạng dữ liệu không hợp lệ")
+            val records = rows.mapNotNull { item ->
+                if (item.isJsonObject) parseMomentJson(item.asJsonObject) else null
+            }.filter { it.timestampSeconds >= start / 1000 && it.timestampSeconds < end / 1000 }
+            check(rows.size() == 0 || records.isNotEmpty()) { "Rewind: dữ liệu không khớp tháng yêu cầu" }
+            Result.success(records)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
     private fun momentArray(response: JsonObject): JsonArray? {
         val data = response.get("data") ?: return null
         return when {
