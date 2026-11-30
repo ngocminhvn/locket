@@ -118,6 +118,8 @@ fun CameraScreen(
 
     val currentUser by viewModel.currentUser.collectAsState()
     val friends by viewModel.friends.collectAsState()
+    var rollcallOpen by remember(currentUser.uid) { mutableStateOf(false) }
+    if (rollcallOpen) RollcallBrowseDialog(viewModel, currentUser.uid, friends) { rollcallOpen = false }
     val isSyncing by viewModel.isSyncing.collectAsState()
     val (streakDay, streakZone) = rememberHistoryDate()
     val ownHistoryHasMore by viewModel.serverOwnHistoryHasMore.collectAsState()
@@ -919,10 +921,7 @@ fun CameraScreen(
             } else LocketTopBar(
                 title = friendsLabel,
                 avatarUrl = currentUser.profilePictureUrl,
-                onSpeakerClick = {
-                    viewModel.syncAllData()
-                    Toast.makeText(context, "Đang đồng bộ dữ liệu mới nhất từ Locket...", Toast.LENGTH_SHORT).show()
-                },
+                onSpeakerClick = { if (currentUser.uid.isNotBlank()) rollcallOpen = true },
                 onTitleClick = onOpenFriends,
                 onAvatarClick = onOpenProfile
             )
