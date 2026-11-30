@@ -21,6 +21,18 @@ class MomentAudienceTest {
         }
     }
 
+    @Test fun groupAudienceUsesDedicatedGroupObject() {
+        val payload = JsonObject()
+        MomentAudience.write(payload, "self", emptyList(), false, "group-id")
+        assertEquals("group-id", payload.getAsJsonObject("group").get("id").asString)
+        assertEquals("", payload.getAsJsonObject("group").get("message_client_token").asString)
+        assertEquals(0, payload.getAsJsonArray("recipients").size())
+        assertFalse(payload.has("sent_to_self_only"))
+        assertTrue(runCatching { MomentAudience.validate("self", listOf("friend"), false, "group-id") }.isFailure)
+        assertTrue(runCatching { MomentAudience.validate("self", emptyList(), true, "group-id") }.isFailure)
+        assertTrue(runCatching { MomentAudience.validate("self", emptyList(), false, "") }.isFailure)
+    }
+
     @Test fun rejectsNonemptyPrivateRecipients() {
         for (recipients in listOf(listOf("self"), listOf("friend"), listOf("self", "friend"))) {
             assertTrue(runCatching { MomentAudience.write(JsonObject(), "self", recipients, true) }.isFailure)
