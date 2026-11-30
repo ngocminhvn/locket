@@ -36,10 +36,10 @@ private fun redactJson(element: JsonElement): JsonElement {
     return element
 }
 
-internal fun momentResponseDiagnostic(endpoint: String, code: Int, body: String, reason: String): String {
+internal fun momentResponseDiagnostic(endpoint: String, code: Int?, body: String, reason: String): String {
     val json = runCatching { JsonParser.parseString(body) }.getOrNull()
     val rendered = if (json == null) body else diagnosticGson.toJson(redactJson(json))
-    return "$endpoint · HTTP $code\n$reason\nPhản hồi máy chủ:\n${safeMomentDiagnostic(rendered.ifBlank { "(trống)" })}"
+    return "$endpoint · HTTP ${code ?: "không có dữ liệu"}\n${safeMomentDiagnostic(reason)}\nPhản hồi máy chủ:\n${safeMomentDiagnostic(rendered.ifBlank { "(trống)" })}"
 }
 
 /**
