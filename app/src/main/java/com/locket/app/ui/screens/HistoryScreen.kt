@@ -213,6 +213,8 @@ fun HistoryScreen(
             items(calendarMonths, key = { "${it.year}-${it.month}" }) { monthData ->
                 val monthLoading = historyHasMore && historyError == null &&
                     (coveredThrough == null || coveredThrough!! >= monthStart(monthData, zone))
+                val month = java.time.YearMonth.of(monthData.year, monthData.month)
+                val playRewind: () -> Unit = { rewindMonth = month }
                 MonthCardDynamic(
                     monthData = monthData,
                     historyIndex = index,
@@ -221,13 +223,15 @@ fun HistoryScreen(
                     isLoading = monthLoading,
                     shimmer = shimmer,
                     onMomentClick = { viewingMoment = it },
-                    onTodayAddClick = { onNavigate("camera") }
+                    onTodayAddClick = { onNavigate("camera") },
+                    onRewindPlay = if (month < currentMonth) playRewind else null,
+                    rewindEnabled = currentUser.uid.isNotBlank()
                 )
                 MemoryConnector()
-                RewindCard(monthData.monthTitle, enabled = currentUser.uid.isNotBlank(), onPlay = {
-                    rewindMonth = java.time.YearMonth.of(monthData.year, monthData.month)
-                })
-                MemoryConnector()
+                if (month == currentMonth) {
+                    RewindCard(monthData.monthTitle, enabled = currentUser.uid.isNotBlank(), onPlay = playRewind)
+                    MemoryConnector()
+                }
             }
             if (historyError != null) {
                 item(key = "history-error") {
@@ -498,7 +502,9 @@ private fun MonthCardDynamic(
     isLoading: Boolean = false,
     shimmer: Float = 0f,
     onMomentClick: (Moment) -> Unit,
-    onTodayAddClick: () -> Unit
+    onTodayAddClick: () -> Unit,
+    onRewindPlay: (() -> Unit)? = null,
+    rewindEnabled: Boolean = true
 ) {
     val cardColor = Color(0xFF372E27)
     val headerColor = Color(0xFF473E35)
@@ -516,8 +522,18 @@ private fun MonthCardDynamic(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp)
             .clip(RoundedCornerShape(24.dp)).background(cardColor)
     ) {
-        Text(monthData.monthTitle, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.fillMaxWidth().background(headerColor).padding(horizontal = 16.dp, vertical = 12.dp))
+        Row(Modifier.fillMaxWidth().background(headerColor).heightIn(min = 52.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(monthData.monthTitle, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+            if (onRewindPlay != null) {
+                FilledIconButton(onClick = onRewindPlay, enabled = rewindEnabled,
+                    modifier = Modifier.size(36.dp), shape = CircleShape,
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocketYellow, contentColor = Color.Black)) {
+                    Icon(Icons.Default.PlayArrow, "Phát Rewind ${monthData.monthTitle}", modifier = Modifier.size(22.dp))
+                }
+            }
+        }
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             repeat(rows) { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
