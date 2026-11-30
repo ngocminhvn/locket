@@ -812,6 +812,30 @@ fun CameraScreen(
             }
         }
         val ownStreak = cameraStreak
+        val groups by produceState<List<MomentRecipientGroup>>(emptyList(), currentUser.uid) {
+            val owner = currentUser.uid
+            if (owner.isBlank()) return@produceState
+            val args = com.google.gson.JsonObject().apply {
+                add("current_group_ids", com.google.gson.JsonArray())
+                addProperty("last_fetched_at", 0)
+            }
+            viewModel.apiClient.groupCall("getGroupsState", args, owner).onSuccess { data ->
+                fun com.google.gson.JsonObject.string(key: String): String? = get(key)
+                    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
+                value = data.get("groups")?.takeIf { it.isJsonArray }?.asJsonArray.orEmpty()
+                    .mapNotNull { element ->
+                        val row = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                        val id = row.string("id") ?: return@mapNotNull null
+                        val members = row.get("users")?.takeIf { it.isJsonArray }?.asJsonArray
+                            ?.mapNotNull { it.takeIf { u -> u.isJsonObject }?.asJsonObject?.string("user_id") }.orEmpty()
+                        if (owner !in members) return@mapNotNull null
+                        val title = row.string("name") ?: members.filter { it != owner }.mapNotNull { uid ->
+                            friends.firstOrNull { it.uid == uid }?.let { it.displayName.ifBlank { it.username } }?.takeIf { it.isNotBlank() }
+                        }.joinToString(", ").ifBlank { "Nhóm" }
+                        MomentRecipientGroup(id, title, row.string("image_url"), members)
+                    }.distinctBy { it.id }
+            }
+        }
         rememberMomentReviewSlots(
             bitmap = bitmap,
             snapshotFile = snapshotFile,
@@ -821,6 +845,7 @@ fun CameraScreen(
             preparedThumbnail = prepared,
             videoFile = capturedVideo,
             friends = friends,
+            groups = groups,
             selfUid = currentUser.uid,
             selfAvatarUrl = currentUser.profilePictureUrl,
             selfAvatarName = currentUser.displayName.ifBlank { currentUser.username },
@@ -831,13 +856,13 @@ fun CameraScreen(
                 clearCapture()
                 viewModel.setReplyToFriend(null)
             },
-            onSend = { caption, recipients, overlaysJson, selfOnly, expectedOwner ->
+            onSend = { caption, recipients, overlaysJson, selfOnly, expectedOwner, groupId ->
                 if (!persistingUpload) {
                     persistingUpload = true
                     val video = capturedVideo
                     scope.launch {
                         try {
-                            if (viewModel.enqueueMoment(bitmap, caption, recipients, video, prepared, overlaysJson, selfOnly = selfOnly, expectedOwner = expectedOwner)) {
+                            if (viewModel.enqueueMoment(bitmap, caption, recipients, video, prepared, overlaysJson, selfOnly = selfOnly, expectedOwner = expectedOwner, groupId = groupId)) {
                                 // Only dismiss after the exact upload payload is durable.
                                 transferred[0] = true
                                 clearCapture()
