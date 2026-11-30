@@ -137,13 +137,14 @@ internal fun LocketSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "Tìm bạn bè"
+    placeholder: String = "Tìm bạn bè",
+    containerColor: Color = Color(0xFF222224)
 ) {
     Row(
         modifier = modifier
             .heightIn(min = 50.dp)
             .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xFF222224))
+            .background(containerColor)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -207,7 +208,8 @@ internal fun GroupMemberGridItem(
     avatarUrl: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    ringOnly: Boolean = false
 ) {
     Column(
         modifier = modifier
@@ -234,7 +236,7 @@ internal fun GroupMemberGridItem(
                 modifier = avatarModifier,
                 name = name
             )
-            if (selected) {
+            if (selected && !ringOnly) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -283,13 +285,14 @@ internal fun GroupMemberPickerSheet(
     title: String? = null,
     confirmLabel: String? = null,
     confirmEnabled: Boolean = false,
+    composeChatStyle: Boolean = false,
     onConfirm: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF121214),
+        containerColor = if (composeChatStyle) Color(0xFF242424) else Color(0xFF121214),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(
@@ -326,11 +329,12 @@ internal fun GroupMemberPickerSheet(
                 value = query,
                 onValueChange = onQueryChange,
                 placeholder = "Tìm bạn bè",
+                containerColor = if (composeChatStyle) Color(0xFF383838) else Color(0xFF222224),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (composeChatStyle) 20.dp else 10.dp))
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -352,7 +356,7 @@ internal fun GroupMemberPickerSheet(
                         columns = GridCells.Fixed(3),
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (composeChatStyle) 24.dp else 18.dp),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
@@ -367,7 +371,8 @@ internal fun GroupMemberPickerSheet(
                                 name = displayName,
                                 avatarUrl = friend.avatarUrl,
                                 selected = friend.uid in selectedUids,
-                                onClick = { onToggleFriend(friend) }
+                                onClick = { onToggleFriend(friend) },
+                                ringOnly = composeChatStyle
                             )
                         }
                     }
@@ -392,7 +397,9 @@ internal fun GroupMemberPickerSheet(
                         Text(
                             text = confirmLabel,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
