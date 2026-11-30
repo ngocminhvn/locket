@@ -2226,7 +2226,6 @@ class LocketApiClient(
 
     suspend fun uploadMomentThumbnail(
         file: File,
-        webp: Boolean,
         expectedUid: String,
         objectId: String
     ): UploadResult = withContext(Dispatchers.IO) {
@@ -2235,8 +2234,20 @@ class LocketApiClient(
         if (uid != expectedUid || getUid() != expectedUid)
             return@withContext UploadResult(success = false, errorMessage = "Phiên đăng nhập đã thay đổi")
         requireValidMediaObjectId(objectId)
-        val extension = if (webp) "webp" else "jpg"
-        val mime = if (webp) "image/webp" else "image/jpeg"
+        // Match the actual durable payload, including journals written by old APKs.
+        // Never send files at or above the observed exclusive 1 MiB limit.
+        if (!file.isFile || file.length() !in 1L until 1_048_576L) {
+            return@withContext UploadResult(false, errorMessage = "Ảnh phải nhỏ hơn 1 MiB; hãy chọn lại ảnh")
+        }
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val mime = bounds.outMimeType
+        val extension = when (mime) {
+            "image/webp" -> "webp"
+            "image/jpeg" -> "jpg"
+            "image/png" -> "png"
+            else -> return@withContext UploadResult(false, errorMessage = "Định dạng ảnh không được hỗ trợ")
+        }
         val encodedPath = "users%2F$uid%2Fmoments%2Fthumbnails%2F$objectId.$extension"
 
         if (token.isNullOrBlank()) {
@@ -2250,11 +2261,12 @@ class LocketApiClient(
             val md5Hex = file.inputStream().use(::thumbnailMd5)
             if (getUid() != expectedUid) return@withContext UploadResult(false, errorMessage = "Phiên đăng nhập đã thay đổi")
             val uploadUrl = "https://firebasestorage.googleapis.com/v0/b/$STORAGE_BUCKET/o?uploadType=media&name=$encodedPath"
-            val body = file.asRequestBody(mime.toMediaType())
+            val contentType = checkNotNull(mime)
+            val body = file.asRequestBody(contentType.toMediaType())
             val request = Request.Builder()
                 .url(uploadUrl)
                 .addHeader("Authorization", "Bearer $token")
-                .addHeader("Content-Type", mime)
+                .addHeader("Content-Type", contentType)
                 .addHeader("Cache-Control", "public, max-age=604800")
                 .post(body)
                 .build()
