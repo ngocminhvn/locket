@@ -252,8 +252,12 @@ fun CameraScreen(
         }
         boundCamera = null
         pinchingCamera = false
-        cameraZoomRatio = 1f
-        zoomLimits = null
+        // A photo/video session change is not a front/rear lens change.
+        // Retain the zoom selector while CameraX rebinds the same camera.
+        if (resumeZoom == null) {
+            cameraZoomRatio = 1f
+            zoomLimits = null
+        }
         focusPoint = null
         focusRegionSupported = false
         exposureDragging = false
@@ -352,7 +356,9 @@ fun CameraScreen(
                 android.util.Log.d("LocketCamera", "use cases bound after ${SystemClock.elapsedRealtime() - openingStarted}ms")
                 previewView.previewStreamState.observe(lifecycleOwner, streamObserver)
                 zoomLimits = camera.cameraInfo.zoomState.value
-                cameraZoomRatio = zoomLimits?.zoomRatio ?: 1f
+                cameraZoomRatio = resumeZoom?.let { ratio ->
+                    zoomLimits?.let { ratio.coerceIn(it.minZoomRatio, it.maxZoomRatio) }
+                } ?: zoomLimits?.zoomRatio ?: 1f
                 val exposure = camera.cameraInfo.exposureState
                 exposureIndex = exposure.exposureCompensationIndex
                 exposureRange = if (exposure.isExposureCompensationSupported &&
@@ -365,7 +371,12 @@ fun CameraScreen(
                     if (limits != null) {
                         val target = ratio.coerceIn(limits.minZoomRatio, limits.maxZoomRatio)
                         cameraZoomRatio = target
-                        camera.cameraControl.setZoomRatio(target)
+                        val zoomRequest = camera.cameraControl.setZoomRatio(target)
+                        try {
+                            withContext(Dispatchers.IO) { zoomRequest.get(2, TimeUnit.SECONDS) }
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { cameraZoomRatio = camera.cameraInfo.zoomState.value?.zoomRatio ?: target }
+                        if (!active) return@launch
                     }
                     resumeZoom = null
                 }
@@ -1082,7 +1093,7 @@ fun CameraScreen(
 
                     val camera = boundCamera
                     val limits = zoomLimits
-                    if (camera != null && limits != null && limits.maxZoomRatio - limits.minZoomRatio > 0.01f) {
+                    if (limits != null && limits.maxZoomRatio - limits.minZoomRatio > 0.01f) {
                         val presets = remember(limits.minZoomRatio, limits.maxZoomRatio) {
                             cameraQuickZoomRatios(limits.minZoomRatio, limits.maxZoomRatio)
                         }
@@ -1103,7 +1114,9 @@ fun CameraScreen(
                                     val selected = abs(cameraZoomRatio - ratio) < 0.04f
                                     Box(Modifier.size(40.dp, 34.dp).clip(CircleShape)
                                         .background(if (selected) Color(0xFFFFD77C) else Color.Transparent)
-                                        .clickable { requestZoom(camera, ratio) }
+                                        .clickable(enabled = camera != null && (!videoSession || boundVideoSession)) {
+                                            camera?.let { requestZoom(it, ratio) }
+                                        }
                                         .semantics { this.selected = selected },
                                         contentAlignment = Alignment.Center) {
                                         Text(formatCameraZoom(ratio), color = if (selected) Color.Black else Color.White,
@@ -1270,6 +1283,7 @@ fun CameraScreen(
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
                         .clickable(enabled = chromeReady && !holdingShutter && recording == null && !processingVideo && !capturingPhoto) {
+                            resumeZoom = null
                             frontCamera = !frontCamera
                             flashMode = ImageCapture.FLASH_MODE_OFF
                         },
