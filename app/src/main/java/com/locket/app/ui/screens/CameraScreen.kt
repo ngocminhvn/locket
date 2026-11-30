@@ -526,7 +526,7 @@ fun CameraScreen(
             val started = SystemClock.elapsedRealtime()
             if (previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) {
                 capturingPhoto = false
-                Toast.makeText(context, "Camera chưa sẵn sàng, hãy thử lại", Toast.LENGTH_SHORT).show()
+                com.locket.app.ui.components.reportFailure("Camera chưa sẵn sàng, hãy thử lại")
                 return
             }
             var frame: Bitmap? = null
@@ -534,7 +534,7 @@ fun CameraScreen(
             try {
                 frame = previewView.bitmap
                 if (frame == null || !hasPreviewPixels(frame)) {
-                    Toast.makeText(context, "Không lấy được khung camera, hãy thử lại", Toast.LENGTH_SHORT).show()
+                    com.locket.app.ui.components.reportFailure("Không lấy được khung camera, hãy thử lại")
                 } else {
                     result = if (frontCamera && !cameraPreferences.mirror) {
                         Bitmap.createBitmap(frame, 0, 0, frame.width, frame.height,
@@ -549,7 +549,7 @@ fun CameraScreen(
                 }
             } catch (e: Exception) {
                 android.util.Log.w("LocketCamera", "Preview capture failed", e)
-                Toast.makeText(context, "Không thể chụp ảnh, hãy thử lại", Toast.LENGTH_SHORT).show()
+                com.locket.app.ui.components.reportFailure("Không thể chụp ảnh, hãy thử lại")
             } finally {
                 if (frame !== result) frame?.recycle()
                 capturingPhoto = false
@@ -596,14 +596,14 @@ fun CameraScreen(
                         capturedBitmap = result
                     } else {
                         result?.recycle()
-                        if (screenActive) Toast.makeText(context, "Không thể đọc ảnh: ${error?.message ?: "lỗi không xác định"}", Toast.LENGTH_SHORT).show()
+                        if (screenActive) com.locket.app.ui.components.reportFailure("Không thể đọc ảnh: ${error?.message ?: "lỗi không xác định"}")
                     }
                 }
             }
             override fun onError(exception: ImageCaptureException) {
                 mainExecutor.execute {
                     capturingPhoto = false
-                    if (screenActive) Toast.makeText(context, "Lỗi chụp: ${exception.message}", Toast.LENGTH_SHORT).show()
+                    if (screenActive) com.locket.app.ui.components.reportFailure("Lỗi chụp: ${exception.message}")
                 }
             }
         })
@@ -622,7 +622,7 @@ fun CameraScreen(
         if (capture == null) {
             holdingShutter = false
             restorePhotoSession()
-            Toast.makeText(context, "Camera này chưa sẵn sàng quay video", Toast.LENGTH_SHORT).show()
+            com.locket.app.ui.components.reportFailure("Camera này chưa sẵn sàng quay video")
             return
         }
         val file = File.createTempFile("locket-video-", ".mp4", context.cacheDir)
@@ -651,7 +651,7 @@ fun CameraScreen(
                         event.error == VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED
                     if (!screenActive || (event.hasError() && !reachedLimit)) {
                         file.delete()
-                        if (screenActive) Toast.makeText(context, "Không thể quay video (${event.error})", Toast.LENGTH_SHORT).show()
+                        if (screenActive) com.locket.app.ui.components.reportFailure("Không thể quay video (${event.error})")
                     } else {
                         processingVideo = true
                         scope.launch {
@@ -668,7 +668,7 @@ fun CameraScreen(
                                 }
                                 if (thumbnail == null || !screenActive) {
                                     file.delete()
-                                    if (screenActive) Toast.makeText(context, "Không đọc được video", Toast.LENGTH_SHORT).show()
+                                    if (screenActive) com.locket.app.ui.components.reportFailure("Không đọc được video")
                                 } else {
                                     capturedVideo = file
                                     capturedBitmap = thumbnail
@@ -678,7 +678,7 @@ fun CameraScreen(
                                 throw e
                             } catch (e: Exception) {
                                 file.delete()
-                                Toast.makeText(context, "Không đọc được video: ${e.message}", Toast.LENGTH_SHORT).show()
+                                com.locket.app.ui.components.reportFailure("Không đọc được video: ${e.message}")
                             } finally { processingVideo = false }
                         }
                     }
@@ -688,7 +688,7 @@ fun CameraScreen(
             file.delete()
             holdingShutter = false
             restorePhotoSession()
-            Toast.makeText(context, "Lỗi quay video: ${e.message}", Toast.LENGTH_SHORT).show()
+            com.locket.app.ui.components.reportFailure("Lỗi quay video: ${e.message}")
         }
     }
 
@@ -796,7 +796,7 @@ fun CameraScreen(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (screenActive) Toast.makeText(context, e.message ?: "Không đọc được tệp", Toast.LENGTH_LONG).show()
+                    if (screenActive) com.locket.app.ui.components.reportFailure(e.message ?: "Không đọc được tệp")
                 } finally {
                     imported?.delete()
                     processingVideo = false
@@ -914,10 +914,10 @@ fun CameraScreen(
                                 clearCapture()
                                 viewModel.setReplyToFriend(null)
                                 Toast.makeText(context, "Đã thêm vào hàng đợi gửi", Toast.LENGTH_SHORT).show()
-                            } else Toast.makeText(context, "Hàng đợi đầy hoặc chưa đăng nhập", Toast.LENGTH_SHORT).show()
+                            } else com.locket.app.ui.components.reportFailure("Hàng đợi đầy hoặc chưa đăng nhập")
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                         catch (e: Exception) {
-                            Toast.makeText(context, e.message ?: "Không lưu được hàng đợi", Toast.LENGTH_LONG).show()
+                            com.locket.app.ui.components.reportFailure(e.message ?: "Không lưu được hàng đợi")
                         } finally { persistingUpload = false }
                     }
                 }
@@ -1156,7 +1156,7 @@ fun CameraScreen(
                         }
                     }
                     cameraError?.let { error ->
-                        Text(error, color = Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+                        com.locket.app.ui.components.FailureDetails(error, color = Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp))
                     }
                 } else {
                     Box(
