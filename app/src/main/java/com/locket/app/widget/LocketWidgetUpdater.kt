@@ -167,7 +167,8 @@ object LocketWidgetUpdater {
                 result.getOrNull() ?: if (selection.isEmpty()) local else null
             } else local
             val named = latest?.let { moment ->
-                friends[moment.userUid]?.let { f ->
+                if (moment.userUid == owner) moment.copy(userName = session.currentUser.displayName.ifBlank { session.currentUser.username }.ifBlank { moment.userName })
+                else friends[moment.userUid]?.let { f ->
                     moment.copy(userName = f.displayName.ifBlank { f.username }.ifBlank { moment.userName })
                 } ?: moment
             }
@@ -176,7 +177,7 @@ object LocketWidgetUpdater {
             val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 150).takeIf { it > 0 } ?: 150
             val side = minOf(width, height)
             val scale = side / 150f
-            val avatarUrl = named?.let { friends[it.userUid]?.avatarUrl.orEmpty().ifBlank { it.userAvatarUrl } }.orEmpty()
+            val avatarUrl = named?.let { if (it.userUid == owner) session.currentUser.profilePictureUrl.ifBlank { it.userAvatarUrl } else friends[it.userUid]?.avatarUrl.orEmpty().ifBlank { it.userAvatarUrl } }.orEmpty()
             val countKey = "widget_new_count:$selection"
             val cachedCount = session.readAux(owner, countKey)
                 ?.takeIf { it.substringBefore(':') == checkedAt.toString() }

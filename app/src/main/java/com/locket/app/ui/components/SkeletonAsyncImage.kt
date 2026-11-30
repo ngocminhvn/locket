@@ -104,7 +104,7 @@ internal fun AvatarAsyncImage(
     name: String = contentDescription.orEmpty()
 ) {
     val initials = remember(name) { AvatarFallback.initials(name) }
-    val fallback = remember(initials) { AvatarFallback.bitmap(name).asImageBitmap() }
+    val fallback = remember(initials) { AvatarFallback.bitmap(name, 128).asImageBitmap() }
     Box(modifier) {
         Image(fallback, contentDescription, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         if (model.isNotBlank()) {

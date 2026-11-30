@@ -97,7 +97,7 @@ fun HistoryScreen(
             }
             friends.distinctBy { it.uid }.forEach { friend ->
                 decodeBirthday(sharedBirthdays[friend.uid])?.let {
-                    add(CalendarBirthday(friend.displayName, friend.avatarUrl, it))
+                    add(CalendarBirthday(friend.displayName.ifBlank { friend.username }, friend.avatarUrl, it))
                 }
             }
         }.groupBy { it.date.monthValue }
@@ -390,11 +390,10 @@ private fun CalendarBirthdayBadge(people: List<CalendarBirthday>, compact: Boole
             .border(1.5.dp, Color(0xFFFFDE83), birthdayBadgeShape)
             .clickable(onClickLabel = "Xem sinh nhật") { expanded = true }, contentAlignment = Alignment.Center) {
             if (first.own) Text("🎂", fontSize = if (compact) 12.sp else 20.sp)
-            else if (first.avatar.isNotBlank()) SkeletonAsyncImage(
-                rememberCalendarPhotoRequest(first.avatar), "Sinh nhật của ${first.name}",
-                Modifier.fillMaxSize().padding(2.dp).clip(birthdayBadgeShape), contentScale = ContentScale.Crop
+            else com.locket.app.ui.components.AvatarAsyncImage(
+                first.avatar, "Sinh nhật của ${first.name}",
+                Modifier.fillMaxSize().padding(2.dp).clip(birthdayBadgeShape), name = first.name
             )
-            else Text(first.name.trim().take(2).uppercase(), color = Color.White, fontSize = if (compact) 9.sp else 12.sp)
         }
         if (people.size > 1) Text("+${people.size - 1}", color = Color(0xFF251E16), fontSize = 9.sp,
             fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomEnd)
@@ -404,9 +403,9 @@ private fun CalendarBirthdayBadge(people: List<CalendarBirthday>, compact: Boole
                 DropdownMenuItem(
                     text = { Text(if (person.own) "Sinh nhật của bạn!" else "Sinh nhật của ${person.name}!") },
                     leadingIcon = {
-                        if (!person.own && person.avatar.isNotBlank()) SkeletonAsyncImage(
-                            rememberCalendarPhotoRequest(person.avatar), null, Modifier.size(28.dp).clip(CircleShape),
-                            contentScale = ContentScale.Crop
+                        if (!person.own) com.locket.app.ui.components.AvatarAsyncImage(
+                            person.avatar, null, Modifier.size(28.dp).clip(CircleShape),
+                            name = person.name
                         ) else Text("🎂")
                     },
                     onClick = { expanded = false }

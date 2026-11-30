@@ -85,9 +85,13 @@ private fun FilterFriendRow(friend: Friend?, selected: Boolean, onClick: () -> U
     Row(Modifier.fillMaxWidth().heightIn(min = 55.dp).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF50504D)), contentAlignment = Alignment.Center) {
-            if (friend != null)
-                AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username })
-            else Icon(Icons.Default.People, null, tint = Color.LightGray, modifier = Modifier.size(20.dp))
+            if (friend != null) {
+                val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? com.locket.app.LocketApplication
+                val own = app?.sessionManager?.currentUser?.takeIf { it.uid == friend.uid }
+                val name = own?.let { it.displayName.ifBlank { it.username } }
+                    ?: friend.displayName.ifBlank { friend.username }
+                AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = name)
+            } else Icon(Icons.Default.People, null, tint = Color.LightGray, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))
         Text(friend?.displayName?.ifBlank { friend.username } ?: "Tất cả bạn bè", color = Color.White,

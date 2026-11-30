@@ -398,7 +398,7 @@ fun ChatDetailScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
-                                                    ChatAvatar(ownerAvatar, 24, ownerName)
+                                                    ChatAvatar(ownerAvatar, 24, if (ownerUid == myUid) currentUser.displayName.ifBlank { currentUser.username } else ownerName)
                                                     Text(
                                                         text = ownerName,
                                                         color = Color.White,

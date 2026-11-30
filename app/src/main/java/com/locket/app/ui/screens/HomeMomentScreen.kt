@@ -282,7 +282,7 @@ fun HomeMomentScreen(
                             .background(LocketAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(), name = currentMoment.userName)
+                        AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(), name = if (currentMoment.userUid == currentUser.uid) currentUser.displayName.ifBlank { currentUser.username } else currentMoment.userName)
                     }
 
                     Text(
