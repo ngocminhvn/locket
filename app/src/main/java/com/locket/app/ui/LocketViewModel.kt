@@ -230,7 +230,7 @@ class LocketViewModel(
 
     // Independent cursor: calendar queries own posts only and never advance
     // the friends-feed pagination cursor.
-    fun loadOwnHistory(verifyRecent: Boolean = false) {
+    fun loadOwnHistory(verifyRecent: Boolean = false, prefetch: Boolean = true) {
         if (!_isLoggedIn.value || _ownHistoryLoading.value ||
             (if (verifyRecent) !serverOwnHasMore else !_ownHistoryHasMore.value)) return
         _ownHistoryLoading.value = true
@@ -252,7 +252,7 @@ class LocketViewModel(
                     }
                     mergeMoments(account, own, outdated = outdated)
                     if (!activeAccount(account)) return@track
-                    prefetchThumbnails(own.take(8).map { it.thumbnailUrl })
+                    if (prefetch) prefetchThumbnails(own.take(8).map { it.thumbnailUrl })
                     val next = page.nextPageToken
                     if (next != null && next == ownHistoryCursor) error("Máy chủ trả lại cùng con trỏ")
                     ownHistoryCursor = next
