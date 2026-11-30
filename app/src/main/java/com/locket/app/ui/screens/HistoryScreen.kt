@@ -238,8 +238,7 @@ fun HistoryScreen(
             if (historyError != null) {
                 item(key = "history-error") {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        com.locket.app.ui.components.FailureDetails(historyError.orEmpty(), color = LocketRed, fontSize = 13.sp)
-                        TextButton(onClick = { viewModel.loadOwnHistory() }) { Text("Thử lại", color = LocketYellow) }
+                        com.locket.app.ui.components.FailureDetails(historyError.orEmpty(), color = LocketRed, fontSize = 13.sp, onRetry = { viewModel.loadOwnHistory() })
                     }
                 }
             }
@@ -430,7 +429,7 @@ private fun RewindOptionsDialog(
                     Text("2,0×", style = MaterialTheme.typography.labelSmall)
                 }
                 when {
-                    error != null -> com.locket.app.ui.components.FailureDetails(error, color = MaterialTheme.colorScheme.error)
+                    error != null -> com.locket.app.ui.components.FailureDetails(error, color = MaterialTheme.colorScheme.error, onRetry = onRetry)
                     moments == null -> Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(22.dp))
@@ -439,7 +438,7 @@ private fun RewindOptionsDialog(
                     count == 0 -> Text("Không có Locket phù hợp trong tháng này.")
                     else -> Text("$count Locket", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (error != null || moments?.isEmpty() == true) TextButton(onClick = onRetry) { Text("Thử lại") }
+                if (error == null && moments?.isEmpty() == true) TextButton(onClick = onRetry) { Text("Thử lại") }
             }
         },
         confirmButton = {
