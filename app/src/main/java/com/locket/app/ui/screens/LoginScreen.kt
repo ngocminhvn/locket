@@ -49,6 +49,68 @@ fun LoginScreen(
     var tokenInput by remember { mutableStateOf("") }
 
     var isLoading by remember { mutableStateOf(false) }
+    var loginActive by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) { onDispose { loginActive = false; com.locket.app.ui.components.clearReportedFailures() } }
+
+    fun continueLogin() {
+        if (!loginActive || isLoading) return
+        if (showTokenInput) {
+            viewModel.loginWithDirectToken(tokenInput.trim(), "user_me") {
+                Toast.makeText(context, "Đăng nhập thành công!", Toast.LENGTH_SHORT).show()
+                onLoginSuccess()
+            }
+        } else if (step == 1) {
+            if (!isPhoneMode) {
+                step = 2
+            } else {
+                isLoading = true
+                viewModel.sendPhoneOtp(
+                    phone = phoneInput.trim(),
+                    onSuccess = {
+                        isLoading = false
+                        step = 2
+                        Toast.makeText(context, "Đã gửi mã xác thực tới $phoneInput", Toast.LENGTH_SHORT).show()
+                    },
+                    onError = { err ->
+                        isLoading = false
+                        com.locket.app.ui.components.reportFailure("Lỗi gửi mã: $err", onRetry = { if (loginActive && !isLoading) continueLogin() })
+                    }
+                )
+            }
+        } else {
+            // Step 2: Call real Locket API
+            isLoading = true
+            if (!isPhoneMode) {
+                viewModel.loginWithEmail(
+                    email = emailInput.trim(),
+                    pass = passwordInput,
+                    onSuccess = {
+                        isLoading = false
+                        Toast.makeText(context, "Đăng nhập thành công! 💛", Toast.LENGTH_SHORT).show()
+                        onLoginSuccess()
+                    },
+                    onError = { err ->
+                        isLoading = false
+                        com.locket.app.ui.components.reportFailure("Lỗi đăng nhập: $err", onRetry = { if (loginActive && !isLoading) continueLogin() })
+                    }
+                )
+            } else {
+                viewModel.verifyPhoneOtp(
+                    phone = phoneInput.trim(),
+                    code = otpInput.trim(),
+                    onSuccess = {
+                        isLoading = false
+                        Toast.makeText(context, "Đăng nhập thành công! 💛", Toast.LENGTH_SHORT).show()
+                        onLoginSuccess()
+                    },
+                    onError = { err ->
+                        isLoading = false
+                        com.locket.app.ui.components.reportFailure("Lỗi OTP: $err", onRetry = { if (loginActive && !isLoading) continueLogin() })
+                    }
+                )
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -272,64 +334,7 @@ fun LoginScreen(
             }
 
             Button(
-                onClick = {
-                    if (showTokenInput) {
-                        viewModel.loginWithDirectToken(tokenInput.trim(), "user_me") {
-                            Toast.makeText(context, "Đăng nhập thành công!", Toast.LENGTH_SHORT).show()
-                            onLoginSuccess()
-                        }
-                    } else if (step == 1) {
-                        if (!isPhoneMode) {
-                            step = 2
-                        } else {
-                            isLoading = true
-                            viewModel.sendPhoneOtp(
-                                phone = phoneInput.trim(),
-                                onSuccess = {
-                                    isLoading = false
-                                    step = 2
-                                    Toast.makeText(context, "Đã gửi mã xác thực tới $phoneInput", Toast.LENGTH_SHORT).show()
-                                },
-                                onError = { err ->
-                                    isLoading = false
-                                    com.locket.app.ui.components.reportFailure("Lỗi gửi mã: $err")
-                                }
-                            )
-                        }
-                    } else {
-                        // Step 2: Call real Locket API
-                        isLoading = true
-                        if (!isPhoneMode) {
-                            viewModel.loginWithEmail(
-                                email = emailInput.trim(),
-                                pass = passwordInput,
-                                onSuccess = {
-                                    isLoading = false
-                                    Toast.makeText(context, "Đăng nhập thành công! 💛", Toast.LENGTH_SHORT).show()
-                                    onLoginSuccess()
-                                },
-                                onError = { err ->
-                                    isLoading = false
-                                    com.locket.app.ui.components.reportFailure("Lỗi đăng nhập: $err")
-                                }
-                            )
-                        } else {
-                            viewModel.verifyPhoneOtp(
-                                phone = phoneInput.trim(),
-                                code = otpInput.trim(),
-                                onSuccess = {
-                                    isLoading = false
-                                    Toast.makeText(context, "Đăng nhập thành công! 💛", Toast.LENGTH_SHORT).show()
-                                    onLoginSuccess()
-                                },
-                                onError = { err ->
-                                    isLoading = false
-                                    com.locket.app.ui.components.reportFailure("Lỗi OTP: $err")
-                                }
-                            )
-                        }
-                    }
-                },
+                onClick = { continueLogin() },
                 enabled = isValid && !isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
