@@ -148,7 +148,8 @@ internal fun GroupsBrowseDialog(
     var editNameOpen by remember(owner, id) { mutableStateOf(false) }
     var memberMenuUid by remember(owner, id) { mutableStateOf<String?>(null) }
     var showEmojiSheet by remember { mutableStateOf(false) }
-    var mutedOverride by remember(owner, id) { mutableStateOf<Boolean?>(null) }
+    var muteError by remember(owner, id) { mutableStateOf<String?>(null) }
+    var mutePending by remember(owner, id) { mutableStateOf(false) }
     var cursor by remember(owner, id) { mutableStateOf<Long?>(null) }
 
     val group = groups.firstOrNull { it.string("id") == id }
@@ -748,7 +749,7 @@ internal fun GroupsBrowseDialog(
     if (screen == "info" && group != null) {
         val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val serverMuted = group.bool("muted") ?: false
-        val isMuted = mutedOverride ?: serverMuted
+        val isMuted = serverMuted
 
         ModalBottomSheet(
             onDismissRequest = { back() },
@@ -919,17 +920,35 @@ internal fun GroupsBrowseDialog(
                             )
                             Switch(
                                 checked = isMuted,
+                                enabled = !busy && !mutePending && id != null,
                                 onCheckedChange = { next ->
                                     val active = id ?: return@Switch
-                                    mutedOverride = next
-                                    write(
-                                        "groupChatOp",
-                                        JsonObject().apply {
-                                            addProperty("type", "mute")
-                                            addProperty("group_id", active)
-                                            addProperty("muted", next)
+                                    if (busy || mutePending) return@Switch
+                                    muteError = null
+                                    mutePending = true
+                                    busy = true
+                                    scope.launch {
+                                        try {
+                                            api.groupCall("groupChatOp", JsonObject().apply {
+                                                addProperty("type", "mute")
+                                                addProperty("group_id", active)
+                                                addProperty("muted", next)
+                                            }, owner).onSuccess {
+                                                if (id == active) {
+                                                    groups = groups.map { row ->
+                                                        if (row.string("id") == active) row.deepCopy().apply { addProperty("muted", next) } else row
+                                                    }
+                                                }
+                                            }.onFailure { failure ->
+                                                muteError = failure.message ?: "Không đổi được thông báo nhóm"
+                                            }
+                                            // Reconcile even on failure (the response might have been lost).
+                                            revision++
+                                        } finally {
+                                            mutePending = false
+                                            busy = false
                                         }
-                                    )
+                                    }
                                 },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
@@ -939,6 +958,14 @@ internal fun GroupsBrowseDialog(
                                     uncheckedBorderColor = Color.Transparent
                                 )
                             )
+                        }
+                        if (mutePending) {
+                            Text("Đang cập nhật…", color = Color(0xFF8E8E93), fontSize = 12.sp,
+                                modifier = Modifier.padding(start = 38.dp, bottom = 6.dp))
+                        }
+                        muteError?.let { reason ->
+                            Text(reason, color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
+                                modifier = Modifier.padding(start = 38.dp, bottom = 6.dp))
                         }
                         Row(
                             modifier = Modifier
