@@ -58,6 +58,9 @@ class LocketCache(
         if (isActive(account)) dao.deleteMomentsByOwner(owner)
     }
 
+    internal fun observeOwnMomentCount(owner: String): Flow<Int?> =
+        dao.observeOwnMomentCount(owner).map { count -> if (isActive(owner)) count else null }.distinctUntilChanged()
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal fun observeOwnStreak(owner: String, today: java.time.LocalDate, zone: java.time.ZoneId): Flow<Int> =
         db.invalidationTracker.createFlow("moments").mapLatest {
