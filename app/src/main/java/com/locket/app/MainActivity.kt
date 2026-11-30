@@ -320,6 +320,8 @@ class MainActivity : ComponentActivity() {
                             }
                             val profile by viewModel.currentUser.collectAsState()
                             val friends by viewModel.friends.collectAsState()
+                            var rollcallOpen by remember(profile.uid) { mutableStateOf(false) }
+                            if (rollcallOpen) RollcallBrowseDialog(viewModel, profile.uid, friends) { rollcallOpen = false }
                             val selectedFriend by viewModel.selectedFriend.collectAsState()
                             LaunchedEffect(pager.currentPage) {
                                 if (pager.currentPage != 1) homeFilterOpen = false
@@ -384,7 +386,7 @@ class MainActivity : ComponentActivity() {
                                                     if (isGrid) returnToViewedMoment() else openPhotoGrid()
                                                 }
                                             } } else null,
-                                            onSpeakerClick = { if (!pager.isScrollInProgress) viewModel.syncAllData() },
+                                            onSpeakerClick = { if (!pager.isScrollInProgress && profile.uid.isNotBlank()) rollcallOpen = true },
                                             onTitleClick = { if (!pager.isScrollInProgress) {
                                                 if (isGrid || homeVerticalProgress >= 0.999f) {
                                                     if (feedChrome) homeFilterOpen = !homeFilterOpen else showFriendsModal = true
