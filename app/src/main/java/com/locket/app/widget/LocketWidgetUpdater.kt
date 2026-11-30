@@ -47,12 +47,25 @@ object LocketWidgetUpdater {
         }
     }
 
+    internal const val EXTRA_WIDGET_ID = "locket_widget_id"
+    internal const val EXTRA_WIDGET_MOMENT = "locket_widget_moment_id"
+    internal const val EXTRA_WIDGET_OWNER = "locket_widget_owner"
     private const val CHECKED_AT = "widget_checked_at_ms"
     private val gson = com.google.gson.Gson()
     private const val RECONCILE_MS = 24 * 60 * 60 * 1000L
     private const val OVERLAP_MS = 60 * 60 * 1000L
     private const val MAX_TRACKED = 2_000
     private const val BADGE_RECHECK_MS = 30 * 60 * 1000L
+
+    // Read only locally persisted widget data, not a caller-supplied Moment.
+    internal fun displayedMoment(context: Context, owner: String, widgetId: Int, expectedId: String?): Moment? {
+        val session = (context.applicationContext as com.locket.app.LocketApplication).sessionManager
+        if (!session.isLoggedIn || owner.isBlank() || session.currentUser.uid != owner ||
+            widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || expectedId.isNullOrBlank()) return null
+        return session.readAux(owner, "widget_displayed_moment:$widgetId")?.let { raw ->
+            runCatching { gson.fromJson(raw, Moment::class.java) }.getOrNull()
+        }?.takeIf { it.id == expectedId && it.thumbnailUrl.isNotBlank() }
+    }
 
     private data class CountState(val checkedAt: Long, val fullAt: Long, val scannedAt: Long, val posts: Map<String, Long>)
 
@@ -226,7 +239,7 @@ object LocketWidgetUpdater {
             // Only skip successful scheduled renders. Explicit UI/configuration updates
             // still render, and missing images are retried on the next refresh.
             val renderKey = "widget_render:$id"
-            val signature = gson.toJson(listOf("v7-widget-edge-controls", selection, named?.id, named?.thumbnailUrl, named?.userName,
+            val signature = gson.toJson(listOf("v8-widget-target-moment", selection, named?.id, named?.thumbnailUrl, named?.userName,
                 named?.caption, named?.overlaysJson, avatarUrl, newCount, side,
                 com.locket.app.ui.screens.AppearancePrefs.frame(context),
                 WidgetFrameRenderer.settings(context),
@@ -239,11 +252,13 @@ object LocketWidgetUpdater {
                 session.readAux(owner, "widget_friend:$id").orEmpty() == selection &&
                 session.readAux(owner, renderKey) == signature) continue
             // Always bind the manual refresh action, including widgets upgraded from old renders.
-            val (views, complete) = buildViews(context, named, scale, side, avatarUrl, newCount, network)
+            val (views, complete) = buildViews(context, named, scale, side, avatarUrl, newCount, network, id, owner)
             if (session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty() != owner ||
                 (active() && session.readAux(owner, CHECKED_AT) != checkedAt.toString()) ||
                 session.readAux(owner, "widget_friend:$id").orEmpty() != selection ||
                 id !in manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java))) continue
+            // Persist the exact rendered row before exposing its click action.
+            if (active()) session.writeAux(owner, "widget_displayed_moment:$id", named?.let { gson.toJson(it) })
             synchronized(refreshViewLock) {
                 bindRefreshState(views)
                 manager.updateAppWidget(id, views)
@@ -259,7 +274,7 @@ object LocketWidgetUpdater {
         success
     }
 
-    private suspend fun buildViews(context: Context, latest: Moment?, scale: Float, width: Int, avatarUrl: String, newCount: Int, network: Boolean): Pair<RemoteViews, Boolean> {
+    private suspend fun buildViews(context: Context, latest: Moment?, scale: Float, width: Int, avatarUrl: String, newCount: Int, network: Boolean, widgetId: Int, owner: String): Pair<RemoteViews, Boolean> {
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
         // Keep the photo square inside non-square launcher cells on Android 12+.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -290,10 +305,13 @@ object LocketWidgetUpdater {
         // Bam widget -> mo app dung man Home
         val intent = Intent(context, MainActivity::class.java).apply {
             putExtra("open_home", true)
+            putExtra(EXTRA_WIDGET_ID, widgetId)
+            putExtra(EXTRA_WIDGET_MOMENT, latest?.id)
+            putExtra(EXTRA_WIDGET_OWNER, owner)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
-            context, 0, intent,
+            context, widgetId, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
