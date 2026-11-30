@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.ui.components.AvatarAsyncImage
+import com.locket.app.ui.components.GroupAvatar
 import com.locket.app.model.Friend
 import com.locket.app.model.LinkCaption
 import kotlinx.coroutines.CancellationException
@@ -87,6 +88,8 @@ import java.text.SimpleDateFormat
 import kotlinx.coroutines.flow.first
 import java.util.Date
 import java.util.Locale
+
+internal data class MomentRecipientGroup(val id: String, val name: String, val imageUrl: String?, val memberUids: List<String>)
 
 internal class MomentReviewSlots(
     val editingCaption: Boolean,
@@ -109,6 +112,7 @@ internal fun rememberMomentReviewSlots(
     preparedThumbnail: Deferred<ByteArray>? = null,
     videoFile: File?,
     friends: List<Friend>,
+    groups: List<MomentRecipientGroup>,
     selfUid: String,
     selfAvatarUrl: String,
     selfAvatarName: String,
@@ -116,7 +120,7 @@ internal fun rememberMomentReviewSlots(
     streak: Int,
     isPosting: Boolean,
     onCancel: () -> Unit,
-    onSend: (String, List<String>, String, Boolean, String) -> Unit
+    onSend: (String, List<String>, String, Boolean, String, String?) -> Unit
 ): MomentReviewSlots {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -125,6 +129,8 @@ internal fun rememberMomentReviewSlots(
     }
     var sendAll by remember(bitmap, selfUid) { mutableStateOf(replyToFriend == null) }
     var selfOnly by remember(bitmap, selfUid) { mutableStateOf(false) }
+    var selectedGroupId by remember(bitmap, selfUid) { mutableStateOf<String?>(null) }
+    val friendsByUid = remember(friends) { friends.associateBy { it.uid } }
     var selected by remember(bitmap, selfUid) { mutableStateOf(listOfNotNull(replyToFriend?.uid).filter { it != selfUid }.toSet()) }
     var text by remember(bitmap) { mutableStateOf("") }
     var location by remember(bitmap) { mutableStateOf("") }
@@ -546,17 +552,17 @@ internal fun rememberMomentReviewSlots(
                 IconButton(onClick = onCancel, enabled = !isPosting && !saving, modifier = Modifier.size(56.dp)) {
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
-                val canSend = !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty()))
+                val canSend = !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
                 Box(Modifier.size(98.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
                     .clickable(enabled = canSend) {
                         val recipients = when {
-                            selfOnly -> emptyList()
+                            selfOnly || selectedGroupId != null -> emptyList()
                             sendAll -> emptyList()
                             else -> selected.toList()
                         }
                         onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
-                            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid)
+                            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, selectedGroupId)
                     },
                     contentAlignment = Alignment.Center) {
                     if (isPosting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
@@ -582,22 +588,37 @@ internal fun rememberMomentReviewSlots(
                     RecipientAvatar("Tất cả", "", sendAll, true, !isPosting, itemWidth) {
                         sendAll = true
                         selfOnly = false
+                        selectedGroupId = null
                         selected = emptySet()
+                    }
+                }
+                items(groups, key = { "group:${it.id}" }) { group ->
+                    RecipientAvatar(group.name, "", selectedGroupId == group.id, false, !isPosting, itemWidth,
+                        groupContent = {
+                            GroupAvatar(group.imageUrl, group.memberUids, friendsByUid, selfUid, Modifier.fillMaxSize())
+                        }) {
+                        val next = if (selectedGroupId == group.id) null else group.id
+                        sendAll = false
+                        selfOnly = false
+                        selected = emptySet()
+                        selectedGroupId = next
                     }
                 }
                 if (selfUid.isNotBlank()) item(key = "self-recipient") {
                     RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth, avatarName = selfAvatarName) {
                         sendAll = false
                         selfOnly = true
+                        selectedGroupId = null
                         selected = emptySet()
                     }
                 }
                 items(recipientFriends, key = { it.uid }) { friend ->
                     RecipientAvatar(friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } },
                         friend.avatarUrl, !sendAll && !selfOnly && friend.uid in selected, false, !isPosting, itemWidth) {
-                        if (sendAll || selfOnly) {
+                        if (sendAll || selfOnly || selectedGroupId != null) {
                             sendAll = false
                             selfOnly = false
+                            selectedGroupId = null
                             selected = setOf(friend.uid)
                         } else selected = if (friend.uid in selected) selected - friend.uid else selected + friend.uid
                     }
@@ -841,9 +862,10 @@ private fun ReviewRatingSelector(rating: Float, enabled: Boolean, onRatingChange
 @Composable
 private fun RecipientAvatar(
     name: String, avatar: String, selected: Boolean, all: Boolean, enabled: Boolean,
-    itemWidth: androidx.compose.ui.unit.Dp, avatarName: String = name, onClick: () -> Unit
+    itemWidth: androidx.compose.ui.unit.Dp, avatarName: String = name,
+    groupContent: (@Composable () -> Unit)? = null, onClick: () -> Unit
 ) {
-    val shortName = if (all) name else name.trim().substringBefore(' ')
+    val shortName = if (all || groupContent != null) name else name.trim().substringBefore(' ')
     // Warm, pale selection highlight and neutral translucent surfaces like the reference.
     val selectionColor = Color(0xFFFFDF8B)
     Column(Modifier.width(itemWidth).semantics { contentDescription = name }.clickable(enabled = enabled, onClick = onClick),
@@ -854,7 +876,8 @@ private fun RecipientAvatar(
                     if (selected) selectionColor else Color.White.copy(alpha = 0.20f), CircleShape)
                 .padding(if (selected) 4.dp else 3.dp)
                 .clip(CircleShape).background(Color.White.copy(alpha = if (selected) 0.25f else 0.12f)), contentAlignment = Alignment.Center) {
-                if (!all) AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = avatarName)
+                if (groupContent != null) groupContent()
+                else if (!all) AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = avatarName)
                 else Icon(Icons.Default.People, null, tint = Color.White,
                     modifier = Modifier.size(if (selected) 18.dp else 16.dp))
             }
