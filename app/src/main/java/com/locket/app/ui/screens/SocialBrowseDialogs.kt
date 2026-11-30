@@ -209,7 +209,7 @@ internal fun GroupsBrowseDialog(
         scope.launch {
             try {
                 api.groupCall("groupChatOp", JsonObject().apply {
-                    addProperty("type", "mute")
+                    addProperty("type", "toggleMute")
                     addProperty("group_id", active)
                     addProperty("muted", next)
                 }, owner).onSuccess {
