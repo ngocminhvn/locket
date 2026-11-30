@@ -85,6 +85,7 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
     }?.let { "Tháng ${it.monthValue} ${it.dayOfMonth}" }
     GeneralRow(Icons.Default.Cake, "Edit birthday", shown(birthdayLabel)) { open("birthday") }
     if (readError != null) {
+        com.locket.app.ui.components.FailureDetails(readError.orEmpty())
         TextButton(onClick = { scope.launch { refresh() } }, enabled = !loading) { Text("Tải lại thông tin", color = LocketYellow) }
     }
 
