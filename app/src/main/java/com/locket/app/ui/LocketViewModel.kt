@@ -1759,11 +1759,11 @@ class LocketViewModel(
                         _pendingChat.update { pending -> pending.map {
                             if (it.token == retry.token) it.copy(failed = true) else it
                         } }
+                        com.locket.app.ui.components.reportFailure("Chưa xác minh được lịch sử tin nhắn trước khi gửi lại.",
+                            "Gửi lại tin nhắn thất bại", onRetry = { if (activeAccount(account)) retryChatMessage(token) })
                     }
                     if (ready && activeAccount(account) && _pendingChat.value.any { it.token == retry.token }) {
-                        submitChat(account, retry, null, null, {}, { detail ->
-                            com.locket.app.ui.components.reportFailure(detail, "Gửi lại tin nhắn thất bại")
-                        })
+                        submitChat(account, retry, null, null, {}, {})
                     }
                 }
                 return
@@ -1813,7 +1813,12 @@ class LocketViewModel(
                     } else refreshConversations()
                 } else {
                     _pendingChat.update { rows -> rows.map { if (it.token == token) it.copy(failed = true, acknowledged = false) else it } }
-                    onError(res.exceptionOrNull()?.message ?: "Lỗi gửi tin nhắn")
+                    val detail = res.exceptionOrNull()?.message ?: "Lỗi gửi tin nhắn"
+                    if (momentUid == null && _pendingChat.value.any { it.token == token && it.failed }) {
+                        com.locket.app.ui.components.reportFailure(detail, "Gửi tin nhắn thất bại",
+                            onRetry = { if (activeAccount(account)) retryChatMessage(token) })
+                    }
+                    onError(detail)
                 }
             } finally {
                 if (replyKey != null) _sendingMomentReplies.update { it - replyKey }
