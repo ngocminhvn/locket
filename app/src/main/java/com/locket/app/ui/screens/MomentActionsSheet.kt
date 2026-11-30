@@ -58,8 +58,21 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val video = !moment.videoUrl.isNullOrBlank()
-    val mime = if (video) "video/mp4" else "image/jpeg"
-    val filename = "Locket_${moment.timestampSeconds}.${if (video) "mp4" else "jpg"}"
+    // Storage paths carry the original format; do not label PNG/WebP bytes as JPEG.
+    val extension = if (video) "mp4" else when (
+        Uri.parse(moment.thumbnailUrl).lastPathSegment?.substringAfterLast('.')?.lowercase(java.util.Locale.ROOT)
+    ) {
+        "webp" -> "webp"
+        "png" -> "png"
+        else -> "jpg"
+    }
+    val mime = when (extension) {
+        "mp4" -> "video/mp4"
+        "webp" -> "image/webp"
+        "png" -> "image/png"
+        else -> "image/jpeg"
+    }
+    val filename = "Locket_${moment.timestampSeconds}.$extension"
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<File?>(null) }
