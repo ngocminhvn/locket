@@ -46,7 +46,7 @@ internal fun BirthdayEditDialog(existing: Int?, viewModel: LocketViewModel, onDi
                         }
                     }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
