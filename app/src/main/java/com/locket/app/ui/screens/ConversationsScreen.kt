@@ -1,6 +1,5 @@
 package com.locket.app.ui.screens
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,14 +49,12 @@ fun ConversationsScreen(
     sharedNewChatOpen: Boolean? = null,
     onSharedNewChatChange: (Boolean) -> Unit = {}
 ) {
-    val context = LocalContext.current
     val liveConversations by viewModel.conversations.collectAsState()
     val friends by viewModel.friends.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
 
     var localNewChatOpen by remember { mutableStateOf(false) }
     var selectedGroupId by remember(currentUser.uid) { mutableStateOf<String?>(null) }
-    var createGroupOpen by remember(currentUser.uid) { mutableStateOf(false) }
     var groupRows by remember(currentUser.uid) { mutableStateOf<List<JsonObject>>(emptyList()) }
     var groupRefreshTick by remember(currentUser.uid) { mutableIntStateOf(0) }
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen
@@ -339,41 +335,22 @@ fun ConversationsScreen(
             )
         }
 
-        if (selectedGroupId != null || createGroupOpen) {
+        if (selectedGroupId != null || showNewChatDialog) {
             GroupsBrowseDialog(
                 viewModel = viewModel,
                 owner = currentUser.uid,
                 friends = friends,
-                startCreate = createGroupOpen,
-                initialGroupId = selectedGroupId
+                startCreate = showNewChatDialog,
+                initialGroupId = selectedGroupId,
+                onOpenDirectChat = { friend ->
+                    setNewChatOpen(false)
+                    onOpenChatDetail(friend)
+                }
             ) {
                 selectedGroupId = null
-                createGroupOpen = false
+                setNewChatOpen(false)
                 groupRefreshTick++
             }
-        }
-
-        // New Chat Dialog
-        if (showNewChatDialog) {
-            NewChatDialog(
-                friends = friends,
-                onCreateGroup = { setNewChatOpen(false); createGroupOpen = true },
-                onSendMessage = { receiverUid, msg ->
-                    // Chi bao "da gui" khi server tra 200; loi thi bao loi that.
-                    viewModel.sendChatMessage(
-                        receiverUid = receiverUid,
-                        message = msg,
-                        onSuccess = {
-                            Toast.makeText(context, "Đã gửi tin nhắn!", Toast.LENGTH_SHORT).show()
-                            setNewChatOpen(false)
-                        },
-                        onError = { err ->
-                            Toast.makeText(context, "Lỗi: $err", Toast.LENGTH_LONG).show()
-                        }
-                    )
-                },
-                onDismiss = { setNewChatOpen(false) }
-            )
         }
     }
 }
@@ -423,64 +400,3 @@ private fun formatRelativeTimestamp(timestamp: Long?, fallback: String): String 
     }
 }
 
-@Composable
-private fun NewChatDialog(
-    friends: List<Friend>,
-    onCreateGroup: () -> Unit,
-    onSendMessage: (String, String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var selectedFriend by remember { mutableStateOf<Friend?>(friends.firstOrNull()) }
-    var message by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = LocketModalBg,
-        title = { Text("Gửi tin nhắn mới", color = Color.White, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(onClick = onCreateGroup, modifier = Modifier.fillMaxWidth()) { Text("＋ Nhóm mới", color = LocketYellow, fontWeight = FontWeight.Bold) }
-                Text("Chọn bạn bè:", color = LocketTextDim)
-                if (friends.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for (f in friends.take(3)) {
-                            FilterChip(
-                                selected = selectedFriend?.uid == f.uid,
-                                onClick = { selectedFriend = f },
-                                label = { Text(f.displayName) }
-                            )
-                        }
-                    }
-                }
-                LocketInputField(
-                    value = message,
-                    onValueChange = { message = it },
-                    placeholder = { Text("Nhập nội dung tin nhắn...") },
-                    singleLine = false,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val uid = selectedFriend?.uid ?: return@Button
-                    if (message.isNotBlank()) {
-                        onSendMessage(uid, message)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = LocketYellow)
-            ) {
-                Text("Gửi", color = Color.Black, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Hủy", color = Color.White)
-            }
-        }
-    )
-}
