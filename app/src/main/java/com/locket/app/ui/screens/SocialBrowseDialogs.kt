@@ -555,7 +555,7 @@ internal fun GroupsBrowseDialog(
                                         Text(
                                             text = text(m),
                                             color = Color.Black,
-                                            fontSize = 16.sp,
+                                            fontSize = 18.sp,
                                             modifier = Modifier
                                                 .widthIn(max = 260.dp)
                                                 .clip(RoundedCornerShape(20.dp))
@@ -602,7 +602,7 @@ internal fun GroupsBrowseDialog(
                                             Text(
                                                 text = text(m),
                                                 color = Color.White,
-                                                fontSize = 16.sp,
+                                                fontSize = 18.sp,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(20.dp))
                                                     .background(Color(0xFF262628))
