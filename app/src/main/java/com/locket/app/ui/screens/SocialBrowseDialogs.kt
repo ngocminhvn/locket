@@ -112,6 +112,7 @@ internal fun GroupsBrowseDialog(
     friends: List<Friend>,
     startCreate: Boolean = false,
     initialGroupId: String? = null,
+    onOpenDirectChat: ((Friend) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val api = viewModel.apiClient
@@ -236,7 +237,9 @@ internal fun GroupsBrowseDialog(
         }.onFailure { error = it.message }
     }
 
-    LaunchedEffect(owner, id, revision) {
+    val needsGroupUpdates = !startCreate || id != null
+    LaunchedEffect(owner, id, revision, needsGroupUpdates) {
+        if (!needsGroupUpdates) return@LaunchedEffect
         val result = api.groupCall("getGroupsState", JsonObject().apply {
             add("current_group_ids", JsonArray()); addProperty("last_fetched_at", 0)
         }, owner)
@@ -250,7 +253,8 @@ internal fun GroupsBrowseDialog(
         }.onFailure { error = it.message }
     }
 
-    LaunchedEffect(owner, lifecycle) {
+    LaunchedEffect(owner, lifecycle, needsGroupUpdates) {
+        if (!needsGroupUpdates) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             var retry = 1000L
             while (true) {
@@ -270,12 +274,14 @@ internal fun GroupsBrowseDialog(
             "draft" -> screen = "pick"
             "info" -> screen = "chat"
             "add" -> screen = "info"
-            "chat" -> if (initialGroupId != null) onDismiss() else { id = null; screen = "list" }
+            "chat" -> if (initialGroupId != null || startCreate) onDismiss() else { id = null; screen = "list" }
             else -> onDismiss()
         }
     }
 
     if (screen == "pick") {
+        val composeChat = startCreate && onOpenDirectChat != null
+        val singleFriend = friends.firstOrNull { selected.size == 1 && it.uid in selected }
         val choices = friends.filter {
             it.uid != owner && (it.displayName.contains(query, true) || it.username.contains(query, true))
         }
@@ -290,11 +296,20 @@ internal fun GroupsBrowseDialog(
             },
             onDismiss = { back() },
             title = null,
-            confirmLabel = if (selected.isNotEmpty()) "Nhóm mới (${selected.size})" else null,
-            confirmEnabled = !busy && selected.size >= 2,
+            confirmLabel = when {
+                selected.isEmpty() -> null
+                composeChat && singleFriend != null -> "Trò chuyện với ${singleFriend.displayName.ifBlank { singleFriend.username }.ifBlank { "bạn bè" }}"
+                else -> "Nhóm mới (${selected.size})"
+            },
+            confirmEnabled = !busy && (selected.size >= 2 || (composeChat && singleFriend != null)),
+            composeChatStyle = composeChat,
             onConfirm = {
-                groupName = selected.joinToString(", ") { name(it) }
-                screen = "draft"
+                if (composeChat && singleFriend != null) {
+                    onOpenDirectChat?.invoke(singleFriend)
+                } else if (selected.size >= 2) {
+                    groupName = selected.joinToString(", ") { name(it) }
+                    screen = "draft"
+                }
             }
         )
         return
