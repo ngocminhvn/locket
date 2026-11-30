@@ -405,24 +405,29 @@ private fun RewindOptionsDialog(
                     FilterChip(selected = options.ownOnly, onClick = { options = options.copy(ownOnly = true) },
                         enabled = ownCount == null || ownCount > 0, label = { Text("Chỉ mình") })
                 }
-                Text("Thời gian mỗi ảnh", fontWeight = FontWeight.SemiBold)
-                listOf(300L, 500L, 900L, 1200L, 1500L, 2000L).chunked(3).forEach { durations ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        durations.forEach { duration ->
-                            FilterChip(selected = options.imageDurationMs == duration,
-                                onClick = { options = options.copy(imageDurationMs = duration) },
-                                modifier = Modifier.weight(1f),
-                                label = { Text((duration / 1000f).toString().replace('.', ',') + "s", maxLines = 1) })
-                        }
-                    }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Thời gian mỗi ảnh", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text((options.imageDurationMs / 1000f).toString().replace('.', ',') + "s", color = LocketYellow, fontWeight = FontWeight.Bold)
                 }
-                Text("Tốc độ video", fontWeight = FontWeight.SemiBold)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(0.5f, 1f, 1.5f, 2f).forEach { rate ->
-                        FilterChip(selected = options.videoSpeed == rate,
-                            onClick = { options = options.copy(videoSpeed = rate) },
-                            modifier = Modifier.weight(1f), label = { Text(if (rate % 1f == 0f) "${rate.toInt()}×" else "$rate×", maxLines = 1) })
-                    }
+                Slider(value = options.imageDurationMs / 100f,
+                    onValueChange = { options = options.copy(imageDurationMs = kotlin.math.round(it).toLong().coerceIn(3L, 20L) * 100L) },
+                    valueRange = 3f..20f, steps = 16,
+                    colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("0,3s", style = MaterialTheme.typography.labelSmall)
+                    Text("2,0s", style = MaterialTheme.typography.labelSmall)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Tốc độ video", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(options.videoSpeed.toString().replace('.', ',') + "×", color = LocketYellow, fontWeight = FontWeight.Bold)
+                }
+                Slider(value = options.videoSpeed * 10f,
+                    onValueChange = { options = options.copy(videoSpeed = kotlin.math.round(it).coerceIn(5f, 20f) / 10f) },
+                    valueRange = 5f..20f, steps = 14,
+                    colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("0,5×", style = MaterialTheme.typography.labelSmall)
+                    Text("2,0×", style = MaterialTheme.typography.labelSmall)
                 }
                 when {
                     error != null -> Text(error, color = MaterialTheme.colorScheme.error)
