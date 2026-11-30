@@ -449,6 +449,9 @@ fun FriendsScreen(
                                         } else {
                                             com.locket.app.ui.components.reportFailure("Chưa xác nhận được việc hủy lời mời")
                                         }
+                                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                    catch (e: Exception) {
+                                        com.locket.app.ui.components.reportFailure(e.message ?: "Không hủy được lời mời", "Hủy lời mời thất bại")
                                     } finally {
                                         cancelling.remove(request.uid)
                                     }
