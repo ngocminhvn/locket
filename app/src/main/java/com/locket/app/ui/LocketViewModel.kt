@@ -1708,8 +1708,12 @@ class LocketViewModel(
     }
 
     fun reactToMoment(momentId: String, ownerUid: String, reaction: String) {
+        val account = sessionManager.currentUser.uid
         viewModelScope.launch {
-            apiClient.reactToMoment(momentId, ownerUid, reaction)
+            apiClient.reactToMoment(momentId, ownerUid, reaction).onFailure {
+                if (it is CancellationException) throw it
+                if (activeAccount(account)) com.locket.app.ui.components.reportFailure(it.message ?: "Lỗi gửi biểu cảm", "Gửi biểu cảm thất bại")
+            }
         }
     }
 
@@ -2062,8 +2066,7 @@ class LocketViewModel(
     internal suspend fun cancelOutgoingFriendRequest(account: String, uid: String): Boolean {
         if (!activeAccount(account) || _outgoingRequests.value.account != account ||
             _outgoingRequests.value.stale || _outgoingRequests.value.requests.none { it.uid == uid }) return false
-        val confirmed = apiClient.cancelOutgoingFriendRequest(account, uid).getOrNull() == true
-        return confirmed && activeAccount(account)
+        return apiClient.cancelOutgoingFriendRequest(account, uid).getOrThrow() == true && activeAccount(account)
     }
 
     fun refreshFriendsScreen() {
