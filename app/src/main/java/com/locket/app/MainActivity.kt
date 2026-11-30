@@ -482,7 +482,8 @@ class MainActivity : ComponentActivity() {
                                     0 -> tabStateHolder.SaveableStateProvider("history") {
                                         HistoryScreen(viewModel = viewModel,
                                             onNavigate = { currentScreen = it },
-                                            onOpenProfile = { showProfileScreen = true }, sharedProfileAvatar = true)
+                                            onOpenProfile = { showProfileScreen = true }, sharedProfileAvatar = true,
+                                            tabActive = pager.settledPage == 0)
                                     }
                                     1 -> {
                                         // Only bind the camera when its page is actually being displayed.
