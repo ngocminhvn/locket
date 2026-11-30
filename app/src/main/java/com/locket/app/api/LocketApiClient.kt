@@ -59,6 +59,8 @@ class LocketApiClient(
             .build()
     }
     private val gson = Gson()
+    private data class CallableMeta(val result: java.lang.ref.WeakReference<JsonObject>, val endpoint: String, val code: Int?)
+    private val callableMeta = ArrayDeque<CallableMeta>()
     private val realtime by lazy { FirestoreListen() }
 
     data class LiveDelta<T>(val upserts: List<T> = emptyList(), val deletedIds: Set<String> = emptySet(), val ready: Boolean = false)
@@ -191,7 +193,7 @@ class LocketApiClient(
                     email = email
                 )
             } else {
-                AuthResult(success = false, errorMessage = parseFirebaseError(respStr))
+                AuthResult(success = false, errorMessage = momentResponseDiagnostic("Firebase Auth", response.code, respStr, parseFirebaseError(respStr)))
             }
         } catch (e: Exception) {
             AuthResult(success = false, errorMessage = e.localizedMessage ?: "Lỗi kết nối mạng")
@@ -214,7 +216,7 @@ class LocketApiClient(
                 val method = data?.get("method")?.asString ?: "code"
                 Result.success(method)
             } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Không thể gửi mã xác nhận"
+                val err = callableError(resp, "Không thể gửi mã xác nhận")
                 Result.failure(Exception(err))
             }
         } catch (e: Exception) {
@@ -235,7 +237,7 @@ class LocketApiClient(
             if (!customToken.isNullOrBlank()) {
                 exchangeCustomToken(customToken)
             } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Mã xác nhận không đúng"
+                val err = callableError(resp, "Mã xác nhận không đúng")
                 AuthResult(success = false, errorMessage = err)
             }
         } catch (e: Exception) {
@@ -270,7 +272,7 @@ class LocketApiClient(
                     uid = respJson.get("localId")?.asString
                 )
             } else {
-                AuthResult(success = false, errorMessage = parseFirebaseError(respStr))
+                AuthResult(success = false, errorMessage = momentResponseDiagnostic("Firebase Auth", response.code, respStr, parseFirebaseError(respStr)))
             }
         } catch (e: Exception) {
             return AuthResult(success = false, errorMessage = e.localizedMessage)
@@ -517,7 +519,7 @@ class LocketApiClient(
             client.newCall(req).execute().use { response ->
                 val respStr = response.body?.string() ?: ""
                 if (response.isSuccessful) Result.success(Unit)
-                else Result.failure(Exception(parseFirebaseError(respStr)))
+                else Result.failure(Exception(momentResponseDiagnostic("Firebase Auth", response.code, respStr, parseFirebaseError(respStr))))
             }
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -810,15 +812,10 @@ class LocketApiClient(
 
     /** Trich loi that tu response callable: errors[0] / error.message / message. */
     private fun callableError(resp: JsonObject?, fallback: String): String {
-        resp?.getAsJsonArray("errors")?.firstOrNull()?.let { el ->
-            val msg = if (el.isJsonPrimitive) el.asString
-            else if (el.isJsonObject) el.asJsonObject?.get("message")?.takeIf { !it.isJsonNull }?.asString
-            else null
-            if (!msg.isNullOrBlank()) return msg
-        }
-        asObj(resp, "error")?.get("message")?.takeIf { !it.isJsonNull }?.asString?.let { return it }
-        resp?.get("message")?.takeIf { !it.isJsonNull }?.asString?.let { return it }
-        return fallback
+        if (resp == null) return fallback
+        val meta = synchronized(callableMeta) { callableMeta.lastOrNull { it.result.get() === resp } }
+        val endpoint = meta?.endpoint ?: "Callable"
+        return momentResponseDiagnostic(endpoint, meta?.code, resp.toString(), fallback)
     }
 
     suspend fun fetchFriends(userUid: String, cached: List<Friend> = emptyList()): Result<List<Friend>> = withContext(Dispatchers.IO) {
@@ -1110,7 +1107,7 @@ class LocketApiClient(
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi gửi kết bạn"
+                val err = callableError(resp, "Lỗi gửi kết bạn")
                 Result.failure(Exception(err))
             }
         } catch (e: Exception) {
@@ -1300,7 +1297,9 @@ class LocketApiClient(
                 propagateFailure = true, cancellable = true, expectedUid = owner, requiredHttpCode = 200)
                 ?: error("Không nhận được phản hồi máy chủ")
             val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonElement::class.java)
-            check(getUid() == owner && confirmsAcceptedFriend(root, userUid)) { "Máy chủ chưa xác nhận chấp nhận kết bạn" }
+            check(getUid() == owner && confirmsAcceptedFriend(root, userUid)) {
+                momentResponseDiagnostic("acceptFriendRequest", 200, bytes.toString(Charsets.UTF_8), "Máy chủ chưa xác nhận chấp nhận kết bạn")
+            }
             Result.success(true)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -1382,9 +1381,9 @@ class LocketApiClient(
             val status = response.get("status")?.asInt ?: 0
             val nextToken = optString(response, "sync_token").ifBlank { syncToken }
             if (status == 304) return@withContext Result.success(FeedSync(emptyList(), nextToken))
-            if (status != 200) error("Feed HTTP $status")
+            if (status != 200) error(callableError(response, "Feed trả result.status $status"))
             val errors = response.get("errors")
-            if (errors?.isJsonArray == true && errors.asJsonArray.size() > 0) error("Máy chủ trả lỗi feed")
+            if (errors?.isJsonArray == true && errors.asJsonArray.size() > 0) error(callableError(response, "Máy chủ trả lỗi feed"))
             val records = momentArray(response)?.mapNotNull { item ->
                 if (item.isJsonObject) parseMomentJson(item.asJsonObject) else null
             }.orEmpty()
@@ -1588,7 +1587,7 @@ class LocketApiClient(
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
-                Result.failure(Exception("Lỗi gửi biểu cảm"))
+                Result.failure(Exception(callableError(resp, "Lỗi gửi biểu cảm")))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -1613,7 +1612,7 @@ class LocketApiClient(
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
-                Result.failure(Exception("Lỗi đánh dấu đã xem"))
+                Result.failure(Exception(callableError(resp, "Lỗi đánh dấu đã xem")))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -1735,7 +1734,7 @@ class LocketApiClient(
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi báo cáo khoảnh khắc"
+                val err = callableError(resp, "Lỗi báo cáo khoảnh khắc")
                 Result.failure(Exception(err))
             }
         } catch (e: Exception) {
@@ -1762,7 +1761,7 @@ class LocketApiClient(
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi chặn người dùng"
+                val err = callableError(resp, "Lỗi chặn người dùng")
                 Result.failure(Exception(err))
             }
         } catch (e: Exception) {
@@ -1811,7 +1810,7 @@ class LocketApiClient(
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
-                val err = resp?.getAsJsonArray("errors")?.firstOrNull()?.asString ?: "Lỗi ẩn bạn bè"
+                val err = callableError(resp, "Lỗi ẩn bạn bè")
                 Result.failure(Exception(err))
             }
         } catch (e: Exception) {
@@ -2161,6 +2160,7 @@ class LocketApiClient(
     private val chatActions by lazy {
         ChatActionsApi(
             callEndpoint = { endpoint, payload -> callEndpoint(endpoint, payload) },
+            describeFailure = { resp, fallback -> callableError(resp, fallback) },
             confirmDeletion = { endpoint, payload, id, fallback, policy ->
                 confirmDeletion(endpoint, payload, id, fallback, policy)
             }
@@ -2191,7 +2191,9 @@ class LocketApiClient(
             if (!ensureFreshToken()) error("Phiên đăng nhập hết hạn hoặc không thể làm mới")
             // Preserve the actual callable error instead of masking every
             // network/server failure behind the same generic toast.
-            val bytes = callEndpointBytes("sendChatMessageV2", payload, propagateFailure = true, cancellable = true, expectedUid = expectedUid)
+            var httpCode: Int? = null
+            val bytes = callEndpointBytes("sendChatMessageV2", payload, propagateFailure = true, cancellable = true,
+                expectedUid = expectedUid, onHttpCode = { httpCode = it })
                 ?: error("Máy chủ không trả dữ liệu")
             val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
                 ?: error("Phản hồi gửi tin nhắn trống")
@@ -2211,7 +2213,7 @@ class LocketApiClient(
                     .ifBlank { optString(callableError, "message") }
                     .ifBlank { optString(callableError, "status") }
                     .ifBlank { if (status != null) "Máy chủ trả mã $status" else "Phản hồi không có trạng thái xác nhận" }
-                Result.failure(Exception(detail))
+                Result.failure(Exception(momentResponseDiagnostic("sendChatMessageV2", httpCode, bytes.toString(Charsets.UTF_8), detail)))
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -2449,8 +2451,9 @@ class LocketApiClient(
                 "getGroupsState", "getGroupMessages", "getGroupChatsUpdates"))
             check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
             val payload = JsonObject().apply { add("data", args) }
+            var httpCode: Int? = null
             val bytes = checkNotNull(callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8),
-                propagateFailure = true, cancellable = true, expectedUid = owner))
+                propagateFailure = true, cancellable = true, expectedUid = owner, onHttpCode = { httpCode = it }))
             check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
             val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
             val result = root.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: root
@@ -2461,8 +2464,9 @@ class LocketApiClient(
                 // Do not log response bodies, group IDs, message text or credentials.
                 val operation = args.get("type")?.takeIf { it.isJsonPrimitive }?.asString ?: "read"
                 android.util.Log.w("LocketGroups", "Rejected group call: endpoint=$endpoint op=$operation status=$status errors=$hasErrors callableError=${callableError != null}")
-                if (status == null) "Chưa xác nhận được thao tác nhóm (thiếu status)"
-                else "Máy chủ từ chối thao tác nhóm (status $status)"
+                momentResponseDiagnostic(endpoint, httpCode, bytes.toString(Charsets.UTF_8),
+                    if (status == null) "Chưa xác nhận được thao tác nhóm (thiếu status)"
+                    else "Máy chủ từ chối thao tác nhóm (status $status)")
             }
             Result.success(result.get("data")?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject())
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -2535,21 +2539,14 @@ class LocketApiClient(
     ): Result<Boolean> {
         check(!expectedOwner.isNullOrBlank() && getUid() == expectedOwner && expectedId.isNotBlank()) { "Phiên đăng nhập hoặc UID không hợp lệ" }
         check(ensureFreshToken()) { "Chưa đăng nhập" }
+        var httpCode: Int? = null
         val bytes = callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8),
-            propagateFailure = true, cancellable = true, expectedUid = expectedOwner)
+            propagateFailure = true, cancellable = true, expectedUid = expectedOwner, onHttpCode = { httpCode = it })
             ?: error("Không nhận được phản hồi máy chủ")
         val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonElement::class.java)
         if (DeleteConfirmation.confirms(root, expectedId, policy)) return Result.success(true)
-        var current = root
-        var detail: String? = null
-        repeat(6) {
-            val obj = current?.takeIf { it.isJsonObject }?.asJsonObject ?: return@repeat
-            val message = runCatching { callableError(obj, "").takeIf { it.isNotBlank() } }.getOrNull()
-            if (message != null) detail = message
-            current = obj.get("result") ?: obj.get("data")
-        }
         android.util.Log.w("LocketApi", "$endpoint did not return a valid deletion acknowledgement")
-        return Result.failure(Exception(detail ?: fallback))
+        return Result.failure(Exception(momentResponseDiagnostic(endpoint, httpCode, bytes.toString(Charsets.UTF_8), fallback)))
     }
 
     /**
@@ -2588,13 +2585,29 @@ class LocketApiClient(
     }
 
     private suspend fun callEndpoint(endpoint: String, payload: JsonObject): JsonObject? {
-        val bytes = callEndpointBytes(endpoint, payload) ?: return null
+        // Preserve optional read/fallback behavior. User-initiated operations
+        // propagate transport errors instead of replacing them with a null reply.
+        val strict = endpoint in setOf("sendVerificationCode", "checkVerificationCode", "updateEmailAddress",
+            "verifyEditedPhoneNumber", "changeProfileInfo", "generateInviteToken", "sendFriendRequest",
+            "reactToMoment", "reportMoment", "blockFriend", "toggleFriendHidden", "sendChatMessageReaction",
+            "reportMessage", "getMomentViews", "getLatestMomentV2")
+        var httpCode: Int? = null
+        val bytes = callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8),
+            propagateFailure = strict, onHttpCode = { httpCode = it }) ?: return null
         return try {
             val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
-            if (root != null && root.has("result") && root.get("result").isJsonObject) {
-                root.getAsJsonObject("result")
-            } else root
-        } catch (e: Exception) {
+            val result = root?.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: root
+            result?.also { obj ->
+                synchronized(callableMeta) {
+                    callableMeta.removeAll { it.result.get() == null }
+                    if (callableMeta.size >= 64) callableMeta.removeFirst()
+                    callableMeta.addLast(CallableMeta(java.lang.ref.WeakReference(obj), endpoint, httpCode))
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            if (strict) error(momentResponseDiagnostic(endpoint, httpCode, bytes.toString(Charsets.UTF_8),
+                "JSON phản hồi không hợp lệ"))
             null
         }
     }
@@ -2605,7 +2618,8 @@ class LocketApiClient(
 
     private suspend fun callEndpointBytes(
         endpoint: String, payload: ByteArray, propagateFailure: Boolean = false,
-        cancellable: Boolean = false, expectedUid: String? = null, requiredHttpCode: Int? = null
+        cancellable: Boolean = false, expectedUid: String? = null, requiredHttpCode: Int? = null,
+        onHttpCode: (Int) -> Unit = {}
     ): ByteArray? {
         val url = "$FUNCTIONS_BASE_URL/$endpoint"
         val encoded = payload.toRequestBody("application/json".toMediaType())
@@ -2639,11 +2653,10 @@ class LocketApiClient(
                 val token = tokenForRequest()
                 var reply = fetch(token)
                 if (reply.first == 401 && refreshIdToken(token)) reply = fetch(tokenForRequest())
-                if (requiredHttpCode != null && reply.first != requiredHttpCode) {
-                    error("Máy chủ trả HTTP ${reply.first}")
-                }
-                if (reply.first !in 200..299 && (!isChatSend || reply.second.isEmpty())) {
-                    error("Máy chủ trả HTTP ${reply.first}")
+                onHttpCode(reply.first)
+                if (requiredHttpCode != null && reply.first != requiredHttpCode ||
+                    reply.first !in 200..299 && (!isChatSend || reply.second.isEmpty())) {
+                    error(momentResponseDiagnostic(endpoint, reply.first, reply.second.toString(Charsets.UTF_8), "HTTP không thành công"))
                 }
                 return reply.second
             }
@@ -2653,24 +2666,25 @@ class LocketApiClient(
                 check(getUid() == requestOwner) { "Phiên đăng nhập đã thay đổi" }
                 var resp = transport.newCall(buildRequest(usedToken)).execute()
                 if (resp.code == 401) {
-                    resp.close()
+                    val unauthorizedBody = resp.use { response ->
+                        if (propagateFailure) response.peekBody(16_384L).string() else ""
+                    }
                     // idToken het han (song 1 gio) -> refresh roi thu lai dung 1 lan
                     if (refreshIdToken(usedToken)) {
                         val refreshed = getToken()
                         check(getUid() == requestOwner) { "Phiên đăng nhập đã thay đổi" }
                         resp = transport.newCall(buildRequest(refreshed)).execute()
                     } else {
-                        if (propagateFailure) error("Phiên đăng nhập hết hạn (HTTP 401)")
+                        if (propagateFailure) error(momentResponseDiagnostic(endpoint, 401, unauthorizedBody, "Phiên đăng nhập hết hạn"))
                         return@withContext null
                     }
                 }
                 resp.use { response ->
-                    if (requiredHttpCode != null && response.code != requiredHttpCode) {
-                        error("Máy chủ trả HTTP ${response.code}")
-                    }
+                    onHttpCode(response.code)
                     val bytes = response.body.callableBytes()
-                    if (propagateFailure && !response.isSuccessful && bytes.isEmpty()) {
-                        error("Máy chủ trả HTTP ${response.code}")
+                    if (requiredHttpCode != null && response.code != requiredHttpCode ||
+                        propagateFailure && !response.isSuccessful && bytes.isEmpty()) {
+                        error(momentResponseDiagnostic(endpoint, response.code, bytes.toString(Charsets.UTF_8), "HTTP không thành công"))
                     }
                     bytes
                 }
@@ -2678,7 +2692,11 @@ class LocketApiClient(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (propagateFailure) throw e
+            if (propagateFailure) {
+                val message = e.message.orEmpty()
+                if (message.startsWith("$endpoint ·")) throw e
+                throw IllegalStateException("$endpoint · ${e.javaClass.simpleName}: ${safeMomentDiagnostic(message)}", e)
+            }
             null
         }
     }
