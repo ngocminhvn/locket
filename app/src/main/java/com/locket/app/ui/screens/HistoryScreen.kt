@@ -238,7 +238,7 @@ fun HistoryScreen(
             if (historyError != null) {
                 item(key = "history-error") {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(historyError.orEmpty(), color = LocketRed, fontSize = 13.sp)
+                        com.locket.app.ui.components.FailureDetails(historyError.orEmpty(), color = LocketRed, fontSize = 13.sp)
                         TextButton(onClick = { viewModel.loadOwnHistory() }) { Text("Thử lại", color = LocketYellow) }
                     }
                 }
@@ -325,7 +325,7 @@ fun HistoryScreen(
                         viewingMoment = null
                     }, onError = { error ->
                         done()
-                        android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_LONG).show()
+                        com.locket.app.ui.components.reportFailure(error)
                     })
                 }
             )
@@ -430,7 +430,7 @@ private fun RewindOptionsDialog(
                     Text("2,0×", style = MaterialTheme.typography.labelSmall)
                 }
                 when {
-                    error != null -> Text(error, color = MaterialTheme.colorScheme.error)
+                    error != null -> com.locket.app.ui.components.FailureDetails(error, color = MaterialTheme.colorScheme.error)
                     moments == null -> Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(22.dp))
