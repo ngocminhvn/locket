@@ -42,10 +42,11 @@ internal object RewindVideoExporter {
     private const val SIDE = 720
     private const val FPS = 30
 
-    suspend fun export(context: Context, moments: List<Moment>, speed: Float,
+    suspend fun export(context: Context, moments: List<Moment>, speed: Float, imageDurationMs: Long,
         onProgress: (Float) -> Unit): File {
         require(moments.size >= 2) { "Cần ít nhất 2 Locket" }
         require(speed in 0.5f..2f)
+        require(imageDurationMs in 300L..2000L)
         val app = context.applicationContext
         val root = File(app.cacheDir, "moment_share")
         val work = withContext(Dispatchers.IO) {
@@ -75,7 +76,7 @@ internal object RewindVideoExporter {
                         // Coil owns decoded bitmaps; never recycle its shared cache entries.
                     }
                     MediaItem.Builder().setUri(Uri.fromFile(photo)).setMimeType(MimeTypes.IMAGE_JPEG)
-                        .setImageDurationMs((2200L / speed).toLong()).build()
+                        .setImageDurationMs(imageDurationMs).build()
                 }
                 val builder = EditedMediaItem.Builder(media)
                     .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(
