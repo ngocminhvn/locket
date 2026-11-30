@@ -209,6 +209,7 @@ fun CameraScreen(
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     // Keep original camera JPEG bytes separate from the cropped review/upload bitmap.
     var capturedOriginalJpeg by remember { mutableStateOf<ByteArray?>(null) }
+    var capturedUploadOriginal by remember { mutableStateOf<ByteArray?>(null) }
     var captureDetails by remember { mutableStateOf<String?>(null) }
     val canSwipe = !pinchingCamera && !exposureDragging && !holdingShutter && recording == null && !processingVideo && !capturingPhoto && capturedBitmap == null
     SideEffect {
@@ -219,6 +220,7 @@ fun CameraScreen(
     fun clearCapture() {
         capturedBitmap = null
         capturedOriginalJpeg = null
+        capturedUploadOriginal = null
         captureDetails = null
         capturedVideo?.delete()
         capturedVideo = null
@@ -541,6 +543,7 @@ fun CameraScreen(
                     // Publish immediately; do not queue a second capture or JPEG encode.
                     if (cameraPreferences.showPhotoInfo) captureDetails = details("PreviewView bitmap")
                     capturedOriginalJpeg = null
+                    capturedUploadOriginal = null
                     capturedBitmap = result
                     android.util.Log.d("LocketCamera", "preview capture ${SystemClock.elapsedRealtime() - started}ms, ${result.width}x${result.height}")
                 }
@@ -562,12 +565,20 @@ fun CameraScreen(
             override fun onCaptureSuccess(image: ImageProxy) {
                 var photo: Bitmap? = null
                 var originalJpeg: ByteArray? = null
+                var uploadOriginal: ByteArray? = null
                 var failure: Exception? = null
                 try {
                     val buffer = image.planes[0].buffer.duplicate()
                     val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
                     photo = imageProxyToBitmap(image, mirrorPhoto, bytes)
                     originalJpeg = bytes
+                    // A raw still may differ from the actual preview crop or mirror.
+                    // Only pass through when it represents the very same square frame.
+                    val crop = image.cropRect
+                    if (!mirrorPhoto && image.imageInfo.rotationDegrees == 0 &&
+                        image.width == image.height && crop.left == 0 && crop.top == 0 &&
+                        crop.width() == image.width && crop.height() == image.height &&
+                        bytes.size < com.locket.app.ui.MOMENT_IMAGE_LIMIT) uploadOriginal = bytes
                 } catch (e: Exception) {
                     failure = e
                 } finally {
@@ -581,6 +592,7 @@ fun CameraScreen(
                     if (screenActive && result != null && error == null) {
                         if (cameraPreferences.showPhotoInfo) captureDetails = details(captureMode)
                         capturedOriginalJpeg = sourceJpeg
+                        capturedUploadOriginal = uploadOriginal
                         capturedBitmap = result
                     } else {
                         result?.recycle()
@@ -725,6 +737,7 @@ fun CameraScreen(
             processingVideo = true
             scope.launch {
                 var imported: File? = null
+                var uploadOriginal: ByteArray? = null
                 try {
                     val mime = context.contentResolver.getType(uri).orEmpty()
                     val bitmap = withContext(Dispatchers.IO) {
@@ -760,13 +773,23 @@ fun CameraScreen(
                             if (motion != null) {
                                 imported = motion.video
                                 motion.still
-                            } else context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                            } else {
+                                // Read only small original files for exact upload; large files
+                                // are decoded from a fresh stream, not retained in memory twice.
+                                uploadOriginal = context.contentResolver.openInputStream(uri)?.use {
+                                    com.locket.app.ui.readSmallMomentOriginal(it)
+                                }
+                                val bytes = uploadOriginal
+                                if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                else context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                            }
                         }
                     } ?: error("Không đọc được ảnh hoặc video")
                     if (screenActive) {
                         clearCapture()
                         if (cameraPreferences.showPhotoInfo) captureDetails = if (imported != null) "Video từ thư viện" else "Ảnh từ thư viện"
                         capturedVideo = imported
+                        capturedUploadOriginal = uploadOriginal.takeIf { imported == null }
                         imported = null
                         capturedBitmap = bitmap
                     }
@@ -784,8 +807,9 @@ fun CameraScreen(
 
     val review = capturedBitmap?.let { bitmap ->
         val isPhoto = capturedVideo == null
-        val prepared = remember(bitmap, isPhoto) {
-            if (isPhoto) viewModel.prepareMomentThumbnail(bitmap) else null
+        val original = capturedUploadOriginal
+        val prepared = remember(bitmap, isPhoto, original) {
+            if (isPhoto) viewModel.prepareMomentThumbnail(bitmap, original) else null
         }
         var persistingUpload by remember(bitmap) { mutableStateOf(false) }
         val transferred = remember(bitmap) { booleanArrayOf(false) }
@@ -884,7 +908,7 @@ fun CameraScreen(
                     val video = capturedVideo
                     scope.launch {
                         try {
-                            if (viewModel.enqueueMoment(bitmap, caption, recipients, video, prepared, overlaysJson, selfOnly = selfOnly, expectedOwner = expectedOwner, groupId = groupId)) {
+                            if (viewModel.enqueueMoment(bitmap, caption, recipients, video, prepared, overlaysJson, selfOnly = selfOnly, expectedOwner = expectedOwner, groupId = groupId, originalPhoto = original)) {
                                 // Only dismiss after the exact upload payload is durable.
                                 transferred[0] = true
                                 clearCapture()
