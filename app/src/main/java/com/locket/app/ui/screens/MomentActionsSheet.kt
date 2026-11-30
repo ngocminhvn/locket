@@ -145,7 +145,7 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp), color = LocketYellow)
-                error?.let { Text(it, color = LocketRed, modifier = Modifier.padding(12.dp)) }
+                error?.let { com.locket.app.ui.components.FailureDetails(it, color = LocketRed, modifier = Modifier.padding(12.dp)) }
                 val actions = listOf(
                     ShareTarget("Chia sẻ", Icons.Default.Share, action = "share"),
                     ShareTarget("Tải về", Icons.Default.Download, action = "save")
@@ -172,7 +172,7 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
             SkeletonAsyncImage(moment.thumbnailUrl, "Khoảnh khắc", Modifier.size(170.dp).rotate(-5f).clip(RoundedCornerShape(24.dp)), contentScale = ContentScale.Crop)
             Spacer(Modifier.height(28.dp))
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 12.dp), color = LocketYellow)
-            error?.let { Text(it, color = LocketRed, modifier = Modifier.padding(bottom = 12.dp)) }
+            error?.let { com.locket.app.ui.components.FailureDetails(it, color = LocketRed, modifier = Modifier.padding(bottom = 12.dp)) }
             targets.chunked(3).forEach { group ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     group.forEach { target ->
