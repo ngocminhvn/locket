@@ -325,7 +325,6 @@ fun HomeMomentScreen(
                     onSuccess = {
                         deleting = false
                         menuAction = null
-                        Toast.makeText(context, "Đã xóa khoảnh khắc", Toast.LENGTH_SHORT).show()
                     },
                     onError = { err ->
                         deleting = false
