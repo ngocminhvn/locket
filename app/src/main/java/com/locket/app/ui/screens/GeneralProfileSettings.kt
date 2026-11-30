@@ -122,7 +122,7 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     }
                     if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    error?.let { Text(it, color = LocketRed, fontSize = 13.sp) }
+                    error?.let { com.locket.app.ui.components.FailureDetails(it, color = LocketRed, fontSize = 13.sp) }
                 }
             },
             confirmButton = {
