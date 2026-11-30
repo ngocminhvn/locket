@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -19,6 +21,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.Edit
@@ -28,6 +32,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
@@ -1167,45 +1173,166 @@ internal fun GroupsBrowseDialog(
 
 @Composable
 internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>, onDismiss: () -> Unit) {
-    var date by remember(owner) { mutableStateOf(LocalDate.now()) }
-    var refresh by remember { mutableIntStateOf(0) }
-    var posts by remember(owner, date) { mutableStateOf<List<JsonObject>>(emptyList()) }
-    var error by remember(owner, date) { mutableStateOf<String?>(null) }
-    var loading by remember(owner, date) { mutableStateOf(true) }
-    val week = date.get(WeekFields.ISO.weekOfWeekBasedYear())
-    val year = date.get(WeekFields.ISO.weekBasedYear())
+    val today = LocalDate.now()
+    var requestedDate by remember(owner) { mutableStateOf(today) }
+    var displayDate by remember(owner) { mutableStateOf(today) }
+    var initialLookup by remember(owner) { mutableStateOf(true) }
+    var refresh by remember(owner) { mutableIntStateOf(0) }
+    var posts by remember(owner) { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var error by remember(owner) { mutableStateOf<String?>(null) }
+    var loading by remember(owner) { mutableStateOf(true) }
     val names = remember(friends) { friends.associateBy { it.uid } }
-    LaunchedEffect(owner, date, refresh) {
+    val week = displayDate.get(WeekFields.ISO.weekOfWeekBasedYear())
+    val year = displayDate.get(WeekFields.ISO.weekBasedYear())
+    LaunchedEffect(owner, requestedDate, refresh) {
         loading = true
         error = null
-        val args = JsonObject().apply { addProperty("week_of_year", week); addProperty("year", year) }
-        viewModel.apiClient.fetchSocialData("getRollcallPosts", args, owner).onSuccess { data -> posts = data.rows("posts") }
-            .onFailure { error = it.message ?: "Không tải được Rollcall" }
-        loading = false
+        posts = emptyList()
+        displayDate = requestedDate
+        // The server recorded Nov 30, 2026 as week 48, not ISO 49.
+        // ISO is only a candidate request key; the server formula is unverified.
+        // Probe the previous candidate once on initial empty success, never on
+        // manual navigation, and display the actual requested server week.
+        suspend fun fetch(candidate: LocalDate): List<JsonObject> {
+            val candidateWeek = candidate.get(WeekFields.ISO.weekOfWeekBasedYear())
+            val candidateYear = candidate.get(WeekFields.ISO.weekBasedYear())
+            val args = JsonObject().apply {
+                addProperty("week_of_year", candidateWeek)
+                addProperty("year", candidateYear)
+                addProperty("source", "feed")
+            }
+            val rows = viewModel.apiClient.fetchSocialData("getRollcallPosts", args, owner).getOrThrow().rows("posts")
+            return rows.filter { row -> row.string("week_of_year")?.toIntOrNull()?.let { it == candidateWeek } != false }
+        }
+        try {
+            var found = fetch(requestedDate)
+            if (initialLookup && found.isEmpty()) {
+                val previous = requestedDate.minusWeeks(1)
+                val earlier = fetch(previous)
+                if (earlier.isNotEmpty()) {
+                    displayDate = previous
+                    found = earlier
+                }
+            }
+            initialLookup = false
+            posts = found
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { error = e.message ?: "Không tải được Rollcall" }
+        finally { loading = false }
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Rollcall · Tuần $week/$year") },
-        text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+    Dialog(onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).widthIn(max = 520.dp),
+            shape = RoundedCornerShape(32.dp),
+            color = LocketModalBg,
+            tonalElevation = 4.dp
+        ) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.KeyboardArrowDown, "Đóng Rollcall")
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Rollcall", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Tuần $week/$year", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(enabled = !loading, onClick = {
+                        requestedDate = displayDate
+                        refresh++
+                    }) { Icon(Icons.Default.Refresh, "Tải lại") }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(enabled = !loading && year >= 2024 && (year > 2024 || week > 1), onClick = { date = date.minusWeeks(1) }) { Text("Tuần trước") }
-                    TextButton(enabled = !loading && date.plusWeeks(1) <= LocalDate.now(), onClick = { date = date.plusWeeks(1) }) { Text("Tuần sau") }
+                    TextButton(enabled = !loading && displayDate.year >= 2024,
+                        onClick = { requestedDate = displayDate.minusWeeks(1); refresh++ }) { Text("Tuần trước") }
+                    TextButton(enabled = !loading && displayDate.plusWeeks(1) <= today,
+                        onClick = { requestedDate = displayDate.plusWeeks(1); refresh++ }) { Text("Tuần sau") }
                 }
                 SocialStatus(loading, error, posts.isEmpty(), "Chưa có bài Rollcall trong tuần này")
-                if (posts.isNotEmpty()) LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(posts) { post ->
-                        val uid = post.string("user")
-                        val name = if (uid == owner) "Bạn" else names[uid]?.let { it.displayName.ifBlank { it.username } }.orEmpty().ifBlank { uid.orEmpty() }
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (name.isNotBlank()) Text(name, style = MaterialTheme.typography.titleSmall)
-                            for (item in post.rows("items")) {
-                                val url = item.string("main_url") ?: item.string("mainUrl") ?: item.string("thumbnail_url") ?: item.string("thumbnailUrl")
-                                if (url?.startsWith("https://") == true) SkeletonAsyncImage(url, null,
-                                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop)
-                            }
+                if (!loading && error == null && posts.isNotEmpty()) {
+                    LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
+                        items(posts, key = { it.string("uid") ?: it.toString() }) { post ->
+                            val uid = post.string("user").orEmpty()
+                            val friend = names[uid]
+                            val name = if (uid == owner) "Bạn" else friend?.displayName?.ifBlank { friend.username }.orEmpty().ifBlank { "Bạn bè" }
+                            RollcallFloatingCard(post, name, friend?.avatarUrl.orEmpty())
                         }
                     }
                 }
             }
-        }, confirmButton = { TextButton(enabled = !loading, onClick = { refresh++ }) { Text("Tải lại") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Đóng") } })
+        }
+    }
+}
+
+@Composable
+private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: String) {
+    val photos = remember(post) {
+        post.rows("items").mapNotNull { item ->
+            sequenceOf("main_url", "mainUrl", "thumbnail_url", "thumbnailUrl")
+                .mapNotNull { item.string(it) }.firstOrNull { it.startsWith("https://") }
+        }
+    }
+    val comments = post.get("comments")?.takeIf { it.isJsonArray }?.asJsonArray?.size()
+    val reactions = post.get("reactions")?.takeIf { it.isJsonArray }?.asJsonArray?.size()
+    val date = remember(post) {
+        val seconds = post.get("created_at")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?.string("_seconds")?.toLongOrNull()
+        seconds?.let { runCatching {
+            Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+        }.getOrNull() }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Rollcall của $name", style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp))
+        if (photos.isNotEmpty()) {
+            val pager = rememberPagerState(pageCount = { photos.size })
+            val scope = rememberCoroutineScope()
+            val shape = RoundedCornerShape(28.dp)
+            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(1f).padding(top = 12.dp, bottom = 4.dp)) {
+                if (photos.size > 1) {
+                    Box(Modifier.fillMaxSize().padding(horizontal = 10.dp)
+                        .offset(y = (-8).dp).rotate(-3f)
+                        .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant))
+                }
+                HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().shadow(8.dp, shape).clip(shape)
+                    .background(LocketAvatarBg), beyondViewportPageCount = 1) { page ->
+                    SkeletonAsyncImage(photos[page], "Ảnh ${page + 1} của $name",
+                        Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                Text("${pager.currentPage + 1} / ${photos.size}", color = Color.White,
+                    fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                        .clip(CircleShape).background(Color.Black.copy(alpha = .42f)).padding(horizontal = 10.dp, vertical = 5.dp))
+                if (photos.size > 1) {
+                    Row(Modifier.align(Alignment.BottomCenter).padding(12.dp)
+                        .clip(CircleShape).background(Color.Black.copy(alpha = .38f)).padding(horizontal = 8.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        val first = (pager.currentPage - 2).coerceIn(0, (photos.size - 5).coerceAtLeast(0))
+                        for (index in first until minOf(first + 5, photos.size)) {
+                            Box(Modifier.size(if (index == pager.currentPage) 8.dp else 6.dp)
+                                .clip(CircleShape).background(Color.White.copy(alpha = if (index == pager.currentPage) 1f else .48f))
+                                .clickable { scope.launch { pager.animateScrollToPage(index) } })
+                        }
+                    }
+                }
+            }
+        } else Text("Không có ảnh hiển thị", color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(12.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(LocketAvatarBg)) {
+                AvatarAsyncImage(avatarUrl, null, Modifier.fillMaxSize(), name = name)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                date?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+            }
+            val counts = listOfNotNull(comments?.let { "$it bình luận" }, reactions?.let { "$it cảm xúc" })
+            if (counts.isNotEmpty()) Text(counts.joinToString(" · "), fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }

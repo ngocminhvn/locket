@@ -2515,7 +2515,7 @@ class LocketApiClient(
             }
             check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
             val payload = JsonObject().apply { add("data", args) }
-            val bytes = callEndpointBytes(endpoint, payload, propagateFailure = true, cancellable = true)
+            val bytes = callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8), propagateFailure = true, cancellable = true, expectedUid = owner)
                 ?: error("Không tải được dữ liệu")
             check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
             check(bytes.size <= 16 * 1024 * 1024) { "Phản hồi quá lớn" }

@@ -227,14 +227,14 @@ fun ProfileScreen(
                         .heightIn(min = 84.dp).padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // No Rollcall thumbnail or participant count is available in the current data model.
-                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Campaign, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    Box(Modifier.size(40.dp).clip(CircleShape).clickable { rollcallOpen = true },
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Campaign, "Xem Rollcall", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Rollcall", color = Color.White, style = profileTextStyle(16.sp, 20.sp, FontWeight.Bold))
-                        Text("Chia sẻ ảnh với bạn bè", color = LocketTextDim, style = profileTextStyle(15.sp, 19.sp, FontWeight.Medium))
+                        Text("Xem ảnh của bạn bè", color = LocketTextDim, style = profileTextStyle(15.sp, 19.sp, FontWeight.Medium))
                     }
                     Spacer(Modifier.width(8.dp))
                     Box(
