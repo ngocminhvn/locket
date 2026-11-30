@@ -9,6 +9,8 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.locket.app.LocketApplication
 import com.locket.app.BuildConfig
+import com.locket.app.widget.WidgetRefreshReceiver
+import com.locket.app.widget.WidgetRefreshJob
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import com.locket.app.api.LocketApiClient
@@ -31,8 +33,51 @@ internal object PushBridge {
         return runCatching { FirebaseMessaging.getInstance() }.getOrNull()
     }
 
+    // Only our own Firebase project may receive the periodic widget signal.
+    const val WIDGET_TOPIC = "widget-refresh"
+    private var requestedWidgetTopic: Boolean? = null
+    private var topicGeneration = 0L
+
+    internal fun isWidgetCronConfigured(context: Context): Boolean =
+        !BuildConfig.FCM_DIAGNOSTIC && runCatching {
+            val options = FirebaseApp.getInstance().options
+            options.projectId == "locket-4421d" && options.gcmSenderId == "796160198324"
+        }.getOrDefault(false)
+
+    @Synchronized
+    fun reconcileWidgetTopic(context: Context, forceOff: Boolean = false, tokenChanged: Boolean = false) {
+        val app = context.applicationContext as LocketApplication
+        if (!isWidgetCronConfigured(app)) return
+        val fcm = messaging(app) ?: return
+        val desired = !forceOff && !loggingOut && app.sessionManager.isLoggedIn &&
+            app.sessionManager.currentUser.uid.isNotBlank() && WidgetRefreshReceiver.hasWidgets(app)
+        if (!tokenChanged && requestedWidgetTopic == desired) return
+        requestedWidgetTopic = desired
+        val generation = ++topicGeneration
+        // The SDK persists topic operations and retries transient failures.
+        try {
+            val task = if (desired) fcm.subscribeToTopic(WIDGET_TOPIC) else fcm.unsubscribeFromTopic(WIDGET_TOPIC)
+            task.addOnCompleteListener { result ->
+                synchronized(this) {
+                    if (generation == topicGeneration && !result.isSuccessful) requestedWidgetTopic = null
+                }
+                Log.i(TAG, "Widget topic desired=$desired success=${result.isSuccessful}")
+            }
+        } catch (_: Exception) {
+            requestedWidgetTopic = null
+            Log.w(TAG, "Widget topic operation could not start")
+        }
+    }
+
     fun schedule(context: Context) {
         val app = context.applicationContext as LocketApplication
+        reconcileWidgetTopic(app)
+        if (isWidgetCronConfigured(app)) {
+            // A private-project FCM token cannot receive pushes from the original sender.
+            // Never overwrite the original account's notification registration for widget cron.
+            app.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
+            return
+        }
         if (loggingOut || !app.sessionManager.isLoggedIn || app.sessionManager.currentUser.uid.isBlank()) return
         if (messaging(app) == null) {
             Log.i(TAG, "FCM not configured")
@@ -47,6 +92,15 @@ internal object PushBridge {
 
     suspend fun beforeLogout(context: Context) {
         loggingOut = true
+        WidgetRefreshJob.cancel(context)
+        if (isWidgetCronConfigured(context)) {
+            context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
+            FriendRequestPushJob.cancel(context)
+            reconcileWidgetTopic(context, forceOff = true)
+            // Keep this installation token local. Unsubscribe is persisted by Firebase;
+            // incoming messages are also rejected while logged out.
+            return
+        }
         if (BuildConfig.FCM_DIAGNOSTIC) {
             context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
             FriendRequestPushJob.cancel(context)

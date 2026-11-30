@@ -4,11 +4,13 @@ import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.locket.app.LocketApplication
+import com.locket.app.widget.WidgetRefreshJob
 
 /** Treat push only as an invalidation signal, never as authoritative feed content. */
 class LocketPushService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         Log.i(PushBridge.TAG, "FCM token refresh callback")
+        PushBridge.reconcileWidgetTopic(applicationContext, tokenChanged = true)
         PushBridge.schedule(applicationContext)
     }
 
@@ -17,6 +19,14 @@ class LocketPushService : FirebaseMessagingService() {
         val session = app.sessionManager
         if (!session.isLoggedIn || session.currentUser.uid.isBlank()) return
         if (PushBridge.loggingOut) return
+        if (message.data["type"] == PushBridge.WIDGET_TOPIC) {
+            if (PushBridge.isWidgetCronConfigured(app) &&
+                message.from == "/topics/${PushBridge.WIDGET_TOPIC}" && message.notification == null) {
+                Log.i(PushBridge.TAG, "FCM widget cron received")
+                WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
+            }
+            return
+        }
         val route = PushRoute.parse(message.data["type"], message.data["conversationId"], message.data["moment"], message.data["groupId"])
         // Never log payload, sender, tokens or raw IDs; only allowlisted types.
         Log.i(PushBridge.TAG, "FCM received; type=${route?.type ?: "unknown"}; notification=${message.notification != null}; priority=${message.priority}; originalPriority=${message.originalPriority}")
@@ -52,7 +62,10 @@ class LocketPushService : FirebaseMessagingService() {
     override fun onDeletedMessages() {
         val app = application as LocketApplication
         if (app.sessionManager.isLoggedIn && !PushBridge.loggingOut) {
-            Log.i(PushBridge.TAG, "FCM deleted messages; reconcile inbox only")
+            Log.i(PushBridge.TAG, "FCM deleted messages; reconcile inbox and eligible widget")
+            if (PushBridge.isWidgetCronConfigured(app)) {
+                WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
+            }
             FriendRequestPushJob.schedule(app)
         }
     }

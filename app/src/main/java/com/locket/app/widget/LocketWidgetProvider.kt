@@ -4,14 +4,17 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import com.locket.app.storage.SessionManager
+import com.locket.app.push.PushBridge
 
 class LocketWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         WidgetRefreshJob.schedule(context)
+        PushBridge.reconcileWidgetTopic(context)
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         WidgetRefreshJob.schedule(context)
+        PushBridge.reconcileWidgetTopic(context)
         LocketWidgetUpdater.updateAll(context)
     }
 
@@ -39,5 +42,6 @@ class LocketWidgetProvider : AppWidgetProvider() {
 
     override fun onDisabled(context: Context) {
         WidgetRefreshJob.cancel(context)
+        PushBridge.reconcileWidgetTopic(context, forceOff = true)
     }
 }

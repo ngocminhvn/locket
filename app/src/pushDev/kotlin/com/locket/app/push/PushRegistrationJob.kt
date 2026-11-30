@@ -113,7 +113,7 @@ internal class PushRegistrationJob : JobService() {
         val session = app.sessionManager
         val owner = session.currentUser.uid
         fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner
-        if (!active()) return
+        if (!active() || PushBridge.isWidgetCronConfigured(app)) return
         val messaging = PushBridge.messaging(app) ?: return
         val token = messaging.token.awaitValue()
         if (!active()) return

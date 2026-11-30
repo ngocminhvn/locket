@@ -7,14 +7,16 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import com.locket.app.push.PushBridge
 
-/** Only an explicit widget tap requests network refresh. Cancel legacy alarms on upgrade. */
+/** Manual refresh and boot/upgrade housekeeping. Automatic refresh is driven by FCM. */
 class WidgetRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 WidgetRefreshJob.cancel(context)
                 LocketWidgetUpdater.updateAll(context)
+                PushBridge.reconcileWidgetTopic(context)
             }
             MANUAL_WIDGET_UPDATE -> {
                 if (hasWidgets(context)) WidgetRefreshJob.schedule(context, immediate = true)
