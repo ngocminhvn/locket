@@ -1761,7 +1761,9 @@ class LocketViewModel(
                         } }
                     }
                     if (ready && activeAccount(account) && _pendingChat.value.any { it.token == retry.token }) {
-                        submitChat(account, retry, null, null, {}, {})
+                        submitChat(account, retry, null, null, {}, { detail ->
+                            com.locket.app.ui.components.reportFailure(detail, "Gửi lại tin nhắn thất bại")
+                        })
                     }
                 }
                 return
