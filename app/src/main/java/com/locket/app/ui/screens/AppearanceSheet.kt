@@ -260,7 +260,7 @@ private fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(20.dp))
-                    Text("Locket Gold", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = LocketGoldHighlightStart)
+                    Text("Locket Gold", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = LocketGoldHighlightStart)
                     Text("Miễn phí", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = LocketGold,
                         modifier = Modifier.padding(top = 10.dp))
                     Text("Dự án ra đời ngày 27/11/2026", color = Color(0xFFC8B98B), fontSize = 15.sp,
@@ -277,7 +277,7 @@ private fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                             Text(emoji, fontSize = 32.sp, modifier = Modifier.width(38.dp), textAlign = TextAlign.Center)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF3EFE6))
-                                Text(description, fontSize = 13.sp, color = Color(0xFFB6AD98))
+                                Text(description, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color(0xFFB6AD98))
                             }
                         }
                         Spacer(Modifier.height(4.dp))
