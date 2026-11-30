@@ -150,7 +150,7 @@ fun ChatDetailScreen(
             conversationId = convId, messageId = msg.id, emoji = emoji,
             onSuccess = { menuBusy = false },
             onRemoved = { menuBusy = false },
-            onError = { menuBusy = false; Toast.makeText(context, "Lỗi: $it", Toast.LENGTH_LONG).show() }
+            onError = { menuBusy = false; com.locket.app.ui.components.reportFailure("Lỗi: $it") }
         )
     }
     val listState = rememberLazyListState()
@@ -222,7 +222,7 @@ fun ChatDetailScreen(
                 // The failed outbox row owns its text; do not duplicate it in the composer.
                 if (!viewModel.sessionManager.isLoggedIn) {
                     if (clearInput && inputMessage.isBlank()) updateDraft(text)
-                    Toast.makeText(context, "Không gửi được: $err", Toast.LENGTH_LONG).show()
+                    com.locket.app.ui.components.reportFailure("Không gửi được: $err")
                 }
             })
     }
@@ -624,7 +624,7 @@ fun ChatDetailScreen(
                             }
                             val failure: (String) -> Unit = { error ->
                                 menuBusy = false
-                                Toast.makeText(context, "Lỗi: $error", Toast.LENGTH_LONG).show()
+                                com.locket.app.ui.components.reportFailure("Lỗi: $error")
                                 dismissMessageMenu()
                             }
                             if (deleting) viewModel.deleteChatMessage(target.id, convId, success, failure)
