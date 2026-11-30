@@ -1447,8 +1447,8 @@ class LocketViewModel(
     private val _momentUploadFailures = MutableStateFlow<List<MomentUploadFailure>>(emptyList())
     val momentUploadFailures = _momentUploadFailures.asStateFlow()
 
-    internal fun prepareMomentThumbnail(bitmap: Bitmap): Deferred<ByteArray> =
-        viewModelScope.async(Dispatchers.Default) { encodeMomentThumbnail(bitmap) }
+    internal fun prepareMomentThumbnail(bitmap: Bitmap, original: ByteArray? = null): Deferred<ByteArray> =
+        viewModelScope.async(Dispatchers.Default) { encodeMomentThumbnail(bitmap, original) }
 
     private suspend fun restoreUploadsLocked(owner: String) {
         if (restoredUploadOwner == owner || !activeAccount(owner)) return
@@ -1504,7 +1504,8 @@ class LocketViewModel(
         restoreDate: Int? = null,
         selfOnly: Boolean = false,
         expectedOwner: String? = null,
-        groupId: String? = null
+        groupId: String? = null,
+        originalPhoto: ByteArray? = null
     ): Boolean = uploadRestoreLock.withLock {
         val owner = sessionManager.currentUser.uid
         if (owner.isBlank() || !activeAccount(owner) || (expectedOwner != null && expectedOwner != owner)) return@withLock false
@@ -1521,10 +1522,11 @@ class LocketViewModel(
         UploadCaption.validate(caption, overlaysJson)
         if (videoFile != null) check(videoFile.length() in 1L..com.locket.app.model.MomentVideoLimits.MAX_BYTES) { "Video không hợp lệ hoặc vượt quá 100 MB" }
         val bytes = if (videoFile == null) {
-            try { preparedThumbnail?.await() }
+            val prepared = try { preparedThumbnail?.await() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { null }
-        } else null
+            prepared ?: withContext(Dispatchers.Default) { encodeMomentThumbnail(bitmap, originalPhoto) }
+        } else withContext(Dispatchers.Default) { encodeVideoMomentThumbnail(bitmap) }
         if (!activeAccount(owner)) return@withLock false
         uploadSequence = maxOf(uploadSequence + 1, System.currentTimeMillis())
         val id = uploadSequence
@@ -1533,11 +1535,7 @@ class LocketViewModel(
         withContext(kotlinx.coroutines.NonCancellable) {
             val item = withContext(Dispatchers.IO) {
                 uploadStore.create(id, owner, videoFile, caption, recipients.toList(), overlaysJson, restoreDate, selfOnly, groupId) { output ->
-                    when {
-                        bytes != null -> output.write(bytes)
-                        videoFile == null -> encodeMomentThumbnail(bitmap, output)
-                        else -> check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output))
-                    }
+                    output.write(bytes)
                 }
             }
             if (!activeAccount(owner)) {
@@ -1628,7 +1626,6 @@ class LocketViewModel(
 
     private suspend fun uploadQueuedMoment(item: StoredMomentUpload) {
         com.locket.app.api.MomentAudience.validate(item.owner, item.recipients, item.selfOnly, item.groupId)
-        val webp = item.video == null
         val caption = UploadCaption.validate(item.caption, item.overlaysJson)
         check(activeAccount(item.owner) && apiClient.ensureFreshToken() && activeAccount(item.owner)) { "Phiên đăng nhập không hợp lệ" }
         val mediaId = item.mediaObjectId ?: newMediaObjectId().also {
@@ -1640,7 +1637,7 @@ class LocketViewModel(
             check(activeAccount(item.owner)) { "Phiên đăng nhập đã thay đổi" }
             when (mediaPhase(item.thumbnailUrl, item.md5, item.hasVideo, item.videoUrl)) {
                 MomentMediaPhase.THUMBNAIL -> {
-                    val upload = apiClient.uploadMomentThumbnail(item.thumbnail, webp, item.owner, mediaId)
+                    val upload = apiClient.uploadMomentThumbnail(item.thumbnail, item.owner, mediaId)
                     check(upload.success && !upload.downloadUrl.isNullOrBlank()) { upload.errorMessage ?: "Lỗi tải ảnh" }
                     item.md5 = checkNotNull(upload.md5)
                     item.thumbnailUrl = upload.downloadUrl
