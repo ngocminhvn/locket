@@ -4,19 +4,25 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +60,45 @@ private fun copyFailure(context: Context, detail: String) {
 }
 
 @Composable
+private fun FailureExpandButton(expanded: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        Box(Modifier.size(width = 28.dp, height = 22.dp)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .08f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center) {
+            Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = if (expanded) "Thu gọn lỗi" else "Mở rộng chi tiết lỗi",
+                modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun FailureActions(
+    detail: String,
+    onRetry: (() -> Unit)?,
+    retryLabel: String = "Thử lại",
+    showDisabledRetry: Boolean = false
+) {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (onRetry != null || showDisabledRetry) {
+            TextButton(onClick = { onRetry?.invoke() }, enabled = onRetry != null,
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = LocketYellow)) {
+                Text(retryLabel, fontSize = 12.sp, maxLines = 1)
+            }
+        } else Spacer(Modifier.weight(1f))
+        TextButton(onClick = { copyFailure(context, detail) },
+            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = LocketYellow)) {
+            Text("Copy mã lỗi", fontSize = 12.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
 internal fun FailureDetails(
     message: String,
     modifier: Modifier = Modifier,
@@ -62,22 +107,26 @@ internal fun FailureDetails(
     onRetry: (() -> Unit)? = null
 ) {
     val detail = remember(message) { safeMomentDiagnostic(message) }
-    val context = LocalContext.current
+    var expanded by remember(message) { mutableStateOf(false) }
     Column(modifier) {
-        SelectionContainer {
-            Text(detail, modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp)
-                .verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
-                color = color, fontSize = fontSize)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Box(Modifier.weight(1f).padding(top = 6.dp)) {
+                if (expanded) {
+                    SelectionContainer {
+                        Text(detail, modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()), color = color, fontSize = fontSize)
+                    }
+                } else {
+                    Text(detail, color = color, fontSize = fontSize, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            FailureExpandButton(expanded) { expanded = !expanded }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (onRetry != null) TextButton(onClick = onRetry, modifier = Modifier.weight(1f)) { Text("Thử lại") }
-            else Spacer(Modifier.weight(1f))
-            TextButton(onClick = { copyFailure(context, detail) }, modifier = Modifier.weight(1f)) { Text("Copy mã lỗi") }
-        }
+        FailureActions(detail, onRetry)
     }
 }
 
-/** Non-modal heads-up card; the full redacted diagnostic is copied even when collapsed. */
+/** Non-modal heads-up card. Swiping up dismisses the notification, not the failed upload. */
 @Composable
 internal fun FailureBanner(
     title: String,
@@ -86,39 +135,57 @@ internal fun FailureBanner(
     onRetry: (() -> Unit)? = null,
     warning: String? = null,
     retryLabel: String = "Thử lại",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDiscard: (() -> Unit)? = null
 ) {
-    val context = LocalContext.current
     val detail = remember(message) { safeMomentDiagnostic(message) }
     var expanded by remember(title, message) { mutableStateOf(false) }
-    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+    var dragY by remember(title, message) { mutableFloatStateOf(0f) }
+    val dismissBanner by rememberUpdatedState(onDismiss)
+    val swipe = Modifier.pointerInput(title, message, expanded) {
+        val threshold = 48.dp.toPx()
+        detectVerticalDragGestures(
+            onDragStart = { dragY = 0f },
+            onVerticalDrag = { change, amount ->
+                change.consume()
+                dragY = (dragY + amount).coerceAtMost(0f)
+            },
+            onDragCancel = { dragY = 0f },
+            onDragEnd = {
+                val shouldDismiss = dragY <= -threshold
+                dragY = 0f
+                if (shouldDismiss) dismissBanner()
+            }
+        )
+    }
+    Surface(modifier = modifier.fillMaxWidth()
+        .graphicsLayer { translationY = dragY }
+        .semantics { dismiss { dismissBanner(); true } }
+        .then(if (expanded) Modifier else swipe),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = .98f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f)),
         shadowElevation = 8.dp) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Row(Modifier.fillMaxWidth().then(if (expanded) swipe else Modifier),
+                verticalAlignment = Alignment.CenterVertically) {
                 Text(title, modifier = Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, "Đóng thông báo lỗi", modifier = Modifier.size(18.dp))
-                }
+                FailureExpandButton(expanded) { expanded = !expanded }
             }
             if (expanded) {
                 SelectionContainer {
-                    Text(detail, modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)
+                    Text(detail, modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
                         .verticalScroll(rememberScrollState()), fontSize = 12.sp)
                 }
             } else {
-                Text(detail, modifier = Modifier.fillMaxWidth().clickable { expanded = true },
-                    fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(detail, modifier = Modifier.fillMaxWidth(), fontSize = 13.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (warning != null) Text(warning, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (expanded) TextButton(onClick = { expanded = false }) { Text("Thu gọn", fontSize = 12.sp) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onRetry?.invoke() }, enabled = onRetry != null, modifier = Modifier.weight(1f)) {
-                    Text(retryLabel, color = if (onRetry != null) LocketYellow else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f))
-                }
-                TextButton(onClick = { copyFailure(context, detail) }, modifier = Modifier.weight(1f)) {
-                    Text("Copy mã lỗi", color = LocketYellow)
+            FailureActions(detail, onRetry, retryLabel, showDisabledRetry = true)
+            if (expanded && onDiscard != null) {
+                TextButton(onClick = onDiscard, modifier = Modifier.align(Alignment.End)) {
+                    Text("Bỏ lần gửi", fontSize = 12.sp)
                 }
             }
         }
