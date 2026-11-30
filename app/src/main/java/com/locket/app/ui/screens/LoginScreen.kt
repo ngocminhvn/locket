@@ -292,7 +292,7 @@ fun LoginScreen(
                                 },
                                 onError = { err ->
                                     isLoading = false
-                                    Toast.makeText(context, "Lỗi gửi mã: $err", Toast.LENGTH_LONG).show()
+                                    com.locket.app.ui.components.reportFailure("Lỗi gửi mã: $err")
                                 }
                             )
                         }
@@ -310,7 +310,7 @@ fun LoginScreen(
                                 },
                                 onError = { err ->
                                     isLoading = false
-                                    Toast.makeText(context, "Lỗi đăng nhập: $err", Toast.LENGTH_LONG).show()
+                                    com.locket.app.ui.components.reportFailure("Lỗi đăng nhập: $err")
                                 }
                             )
                         } else {
@@ -324,7 +324,7 @@ fun LoginScreen(
                                 },
                                 onError = { err ->
                                     isLoading = false
-                                    Toast.makeText(context, "Lỗi OTP: $err", Toast.LENGTH_LONG).show()
+                                    com.locket.app.ui.components.reportFailure("Lỗi OTP: $err")
                                 }
                             )
                         }
