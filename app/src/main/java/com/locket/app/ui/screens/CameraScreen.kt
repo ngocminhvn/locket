@@ -851,8 +851,8 @@ fun CameraScreen(
         DisposableEffect(prepared) {
             onDispose { if (!transferred[0]) prepared?.cancel() }
         }
-        // The review displays the decoded, exact upload payload, not a JPEG
-        // snapshot of the capture. Keep the source bitmap for original export.
+        // Show the captured frame immediately, then replace its painter with the
+        // decoded upload payload. The source stays available for original export.
         var uploadPreview by remember(prepared) { mutableStateOf<Bitmap?>(null) }
         var previewFailed by remember(prepared) { mutableStateOf(false) }
         LaunchedEffect(prepared) {
@@ -885,7 +885,7 @@ fun CameraScreen(
         val ownStreak = cameraStreak
         rememberMomentReviewSlots(
             bitmap = bitmap,
-            previewBitmap = if (isPhoto) uploadPreview else bitmap,
+            previewBitmap = uploadPreview ?: bitmap,
             previewFailed = previewFailed,
             onRetryPreview = { prepareAttempt++ },
             originalJpeg = capturedOriginalJpeg,
@@ -907,7 +907,7 @@ fun CameraScreen(
                 viewModel.setReplyToFriend(null)
             },
             onSend = { caption, recipients, overlaysJson, selfOnly, expectedOwner, groupId ->
-                if (!persistingUpload && (!isPhoto || uploadPreview != null)) {
+                if (!persistingUpload && !previewFailed) {
                     persistingUpload = true
                     val video = capturedVideo
                     scope.launch {

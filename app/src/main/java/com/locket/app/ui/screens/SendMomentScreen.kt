@@ -104,7 +104,7 @@ internal class MomentReviewSlots(
 @Composable
 internal fun rememberMomentReviewSlots(
     bitmap: Bitmap,
-    previewBitmap: Bitmap? = bitmap,
+    previewBitmap: Bitmap = bitmap,
     previewFailed: Boolean = false,
     onRetryPreview: () -> Unit = {},
     originalJpeg: ByteArray? = null,
@@ -451,7 +451,7 @@ internal fun rememberMomentReviewSlots(
                         } },
                         onRelease = { it.stopPlayback() }
                     )
-                } else if (previewBitmap != null) {
+                } else {
                     val painter = remember(previewBitmap) { BitmapPainter(previewBitmap.asImageBitmap()) }
                     Image(painter, "Ảnh chuẩn bị gửi", Modifier.fillMaxSize().then(imageTransform), contentScale = ContentScale.Crop)
                 }
@@ -504,20 +504,15 @@ internal fun rememberMomentReviewSlots(
                         }
                     }
                 }
-                if (videoFile == null && previewBitmap == null) {
+                if (videoFile == null && previewFailed) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black, RoundedCornerShape(16.dp)).padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (previewFailed) {
-                            Text("Không xử lý được ảnh", color = Color.White)
-                            TextButton(onClick = onRetryPreview) { Text("Thử lại") }
-                        } else {
-                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
-                            Text("Đang xử lý ảnh…", color = Color.White, fontSize = 13.sp)
-                        }
+                        Text("Không xử lý được ảnh", color = Color.White)
+                        TextButton(onClick = onRetryPreview, enabled = !isPosting) { Text("Thử lại") }
                     }
                 }
-                if (!editingText && videoFile == null && previewBitmap != null && zoom > 1f) {
+                if (!editingText && videoFile == null && zoom > 1f) {
                     Text(String.format(Locale.US, "%.1f×", zoom), color = Color.White, fontSize = 12.sp,
                         modifier = Modifier.align(Alignment.TopStart).padding(16.dp).clip(CircleShape)
                             .background(Color(0x99000000)).clickable { zoom = 1f; offset = Offset.Zero }
@@ -553,7 +548,7 @@ internal fun rememberMomentReviewSlots(
                 IconButton(onClick = onCancel, enabled = !isPosting && !saving, modifier = Modifier.size(56.dp)) {
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
-                val canSend = recipientsReady && (videoFile != null || previewBitmap != null) && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+                val canSend = recipientsReady && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
                 Box(Modifier.size(98.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
                     .clickable(enabled = canSend) {
@@ -566,8 +561,8 @@ internal fun rememberMomentReviewSlots(
                             com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, selectedGroupId)
                     },
                     contentAlignment = Alignment.Center) {
-                    if (isPosting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
-                    else ReviewActionIcon(ReviewIcon.SEND, "Gửi", if (canSend) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
+                    if (isPosting && videoFile != null) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
+                    else ReviewActionIcon(ReviewIcon.SEND, "Gửi", if (canSend || isPosting) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
                 }
                 IconButton(onClick = { sheet = true }, enabled = !isPosting, modifier = Modifier.size(56.dp)) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
