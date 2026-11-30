@@ -22,11 +22,12 @@ import java.io.File
 import java.time.YearMonth
 
 @Composable
-internal fun RewindExportDialog(moments: List<Moment>, month: YearMonth, speed: Float, onDismiss: () -> Unit) {
+internal fun RewindExportDialog(moments: List<Moment>, month: YearMonth, speed: Float, imageDurationMs: Long, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val selection = remember { moments.toList() }
     val rate = remember { speed }
+    val duration = remember { imageDurationMs }
     val filename = "Locket_Rewind_${month}.mp4"
     var output by remember { mutableStateOf<File?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -58,7 +59,7 @@ internal fun RewindExportDialog(moments: List<Moment>, month: YearMonth, speed: 
         title = { Text("Xuất Rewind") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${selection.size} Locket · ${rate}×")
+                Text("${selection.size} Locket · ${(duration / 1000f).toString().replace('.', ',')}s/ảnh · video ${rate}×")
                 Text("Video MP4 vuông 720p, không nhạc nền hoặc âm thanh gốc. Chỉ xuất nội dung ảnh/video, không ghép caption.")
                 if (busy) {
                     LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) },
@@ -93,7 +94,7 @@ internal fun RewindExportDialog(moments: List<Moment>, month: YearMonth, speed: 
                 progress = 0f
                 job = scope.launch {
                     try {
-                        output = RewindVideoExporter.export(context, selection, rate) { progress = it }
+                        output = RewindVideoExporter.export(context, selection, rate, duration) { progress = it }
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) { error = e.localizedMessage ?: "Không tạo được video" }
                     finally { busy = false }
