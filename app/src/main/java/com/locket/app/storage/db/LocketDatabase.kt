@@ -288,6 +288,9 @@ interface LocketDao {
     @Query("SELECT COUNT(*) FROM moments")
     suspend fun momentCount(): Int
 
+    @Query("SELECT COUNT(*) FROM moments WHERE userUid = :owner")
+    fun observeOwnMomentCount(owner: String): Flow<Int>
+
     @Query("SELECT COUNT(*) FROM friends")
     suspend fun friendCount(): Int
 
