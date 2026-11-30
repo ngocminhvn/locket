@@ -15,7 +15,8 @@ internal fun safeMomentDiagnostic(text: String): String {
         .replace(Regex("(?i)([?&](?:token|access_token|id_token|refresh_token|key|signature|sig|x-goog-signature)=)[^&\\s\"]+"), "$1[REDACTED]")
         .replace(Regex("eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"), "[REDACTED]")
         .replace(Regex("(?i)(\"(?:[^\"]*token[^\"]*|authorization|password|api[_-]?key|secret|cookie)\"\\s*:\\s*)\"(?:\\\\.|[^\"\\\\])*\""), "$1\"[REDACTED]\"")
-    return if (safe.length <= MAX_DIAGNOSTIC) safe else safe.take(MAX_DIAGNOSTIC) + "\n[Phản hồi vượt giới hạn 16 KiB ký tự]"
+    val redacted = safe.replace(Regex("(?i)(locket\\.camera/invites/)[^?&\\s\"]+"), "$1[REDACTED]")
+    return if (redacted.length <= MAX_DIAGNOSTIC) redacted else redacted.take(MAX_DIAGNOSTIC) + "\n[Phản hồi vượt giới hạn 16 KiB ký tự]"
 }
 
 private fun redactJson(element: JsonElement): JsonElement {
@@ -24,7 +25,7 @@ private fun redactJson(element: JsonElement): JsonElement {
         for ((key, value) in element.asJsonObject.entrySet()) {
             val normalized = key.lowercase().filter { it.isLetterOrDigit() }
             if (normalized.contains("token") || normalized.contains("password") ||
-                normalized.contains("secret") || normalized in setOf("authorization", "apikey", "cookie", "setcookie")) {
+                normalized.contains("secret") || normalized in setOf("authorization", "apikey", "cookie", "setcookie", "verificationcode", "otp", "sessioninfo", "credential")) {
                 copy.addProperty(key, "[REDACTED]")
             } else copy.add(key, redactJson(value))
         }
