@@ -12,6 +12,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -587,9 +592,22 @@ class MainActivity : ComponentActivity() {
                             tonalElevation = 6.dp
                         ) {
                             Column(Modifier.padding(12.dp)) {
-                                Text("Gửi khoảnh khắc thất bại")
-                                Text(failure.message.take(180))
+                                val errorContext = LocalContext.current
+                                val detail = remember(failure.message) {
+                                    com.locket.app.api.safeMomentDiagnostic(failure.message)
+                                }
+                                Text("Gửi khoảnh khắc thất bại", fontWeight = FontWeight.Bold)
+                                SelectionContainer {
+                                    Text(detail, modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)
+                                        .verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                                        fontSize = 13.sp)
+                                }
                                 if (failure.mayHavePosted) Text("Kiểm tra lịch sử trước khi gửi lại để tránh đăng trùng.")
+                                TextButton(onClick = {
+                                    val clipboard = errorContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                        as android.content.ClipboardManager
+                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Lỗi gửi Locket", detail))
+                                }) { Text("Sao chép lỗi") }
                                 Row(Modifier.align(Alignment.End)) {
                                     TextButton(onClick = { viewModel.discardMomentUpload(failure.id) }) { Text("Bỏ") }
                                     TextButton(onClick = { viewModel.retryMomentUpload(failure.id) }) { Text(if (failure.mayHavePosted) "Vẫn gửi lại" else "Gửi lại") }
