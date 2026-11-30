@@ -74,6 +74,8 @@ fun HomePagerScreen(
     val selectedFriend by viewModel.selectedFriend.collectAsState()
     val friends by viewModel.friends.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
+    var rollcallOpen by remember(currentUser.uid) { mutableStateOf(false) }
+    if (rollcallOpen) RollcallBrowseDialog(viewModel, currentUser.uid, friends) { rollcallOpen = false }
     val feedLoading by viewModel.feedLoading.collectAsState()
     val historyLoading by viewModel.historyLoading.collectAsState()
     val latestError by viewModel.feedError.collectAsState()
@@ -466,7 +468,7 @@ fun HomePagerScreen(
                     else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                 showDropdownArrow = !cameraChrome,
                 avatarUrl = currentUser.profilePictureUrl,
-                onSpeakerClick = { viewModel.syncAllData() },
+                onSpeakerClick = { if (currentUser.uid.isNotBlank()) rollcallOpen = true },
                 onTitleClick = { if (cameraChrome) onOpenFriends() else setFriendFilter(!showFriendFilter) },
                 dropdownExpanded = showFriendFilter,
                 adaptiveBackground = !cameraChrome,
