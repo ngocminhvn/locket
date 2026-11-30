@@ -128,11 +128,8 @@ fun HomeGridScreen(
                                 )
                             } else {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = "Không tải được ảnh cũ",
-                                        color = LocketTextDim,
-                                        fontSize = 14.sp
-                                    )
+                                    com.locket.app.ui.components.FailureDetails(historyError ?: "Không tải được ảnh cũ",
+                                        color = LocketTextDim, fontSize = 14.sp)
                                     TextButton(onClick = { viewModel.loadOlderMoments() }) {
                                         Text(
                                             text = "Thử lại",
