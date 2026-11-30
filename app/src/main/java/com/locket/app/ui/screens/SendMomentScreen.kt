@@ -929,7 +929,7 @@ private fun PhotoInfoDialog(
                         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
                     val dimensions = if (options.outWidth > 0 && options.outHeight > 0)
                         "${options.outWidth} × ${options.outHeight} px" else "Không đọc được kích thước"
-                    "$dimensions\n${options.outMimeType ?: "Không rõ MIME"} · ${photoByteSize(bytes.size.toLong())}\nMức nén encoder: 83/100\nMD5: $md5"
+                    "$dimensions\n${options.outMimeType ?: "Không rõ MIME"} · ${photoByteSize(bytes.size.toLong())}\nMD5: $md5"
                 }
             }
         } catch (e: CancellationException) { throw e }
@@ -956,9 +956,9 @@ private fun PhotoInfoDialog(
                 Text("Ảnh lưu (JPEG)", fontWeight = FontWeight.Bold)
                 Text(jpeg)
                 HorizontalDivider()
-                Text("Ảnh chuẩn bị gửi (WebP)", fontWeight = FontWeight.Bold)
+                Text("Ảnh chuẩn bị gửi", fontWeight = FontWeight.Bold)
                 Text(webp)
-                Text("WebP được cắt vuông, tối đa 1020 px mỗi cạnh. Zoom xem trước không thay đổi ảnh gửi. Thông số EXIF/cảm biến không có trong bitmap thì không thể khôi phục.", fontSize = 12.sp)
+                Text("Ảnh JPEG/PNG/WebP gốc phù hợp được giữ nguyên bytes khi nhỏ hơn 1 MiB (bao gồm metadata gốc). Ảnh cần xử lý được tối ưu WebP theo dung lượng; chỉ giảm độ phân giải khi cần. Zoom xem trước không thay đổi ảnh gửi.", fontSize = 12.sp)
             }
         }, confirmButton = { TextButton(onClick = onClose) { Text("Đóng") } })
 }
