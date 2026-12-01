@@ -124,6 +124,7 @@ internal fun rememberMomentReviewSlots(
     replyToFriend: Friend?,
     streak: Int,
     isPosting: Boolean,
+    streakRecovery: Boolean = false,
     onCancel: () -> Unit,
     onSend: (String, List<String>, String, Boolean, String, String?) -> Unit
 ): MomentReviewSlots {
@@ -422,7 +423,7 @@ internal fun rememberMomentReviewSlots(
         editingCaption = editingText,
         header = {
             Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp)) {
-                Text("Gửi đến...", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold,
+                Text(if (streakRecovery) "Khôi phục chuỗi" else "Gửi đến...", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.Center))
                 IconButton(
                     onClick = { saveLauncher.launch("Locket_${System.currentTimeMillis()}.$saveExtension") },
@@ -592,16 +593,17 @@ internal fun rememberMomentReviewSlots(
                     .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
                     .clickable(enabled = canSend) {
                         val recipients = when {
+                            streakRecovery -> emptyList()
                             selfOnly || selectedGroupId != null -> emptyList()
                             sendAll -> emptyList()
                             else -> selected.toList()
                         }
                         onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
-                            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, selectedGroupId)
+                            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), if (streakRecovery) false else selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
                     },
                     contentAlignment = Alignment.Center) {
                     if (isPosting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
-                    else ReviewActionIcon(ReviewIcon.SEND, "Gửi", if (canSend || isPosting) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
+                    else ReviewActionIcon(ReviewIcon.SEND, if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi", if (canSend || isPosting) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
                 }
                 IconButton(onClick = { sheet = true }, enabled = !isPosting, modifier = Modifier.size(56.dp)) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -632,7 +634,7 @@ internal fun rememberMomentReviewSlots(
                         selected = emptySet()
                     }
                 }
-                if (selfUid.isNotBlank()) item(key = "self-recipient") {
+                if (!streakRecovery && selfUid.isNotBlank()) item(key = "self-recipient") {
                     RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth, avatarName = selfAvatarName) {
                         sendAll = false
                         selfOnly = true
@@ -640,7 +642,7 @@ internal fun rememberMomentReviewSlots(
                         selected = emptySet()
                     }
                 }
-                items(groups, key = { "group:${it.id}" }) { group ->
+                items(if (streakRecovery) emptyList() else groups, key = { "group:${it.id}" }) { group ->
                     RecipientAvatar(group.name, "", selectedGroupId == group.id, false, !isPosting, itemWidth,
                         groupContent = {
                             GroupAvatar(group.imageUrl, group.memberUids, friendsByUid, selfUid, Modifier.fillMaxSize())
@@ -652,7 +654,7 @@ internal fun rememberMomentReviewSlots(
                         selectedGroupId = next
                     }
                 }
-                items(recipientFriends, key = { it.uid }) { friend ->
+                items(if (streakRecovery) emptyList() else recipientFriends, key = { it.uid }) { friend ->
                     RecipientAvatar(friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } },
                         friend.avatarUrl, !sendAll && !selfOnly && friend.uid in selected, false, !isPosting, itemWidth) {
                         if (sendAll || selfOnly || selectedGroupId != null) {
