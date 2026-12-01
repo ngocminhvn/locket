@@ -6,15 +6,15 @@
 
 Built with Kotlin, Jetpack Compose and Rust.
 
-[![Download APK](https://img.shields.io/badge/Download-APK-FFB703?style=for-the-badge&logo=android&logoColor=black)](https://ngocminhvn.github.io/locket/)
+[![Download APK](https://img.shields.io/badge/Download-APK-FFB703?style=for-the-badge&logo=android&logoColor=black)](https://ngocminhvn.github.io/locket-app/)
 
-[![Build](https://github.com/ngocminhvn/locket/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/ngocminhvn/locket/actions/workflows/build.yml)
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/ngocminhvn/locket)
+[![Build](https://github.com/ngocminhvn/locket-app/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/ngocminhvn/locket-app/actions/workflows/build.yml)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/ngocminhvn/locket-app)
 [![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-blue)](LICENSE)
 
-[Download](https://ngocminhvn.github.io/locket/) · [Features](#features) · [Build from source](#build-from-source) · [Report a bug](https://github.com/ngocminhvn/locket/issues)
+[Download](https://ngocminhvn.github.io/locket-app/) · [Features](#features) · [Build from source](#build-from-source) · [Report a bug](https://github.com/ngocminhvn/locket-app/issues)
 
 </div>
 
@@ -26,14 +26,14 @@ An independent native Android client for the existing Locket service. Sign in wi
 
 ## Download
 
-[Download the latest APK](https://ngocminhvn.github.io/locket/) — no personal Firebase or Cloudflare setup is needed for the distributed APK.
+[Download the latest APK](https://ngocminhvn.github.io/locket-app/) — no personal Firebase or Cloudflare setup is needed for the distributed APK.
 
 | Channel | Version | Check in Mod Center |
 | --- | --- | --- |
 | Release | `1.0.<build>R` | Tap the app version |
 | Dev | `1.0.<build>dev` | Long-press the app version |
 
-Automatic update checks are Release-only. Dev and Release use the same signing certificate.
+Automatic update checks are Release-only. Dev and Release use the same signing certificate. If you installed a build that checks the former /locket/ Pages URL, download and install a current signed APK over it once to migrate the updater.
 
 ## Features
 
@@ -48,8 +48,8 @@ Automatic update checks are Release-only. Dev and Release use the same signing c
 Install JDK 17, Android SDK 37.1, Build Tools 36.0.0, NDK 27.2.12479018, Rust and cargo-ndk. Set `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_NDK_HOME` for your installation.
 
 ```bash
-git clone https://github.com/ngocminhvn/locket.git
-cd locket
+git clone https://github.com/ngocminhvn/locket-app.git
+cd locket-app
 
 cargo install cargo-ndk
 ./scripts/build-rust-android.sh
@@ -117,7 +117,7 @@ The workflow expects the alias `androiddebugkey` and the configured keystore/key
 
 To host your own updates, enable **Settings → Pages → GitHub Actions** and replace the upstream repository/Pages URLs in [ModCenterSettings.kt](app/src/main/java/com/locket/app/ui/screens/ModCenterSettings.kt), [stage-pages-update.py](scripts/stage-pages-update.py), any other publisher references and README links with your own URLs.
 
-Run [Build Locket Android APK](https://github.com/ngocminhvn/locket/actions/workflows/build.yml) manually:
+Run [Build Locket Android APK](https://github.com/ngocminhvn/locket-app/actions/workflows/build.yml) manually:
 
 - Release unchecked: Dev; Release checked: Release.
 - Leave Verify only unchecked to publish. Verify only compiles/checks packaging without publishing an APK.

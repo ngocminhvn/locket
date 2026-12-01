@@ -54,10 +54,10 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-private const val REPO = "https://github.com/ngocminhvn/locket"
+private const val REPO = "https://github.com/ngocminhvn/locket-app"
 private val updateClient = OkHttpClient.Builder()
     .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-private const val PAGES = "https://ngocminhvn.github.io/locket"
+private const val PAGES = "https://ngocminhvn.github.io/locket-app"
 private data class UpdateRelease(val version: String, val build: Long, val url: String, val size: Long, val sha256: String?,
     val packageUrl: String = url, val packageSize: Long = size, val packageSha256: String? = sha256, val compressed: Boolean = false)
 
@@ -330,7 +330,7 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
         onLongClick = { updateActions?.check?.invoke("dev") },
         onClick = { updateActions?.check?.invoke("release") }
     )
-    ModRow({ Icon(Icons.Default.Code, null, tint = Color.White) }, "GitHub", "github.com/ngocminhvn/locket") {
+    ModRow({ Icon(Icons.Default.Code, null, tint = Color.White) }, "GitHub", "github.com/ngocminhvn/locket-app") {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO))) }
         catch (e: Exception) { com.locket.app.ui.components.reportFailure("Không mở được GitHub") }
     }

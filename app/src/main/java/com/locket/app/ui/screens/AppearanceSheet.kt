@@ -288,7 +288,7 @@ private fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                         fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
                 }
                 Button(onClick = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ngocminhvn/locket/issues/new"))) }
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ngocminhvn/locket-app/issues/new"))) }
                         .onFailure { com.locket.app.ui.components.reportFailure("Không mở được GitHub") }
                 }, modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp).height(56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = LocketGold, contentColor = LocketOnYellow),
@@ -296,7 +296,7 @@ private fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                     Text("Yêu cầu một tính năng", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
                 TextButton(onClick = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ngocminhvn/locket"))) }
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ngocminhvn/locket-app"))) }
                         .onFailure { com.locket.app.ui.components.reportFailure("Không mở được GitHub") }
                 }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     Text("GitHub · Miễn phí", color = Color(0xFFC8B98B), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

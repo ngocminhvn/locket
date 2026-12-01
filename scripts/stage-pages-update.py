@@ -16,7 +16,8 @@ import time
 repo = os.environ["GITHUB_REPOSITORY"]
 channel = os.environ["LOCKET_CHANNEL"]
 assert channel in ("release", "dev")
-base = "https://ngocminhvn.github.io/locket/"
+owner, repository = repo.split("/", 1)
+base = f"https://{owner.lower()}.github.io/{repository}/"
 pages = Path("pages")
 pages.mkdir(exist_ok=True)
 current = json.loads(Path("output/update.json").read_text())

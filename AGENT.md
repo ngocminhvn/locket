@@ -1,6 +1,6 @@
 # AGENT.md — Locket Android development rules
 
-Repository: [ngocminhvn/locket](https://github.com/ngocminhvn/locket)
+Repository: [ngocminhvn/locket-app](https://github.com/ngocminhvn/locket-app)
 
 This is the authoritative guide for AI coding agents and developers working on this repository. Read it before changing code. The latest explicit owner request and the actual current source take precedence over historical assumptions. Never treat this guide as proof that a feature works on a device.
 
@@ -183,11 +183,11 @@ For device-dependent fixes, verify the affected path on a real device when avail
 - Release: `release=true`, `verify_only=false`; version `1.0.<run>R`.
 - Do not create GitHub Releases, git tags, automatic triggers or alternate distribution channels without instruction.
 - Published APKs use `com.locket.app`, the established persistent signing certificate, monotonic version codes and R8 for both channels. Never change or bypass the signing certificate pin, integrity checks or package validation.
-- Publication uses GitHub Pages at `https://ngocminhvn.github.io/locket/`, with independent Dev and Release entries in `update.json` and corresponding APK/XZ files. Retain the unaffected channel when publishing.
+- Publication uses GitHub Pages at `https://ngocminhvn.github.io/locket-app/`, with independent Dev and Release entries in `update.json` and corresponding APK/XZ files. Retain the unaffected channel when publishing.
 - In Mod Center, tap the version for Release, long-press for Dev. The silent check runs once on entering the authenticated main UI and checks Release only. No automatic Dev fallback, repeated background check or automatic download.
 - Keep manifest/schema, file names, hashes, sizes, channel/version validation, certificate checks and APK installer behavior consistent across publisher and updater.
 - A successful compile or workflow is not proof of publication. Verify the publish/deploy step and actual manifest channel before reporting a new update as available.
-- Repository renaming affects the hardcoded Pages URL in installed APKs. Do not rename or relocate it without a backward-compatible migration plan approved by the owner.
+- The owner approved the migration from locket to locket-app. Builds using the old Pages URL may require one manual in-place update; no legacy mirror is planned. Preserve the signing key, application ID and existing release snapshots. Do not rename or relocate again without owner approval.
 - Never commit APKs, keystores, credentials, generated native libraries, mapping outputs, caches or build outputs.
 
 ## 11. Reporting and completion

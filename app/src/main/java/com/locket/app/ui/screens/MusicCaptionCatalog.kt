@@ -48,7 +48,7 @@ internal object MusicCaptionCatalog {
                 params.forEach { (key, value) -> addQueryParameter(key, value) }
             }.build()
         val request = Request.Builder().url(url)
-            .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket/issues)")
+            .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket-app/issues)")
             .header("Accept", "application/json").build()
         repeat(2) { attempt ->
             delay((1200L - (now() - lastRequest)).coerceAtLeast(0))
@@ -117,7 +117,7 @@ internal object MusicCaptionCatalog {
         }
         val request = Request.Builder()
             .url("https://labs.api.listenbrainz.org/spotify-id-from-mbid/json")
-            .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket/issues)")
+            .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket-app/issues)")
             .header("Accept", "application/json")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()

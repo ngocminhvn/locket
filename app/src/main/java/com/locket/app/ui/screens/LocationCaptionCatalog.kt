@@ -60,7 +60,7 @@ internal object LocationCaptionCatalog {
         withContext(Dispatchers.IO) {
             client.newCall(
                 Request.Builder().url(url)
-                    .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket)")
+                    .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket-app)")
                     .header("Accept", "application/geo+json, application/json")
                     .build()
             ).execute().use { response ->
