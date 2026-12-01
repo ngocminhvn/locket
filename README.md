@@ -171,7 +171,7 @@ The app communicates with Locket's existing backend and uses local storage for c
 
 ## License
 
-The project's own source code, to the extent the project has the rights to license it, is licensed under **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE).
+The project's own source code, to the extent the project has the rights to license it, is licensed under **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE) for the unmodified GPL text and [NOTICE](NOTICE) for copyright, source attribution and additional terms.
 
 Redistribution and modification are permitted under the GPL's conditions, including preservation of applicable notices and provision of corresponding source code when distributing covered binaries.
 
