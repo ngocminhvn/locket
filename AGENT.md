@@ -1,182 +1,211 @@
-# AGENT.md — Developer & AI Agent Guide for Locket Android Client
+# AGENT.md — Locket Android development rules
 
-This document is the authoritative architectural and operational specification for AI agents and human developers maintaining, enhancing, or debugging this repository.
+Repository: [ngocminhvn/locket](https://github.com/ngocminhvn/locket)
 
----
+This is the authoritative guide for AI coding agents and developers working on this repository. Read it before changing code. The latest explicit owner request and the actual current source take precedence over historical assumptions. Never treat this guide as proof that a feature works on a device.
 
-## 1. Project Overview & Mission
+## 1. Mission and priorities
 
-This repository contains a full-featured, native Android client clone of **Locket Camera** built with **Kotlin**, **Jetpack Compose**, **Material 3 Expressive**, **CameraX**, and **Liquid Glass** UI effects.
+Locket is an unofficial native Android client for the existing Locket service. It uses Kotlin, Jetpack Compose, CameraX and a selective Rust/JNI core. The goal is a responsive, reliable, efficient Android experience that preserves the intended Locket-style interface.
 
-The client communicates directly with Locket's production backend:
-* **Firebase Cloud Functions (v2 Callable):** `https://api.locketcamera.com`
-* **Firebase Identity Toolkit (REST Auth):** `https://identitytoolkit.googleapis.com`
-* **Google Cloud Storage Bucket:** `gs://locket-img`
-* **Google Cloud Firestore (REST):** `projects/locket-4252a/databases/(default)` and `databases/locket` (History)
+In order of priority:
 
-### Non-Negotiable Core Rules
-1. **NO FAKE, DEMO, MOCK, OR FABRICATED DATA — STRICT RULE**: All user-facing data must come from the authenticated live backend, genuine user input, or a local cache of previously retrieved real data. Never invent or seed users, friends, photos, moments, messages, conversations, reactions, badges, account status, statistics, streaks, counts, timestamps, or API responses. Do not use hardcoded sample records, random/generated values presented as real data, stock/placeholder photos presented as actual content, or fake success states. If data is missing, show an honest empty state; while loading, show a loading state; on failure, show an appropriate error or retry option. Never silently substitute fabricated data when the API fails or a field is unavailable. Compute derived values only from verified real records, and do not treat unknown values as confirmed facts. This applies to all screens, repositories, storage, networking, and future features. Do not introduce demo modes or mock-data fixtures unless the repository owner explicitly requests them; any authorized test fixtures must remain isolated from the actual app and its production data paths.
-2. **REGISTRATION IS DISABLED**: The "Tạo một tài khoản" (Sign up) action on the landing screen (`WelcomeScreen`) **must remain disabled**. Only login and authenticated session operations are permitted.
-3. **CALLABLE ENVELOPE PROTOCOL**: All Locket Callable endpoints wrap data in `{ "result": { "status": 200, "data": ... } }`. Always unwrap `result` before evaluating `status` or reading `data`.
-4. **IDENTITY TOOLKIT HEADERS**: All Identity Toolkit REST requests must include headers `X-Android-Package: com.locket.Locket` and `X-Android-Cert: 187A27D3D7364A044307F56E66230F973DCCD5B7` to pass client API key restrictions.
+1. Correctness, user privacy, account isolation and data integrity.
+2. Preserve existing features, image/video quality, UI behavior, realtime delivery and update compatibility.
+3. Reduce unnecessary work, latency, memory, storage, network usage and battery drain.
+4. Keep source and architecture simple, maintainable and consistent.
 
----
+Do not trade correctness or visual quality for an unmeasured optimization. Do not silently expand the scope of a requested fix.
 
-## 2. Technology Stack & Environment
+## 2. Required workflow
 
-| Component | Version / Specification |
-|---|---|
-| **Language** | Kotlin 2.4.21 Compose compiler, Java 17 (AGP built-in Kotlin) |
-| **Android SDK** | compileSdk 37.1, targetSdk 34, minSdk 26 |
-| **Android Gradle Plugin (AGP)** | 9.2.1 |
-| **UI Framework** | Jetpack Compose (BOM 2026.11.01), Compose Compiler 2.4.21 |
-| **Design System** | Material 3 Expressive 1.5.0, Liquid Glass gradients on ordinary surfaces; upstream Liquid Glass 1.0.0 shader scoped to bottom navigation (Calm tab selector and color-matched side buttons) |
-| **Camera** | CameraX 1.6.2 (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) |
-| **Networking** | OkHttp 5.5.1, Gson 2.15.0 |
-| **Image Loading** | Coil Compose 2.7.0 |
-| **State Management** | Android Lifecycle ViewModel (`androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0`), Kotlin Coroutines & `StateFlow` |
+- Inspect the latest `main`, this file, the relevant source and recent commits before editing. Record the actual base SHA. Never overwrite changes made by another agent.
+- For local work, inspect `git status` first, preserve uncommitted user changes, and fetch the latest remote state. Do not reset, force-push, rebase shared history or delete unrelated files.
+- Trace the complete affected path: UI, state, lifecycle, API, persistence, cache, widget and background work where applicable. Fix the root cause rather than hiding symptoms.
+- Keep changes focused. Reuse existing components and abstractions instead of creating parallel implementations. Do not introduce dependencies, services, branches or infrastructure without a demonstrated need and owner approval for material changes.
+- Work on `main` unless the owner explicitly asks for another branch. If committing remotely, use the inspected parent SHA and a non-force update; stop and reconcile if the head changes.
+- Separate plans, implementation, compilation, APK publication and device verification in the final report. State what actually happened, not what is expected to happen.
+- Never start a GitHub Actions run, publish an APK, change secrets, rename the repository, change the package ID, or change release infrastructure merely because a source change was requested.
+- A requested commit should contain the completed, scoped change. Report the commit SHA, meaningful changed files, checks performed, known limitations and remaining risks.
 
----
+## 3. Non-negotiable data and security rules
 
-## 3. Architecture & Codebase Map
+- No fake users, friends, photos, conversations, messages, recommendations, badges, streaks, account status, API results or success states. User-visible data must originate from genuine input, the authenticated backend or a previously verified local cache.
+- Show honest loading, empty, stale and error states. Missing data is not an empty successful response; distinguish unknown from known-empty.
+- Existing account login only. Keep registration disabled in `WelcomeScreen`.
+- Never log or commit access/refresh tokens, passwords, cookies, signing keys, service-account credentials, Firebase registration tokens, raw private messages or other personal data. Redact diagnostics before display, copy, issue reporting or sharing.
+- Respect the user's authenticated account, service authorization and privacy boundaries. Never bypass server access controls or invent permissions; a rejected operation is a failure until the actual contract is verified.
+- Do not add third-party analytics, tracking, external data collection or unrelated network traffic without explicit approval.
+- Cancel or invalidate account-owned requests/listeners when switching accounts or logging out; late results from a previous session must not update current-account state.
 
-```
-app/src/main/java/com/locket/app/
-├── MainActivity.kt               # Root Activity, edge-to-edge, screen router
-├── LocketApplication.kt          # Application class, SessionManager DI singleton
-├── model/
-│   └── Models.kt                 # Data classes: User, Moment, Friend, Conversation, CalendarDay
-├── storage/
-│   └── SessionManager.kt         # Token & cached session management (SharedPreferences + Gson)
-├── api/
-│   └── LocketApiClient.kt        # All API protocol, auth, upload, Firestore & Callable calls
-└── ui/
-    ├── LocketViewModel.kt        # Central ViewModel, reactive flows, data synchronization
-    ├── theme/
-    │   ├── Color.kt              # Semantic Locket palette, including #FFB703 and #060505
-    │   └── Theme.kt              # MaterialTheme wrapping
-    ├── components/
-    │   ├── LiquidGlass.kt        # Custom Compose modifier for frosted glass and glow borders
-    │   └── LocketComponents.kt   # TopBar, BottomBar, FeedBottomBar, ShutterButton, FriendFilterSheet
-    └── screens/
-        ├── WelcomeScreen.kt      # Landing screen with mockup phone, login/signup buttons
-        ├── LoginScreen.kt        # Email / Phone OTP authentication screen
-        ├── CameraScreen.kt       # Live camera viewfinder, shutter capture, navigations
-        ├── HomeMomentScreen.kt   # Feed viewer, caption pill overlay, floating reactions, chat input
-        ├── HomeGridScreen.kt     # 3-column grid view of moments with friend filter
-        ├── HistoryScreen.kt      # Infinite dynamic calendar history, stats, MemoryDetailDialog
-        ├── ConversationsScreen.kt# Chat conversations list
-        ├── ChatDetailScreen.kt   # Direct messaging with moment attachment
-        ├── FriendsScreen.kt      # Friends list, user search by username, QR, social share
-        └── ProfileScreen.kt      # User profile, badges, QR card, direct token login
-```
+## 4. Source map and technology
 
----
+Source of truth for dependency versions: `app/build.gradle.kts`, root Gradle files, `gradle/wrapper/`, `rust-core/Cargo.toml`, `Cargo.lock` and `.github/workflows/build.yml`. Do not upgrade them as a side effect of feature work.
 
-## 4. Key Subsystems & Implementation Details
+| Area | Current architecture |
+| --- | --- |
+| Android | minSdk 26, targetSdk 34, compile SDK 37.1; JDK 17 |
+| UI | Kotlin, Jetpack Compose, Material 3 Expressive, Liquid Glass |
+| Capture / playback | CameraX, AndroidX Media3 |
+| Network | OkHttp, Gson, Firestore REST and full Protobuf/gRPC Listen |
+| Local storage | Room / SQLite, account-scoped preferences, disk and memory image cache |
+| Native core | Rust/JNI, bounded LKT1 wire format |
+| Push | Firebase messaging via configured build source set; push-disabled fallback |
+| Distribution | Manual GitHub Actions, signed R8 APK and GitHub Pages |
 
-### 4.1 API & Network Protocol (`LocketApiClient.kt`)
-* **Base URL:** `https://api.locketcamera.com/{function_name}`
-* **Envelope:**
-  ```json
-  POST https://api.locketcamera.com/<endpoint>
-  Headers:
-    Content-Type: application/json
-    Authorization: Bearer <id_token>
-  Body:
-    {"data": { ... }}
-  Response:
-    {"result": {"status": 200, "data": ...}}
-  ```
-* **Friend Name Resolution:** When fetching friends:
-  1. Retrieve friend UIDs from Firestore: `users/{uid}/friends`
-  2. Call `fetchUsers({user_uids: [...]})`
-  3. For any UID not resolved, fallback to Firestore doc: `users/{friendUid}`
-  4. Build clean `displayName = "$first_name $last_name"`, falling back to `username`.
+Main paths (relative to `app/src/main/java/com/locket/app/`):
 
-### 4.2 Storage & Image Upload
-* **Storage Bucket:** `locket-img`
-* **Path:** `users/{uid}/moments/thumbnails/{random20Id}.jpg`
-* **MD5 Calculation:** Standard MD5 hash of base64-encoded JPEG bytes.
-* **Flow:**
-  1. Capture JPEG from CameraX.
-  2. Upload to `https://firebasestorage.googleapis.com/v0/b/locket-img/o?uploadType=media&name={path}`.
-  3. Call `postMomentV2` callable with `thumbnail_url`, `caption`, `recipients`, `md5`.
+| Path | Responsibility |
+| --- | --- |
+| `MainActivity.kt` | Root routes, shared navigation scaffold, deep links, widget entry |
+| `LocketApplication.kt` | Application-level initialization |
+| `api/` | Auth, callable contracts, Firestore, social actions, media transport |
+| `storage/SessionManager.kt`, `storage/db/` | Sessions, account cache, Room database |
+| `ui/LocketViewModel.kt` | State ownership, sync, media jobs, realtime coordination |
+| `ui/MomentPhotoEncoding.kt`, `ui/AdaptiveVideoEncoding.kt` | Android photo/video preparation |
+| `ui/MomentUploadStore.kt`, `ui/MomentUploadRecovery.kt` | Durable media upload state and recovery |
+| `ui/MomentIndex.kt`, `ui/MomentDelta.kt`, `ui/MomentPrefetchPlan.kt` | Incremental indexes, deltas and prefetch |
+| `ui/screens/` | Camera, review, feed, grid, history, chat, friends, profile, Mod Center |
+| `ui/components/`, `ui/glass/`, `ui/theme/` | Shared controls, navigation, errors and visual system |
+| `widget/` | Home-screen widget rendering, configuration and refresh |
+| `rust/RustLocketCore.kt` | Kotlin/native boundary |
+| `push/` | Notification routing and shared push jobs |
 
-### 4.3 History & Memory Viewer (`HistoryScreen.kt`)
-* Dynamically generates calendar month blocks backwards from current date.
-* Maps moments by `year-month-day`.
-* Clicking any day with a photo triggers `MemoryDetailDialog`, presenting:
-  - Full-size cropped squircle photo.
-  - Author avatar, clean display name, and formatted timestamp (`HH:mm • dd/MM/yyyy`).
-  - Translucent caption overlay capsule inside the photo.
-  - Reaction picker (`🔥`, `😍`, `💛`, `😂`, `🥺`).
-* Bottom stats pill calculates real streak and total moments from `moments.size`.
+Other paths: `app/src/pushDev/` and `app/src/pushDisabled/` provide the configured and no-FCM variants; `rust-core/src/` contains the native core; `scripts/` contains native build and publication helpers.
 
-### 4.4 Friend Filtering (`FriendFilterSheet`)
-* In `HomeMomentScreen` and `HomeGridScreen`, clicking the top bar pill opens `FriendFilterSheet`.
-* Selecting "Tất cả bạn bè" displays all moments (`selectedFriend = null`).
-* Selecting a friend (e.g., "Huy Trần") filters both Feed and Grid to that friend's moments and updates the top bar pill to `"Huy v"`.
+## 5. API contracts and mutations
 
----
+The existing API client communicates with the Locket service, Firebase authentication, Firestore and media storage. Inspect the actual endpoint implementation and authorized request/response evidence before changing its contract. Preserve existing authentication configuration and secure transport; do not modify identity headers or package/certificate configuration casually.
 
-## 5. Build, Test & CI/CD
+- Callable requests commonly use a `data` envelope, with a `result` response. Unwrap the actual result before validation.
+- HTTP 200 is transport success, not necessarily business success. A result can contain a failure status or errors inside HTTP 200.
+- Do not require `result.status == 200` universally: some verified successful operations return data or target identifiers without a status field. Validate the operation-specific acknowledgement and reject ambiguous responses.
+- Preserve the distinction between ordinary chat messages and replies to moments: inspect whether the contract requires an explicit null `moment_uid` versus a real moment UID.
+- For group operations, verify the specific operation name, group ID, membership, payload and returned acknowledgement. Never assume that an operation for direct messages has identical group semantics.
+- Resolve names and avatars from real profiles and caches; use the existing fallback logic. Never replace a missing identity with a fabricated user.
+- Keep token refresh single-flight and bounded. Distinguish authentication failures from malformed requests and permission/business errors. Avoid retry storms and duplicated listeners.
+- Retry reads only when appropriate; never blindly repeat non-idempotent mutations. For ambiguous publish/delete/send results, reconcile with server state and the local journal before retrying.
+- Do not mark a deleted moment, cancelled request, removed friend or retracted message successful before a valid acknowledgement. Then update the relevant state, persistent cache, indexes, displayed content and widget if affected. Never resurrect a confirmed deletion from a stale snapshot.
+- A self-only moment must remain self-only; preserve the verified audience contract and do not broaden recipients on failure or retry.
+- Live contract verification must use authorized accounts and non-destructive reads whenever possible. Ask for explicit authorization before a real mutation used solely for testing.
 
-### 5.1 Local Build
-Ensure `JAVA_HOME` points to JDK 17 and `ANDROID_HOME` points to your Android SDK:
-```bash
-export JAVA_HOME=/path/to/jdk-17
-export ANDROID_HOME=/path/to/android-sdk
+## 6. Camera, capture, preview and upload
 
-# Compile Kotlin syntax
+Primary files: `CameraScreen.kt`, `SendMomentScreen.kt`, `MomentPhotoEncoding.kt`, `AdaptiveVideoEncoding.kt` and the media upload store/recovery path.
+
+### Camera lifecycle
+
+- Keep CameraX as the production capture/preview implementation. Keep Android media operations in Kotlin unless measured evidence supports a safe alternative.
+- Open camera hardware only for the active or intentionally approaching camera page. Do not keep offscreen or covered camera/video sessions alive as a prewarming technique.
+- When Rollcall covers Home, stop/unbind the camera use cases, not merely hide the preview. Restore the prior lens and zoom when returning to the active camera. Avoid opening Rollcall during capture, recording or review transitions.
+- Camera disposal, modal dismissal, lifecycle changes and lens switching must not cancel an already transferred durable upload.
+- Keep permission handling, tap focus, zoom, exposure, recording and supported camera extensions intact. Avoid repeated binds and preserve selected lens settings.
+
+### Image preparation
+
+- Show the captured frame immediately; prepare the upload payload asynchronously, then replace the preview with the decoded exact upload bytes without a loading overlay or unnecessary layout jump.
+- Allow interaction and an early send request while preparation runs when other send prerequisites are satisfied. Network upload must wait for a valid prepared payload, not upload an unprocessed or mismatched image. Do not show fake success.
+- Use the current Android encoder. Preserve eligible original JPEG/PNG/WebP bytes when size, orientation, crop and mirror rules permit. Keep original export separate from the upload representation.
+- Current photo limits: original eligibility below or within the exact limit defined by `MomentPhotoEncoding.kt` (1,048,576 bytes); encoded target 1,040,000 bytes; working side cap 4096 px. Lossless WebP is attempted on eligible smaller frames (up to 2048 px on supported Android versions), followed by the existing high-quality adaptive search. Reduce resolution only when necessary; never upscale.
+- Do not add a redundant JPEG conversion, unconditional re-encoding, repeated decoding or extra Bitmap copies. Reuse successful preparation when Send is pressed.
+- Do not lower image resolution, quality floor or change encoder policy to make a benchmark look faster. Rust encoder experiments were not accepted as production replacements without comparable Android measurements.
+
+### Upload ownership
+
+- Persist media jobs and account ownership before transferring work out of review. Keep retry/recovery safe across process death, logout and uncertain server acknowledgements.
+- Stream media instead of buffering complete large files repeatedly. Preserve existing video limits, codec/thumbnail behavior and upload policy; read the active constants before modifying them.
+- Use a single authoritative upload status; errors must remain actionable without discarding the captured media unnecessarily.
+
+## 7. UI, navigation and interaction contracts
+
+- Keep one persistent `LocketScaffold` in `MainActivity` for Camera, Feed, Grid, History and Chat. Shared top/bottom/overlay slots must remain outside changing pager content. Grid is content-only.
+- Use one native horizontal pager for the three primary tabs, with the independent vertical `HomePagerScreen` for camera and moments. Keep gesture arbitration for nested scrolling, pinch zoom and review.
+- Home camera: leading horn opens Rollcall. Photo viewer: hide the leading Back/horn action and preserve the centered title with an equal-size empty slot. Enter the grid using its bottom action. Grid: leading Back returns to Home camera; opening a photo or returning to the previously viewed photo through other intended actions must retain its own semantics.
+- Friends is a standalone full-screen scrollable page with `LocketBackButton`, no drag handle and no bottom Close button. Keep lazy list behavior and a stable header.
+- Use canonical `LocketTopBar`, `LocketBackButton`, `FeedBottomBar`, `LocketProfileAvatar`, `FeedFriendPopup` and shared caption/avatar/error components. Do not duplicate the whole header just to reuse a button.
+- Preserve the upstream Liquid Glass 1.0.0 Calm navigation material and its held-lens drag/release behavior. Keep the 54 dp bar, 4 dp content padding and 4 dp pill inset unless the owner requests a design change. Side buttons use the same optical preset with restrained illumination, not selector drag.
+- Keep the selector on the committed route, not a transient pager index. Use alpha-only Fade Through for fixed-size icon changes and the established 85–100% scale/fade for appearing or disappearing chrome. No extra spring, bounce, haptics, window scaling or overscroll stretch.
+- Do not force 120 Hz, a fixed refresh rate or a display mode.
+- Preserve image aspect ratios, caption styling, animation timing, keyboard behavior, selection state and scroll anchors. Avoid whole-screen recomposition from frame-by-frame motion; defer rapidly changing progress to drawing/graphics layers.
+- Use real semantic color pairs for foreground/background. Error banners must use a readable opaque surface, explicit matching text/icon colors, readable expanded diagnostic text and contrast-aware actions. Preserve retry, copy and swipe-up dismissal; redact sensitive data.
+- Reuse avatar fallback across app and widget. Derive up to two Unicode-aware initials from actual names, preserve intended capitalization, handle single-word/single-character names and use a safe fallback if no usable letters exist. Do not invent an avatar image.
+- Do not hardcode personal names or sample records into production UI.
+
+## 8. Cache, realtime, background work and widgets
+
+- Render cached account-scoped data first; reconcile with network results using stable IDs and incremental updates. Keep existing paging, indexes and Room migrations intact.
+- Share image request/cache infrastructure where practical. Use stable cache identity, correctly sized bitmaps and bounded memory/disk budgets. Revisiting a cached image should not require an avoidable network download.
+- Prioritize visible media over prefetch. Keep prefetch bounded, cancellable and adaptive to scroll direction and lifecycle. Do not enlarge offscreen pager counts or keep a large feed of decoded bitmaps in RAM to disguise jank.
+- Do not clear all caches or reload all pages for a single changed or deleted item. Update affected records and invalidate the corresponding rendered data.
+- Keep Firestore subscriptions lifecycle/account-owned, deduplicated, and scoped to needed targets. Preserve reconnect behavior, cancellation, bounded backoff and cache reconciliation. Do not replace working realtime with rapid polling.
+- Preserve configured FCM behavior, token registration, account ownership, rotation/re-registration and logout cleanup. No new persistent socket, wake lock, foreground service, periodic alarm or aggressive worker merely to make updates appear immediate.
+- Keep widget refresh primarily event/push-driven with the existing bounded fallback and screen-on behavior. Inspect the current refresh code and configured interval rather than guessing. No forced wakeups or new background polling without owner approval.
+- Widget rendering, captions, initials, sender identity, badge and theme must stay consistent with the app. The widget may use its own Android renderer; share semantics, not necessarily Compose.
+- A widget tap must resolve the actual currently displayed moment, not a stale captured ID. Reload/push/deletion must update widget content and click target consistently. Skip redundant renders/downloads when state is unchanged.
+- Preserve safe behavior without a configured Firebase project; do not fabricate successful push registration or notifications.
+
+## 9. Rust and performance rules
+
+- Rust is for selected bounded parsing, validation and business computation. Kotlin owns Android UI, CameraX, Media3, Room/SQLite, HTTP, widgets, secure storage and installation.
+- Do not migrate a Kotlin path to Rust simply because Rust is assumed faster. Measure real workload, allocations, JNI transfer, CPU, latency and memory on comparable builds. Avoid extra serialization and JNI crossings.
+- Preserve versioned LKT1 contracts and JNI symbols; invalid input must return a controlled error, not panic or become a successful empty response.
+- Build native libraries only through `scripts/build-rust-android.sh`. Preserve all four supported ABIs. Never commit generated binaries or Cargo target directories.
+- Do not migrate Room to rusqlite without comparable measurements, explicit approval and a migration/rollback design. Preserve transaction boundaries and account isolation.
+- Preserve current R8, resource shrinking, Gson/Room/JNI keep rules and full Protobuf/gRPC reflection requirements. Never disable R8 globally to hide a release crash.
+- Keep `app/src/main/baseline-prof.txt`: it is a production startup profile seed, not a removable test or proof of measured performance.
+- Report before/after performance only if actually measured under comparable conditions. Distinguish host measurements from physical-device measurements and debug from signed release builds.
+
+## 10. Build, validation and publication
+
+### Local checks
+
+Use JDK 17, the repository Gradle wrapper, the configured SDK/NDK, and Rust toolchain. Relevant commands:
+
+```sh
+git diff --check
+cargo check --manifest-path rust-core/Cargo.toml --locked
+./scripts/build-rust-android.sh
 ./gradlew compileDebugKotlin
-
-# Build Debug APK
 ./gradlew assembleDebug
 ```
-The resulting APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-### 5.2 GitHub Actions CI
-The workflow `.github/workflows/build.yml` runs on manual dispatch or the existing explicit manual-build-request marker with its required commit-message guard. Do not add automatic source-change, pull request, or scheduled builds. Start a build only when the repository owner explicitly requests one. It builds Rust, compiles and signs the R8 release APK, verifies the certificate, uploads APK/XZ artifacts and mapping, and deploys the selected Dev/Release channel to GitHub Pages when enabled.
+Run the checks relevant to the change when the environment supports them. Do not claim compilation success when Gradle, Android SDK, Rust, credentials or device access is unavailable.
 
----
+The owner removed `docs/`, `tests/`, Android unit tests, Rust test modules and benchmark-only code. Do not recreate permanent test/report directories, test dependencies or benchmark infrastructure unless requested. Use temporary local checks or authorized device verification as appropriate; keep generated outputs outside tracked source.
 
-## 6. Guidelines for AI Agents
+For device-dependent fixes, verify the affected path on a real device when available: signed/minified startup, navigation, camera binding/rebinding, capture, preview and send, realtime and push, widget updates or account switching as applicable. Compilation alone is not runtime verification.
 
-When modifying this repository:
-1. **Never commit APK or build binaries** into git (`.gitignore` enforces this).
-2. **Always test Kotlin compilation** with `./gradlew compileDebugKotlin` before declaring work done.
-3. **Verify API responses** against real authenticated backend responses and existing protocol contracts; never fabricate success.
-4. **Preserve Liquid Glass styling**: Use `.liquidGlassEffect()` for ordinary cards. The central three-tab bottom navigation capsule uses upstream `dev.shayxo.liquidglass:liquidglass:1.0.0` Calm GlassTabBar as in TKB SV, including its native held-lens drag and release-to-select gesture. Preserve the existing nav layout, horizontal pager, and side buttons; side buttons use the same complete Calm bar material and lighting, with restrained press illumination and no selector drag or geometry deformation. Suppress nav haptics and avoid additional bounce or drag animations. The shared adapter in `ui/glass/LocketNavigationGlass.kt` uses TKB's default full-resolution glass recording and complete Calm optical/motion preset. Only height (54 dp), content padding (4 dp), pill inset (4 dp), Locket icon colors and the existing surrounding layout are retained. The selector follows the committed navigation route, not transient pager indices.
-5. **Keep Signup disabled** in `WelcomeScreen.kt`.
+### CI and updates
 
-### Rust core rules
+- `.github/workflows/build.yml` is manual-only. Ordinary commits must not trigger builds. The existing explicit marker mechanism uses `.github/manual-build-request.txt` and its commit-message guard.
+- Start a build only on explicit owner request. Do not cancel existing runs unless requested. A verification-only run checks compilation, R8 and packaging; it does **not** sign/publish a downloadable APK or advance the update index.
+- Dev: `release=false`, `verify_only=false`; version `1.0.<run>dev`.
+- Release: `release=true`, `verify_only=false`; version `1.0.<run>R`.
+- Do not create GitHub Releases, git tags, automatic triggers or alternate distribution channels without instruction.
+- Published APKs use `com.locket.app`, the established persistent signing certificate, monotonic version codes and R8 for both channels. Never change or bypass the signing certificate pin, integrity checks or package validation.
+- Publication uses GitHub Pages at `https://ngocminhvn.github.io/locket/`, with independent Dev and Release entries in `update.json` and corresponding APK/XZ files. Retain the unaffected channel when publishing.
+- In Mod Center, tap the version for Release, long-press for Dev. The silent check runs once on entering the authenticated main UI and checks Release only. No automatic Dev fallback, repeated background check or automatic download.
+- Keep manifest/schema, file names, hashes, sizes, channel/version validation, certificate checks and APK installer behavior consistent across publisher and updater.
+- A successful compile or workflow is not proof of publication. Verify the publish/deploy step and actual manifest channel before reporting a new update as available.
+- Repository renaming affects the hardcoded Pages URL in installed APKs. Do not rename or relocate it without a backward-compatible migration plan approved by the owner.
+- Never commit APKs, keystores, credentials, generated native libraries, mapping outputs, caches or build outputs.
 
-- Business parsing/policy lives in `rust-core`; Android HTTP, Room, UI, media,
-  widget, secure storage, package verification and installation stay Kotlin.
-- Verify Rust with `cargo check --manifest-path rust-core/Cargo.toml --locked` and
-  Android Kotlin compilation with JDK 17 after boundary changes.
-- Build JNI only through `scripts/build-rust-android.sh`; never commit `target/`
-  or generated `app/src/main/jniLibs/*.so`.
-- Keep the `LKT1` protocol versioned and bounded. JNI input errors must not
-  panic or become successful empty data.
-- Do not migrate Room to rusqlite without comparable device benchmarks and a
-  one-writer transactional migration/rollback plan.
-- Preserve the explicitly requested build policy; do not run CI unless the
-  repository owner asks for an APK build.
+## 11. Reporting and completion
 
-### Navigation and release performance
+Give a short, factual completion report in the owner's language:
 
-- Keep system refresh-rate selection untouched: never request a fixed/high display mode or force 120 Hz. Reuse native pager gesture/velocity handling and `LocketMotion.kt` for settling; defer swipe progress reads to drawing/graphics layers where possible. Do not increase offscreen page or image prefetch counts just for smoothness. Preserve image and Liquid Glass quality; no background camera/video playback for prewarming.
+- What was changed and why, including the user-visible behavior.
+- Commit SHA and link, if a commit was actually pushed.
+- Checks performed and their real outcomes; separate source review, local compile, CI, publication and device validation.
+- Any intentional tradeoffs, unverified assumptions, blockers and remaining regressions.
+- Whether a new APK was requested, built and published, or whether the user still needs a new build.
 
-- Navigation motion: fixed-size icon swaps use alpha-only Fade Through at fixed anchors; geometry changes or appearing/disappearing chrome use the reference fade plus 85–100% scale, driven by pager progress during gestures. Keep the profile avatar stationary and the Liquid Glass selector's original slide; never add spring, bounce, haptics or whole-window scaling.
+Do not say "fixed", "tested", "published", "faster" or "saves battery" as a verified result unless the corresponding evidence exists. A code change can be committed while device verification remains pending; say so.
 
-- The authenticated Camera, Feed, Grid, History and Chat routes share one persistent `LocketScaffold` in `MainActivity`. Keep its top/bottom/overlay slots outside the changing pager content; Grid must remain content-only. Do not add screen-local copies of the main navigation or friend filter.
-- Use the canonical `LocketTopBar`, `FeedBottomBar`, `LocketProfileAvatar` and `FeedFriendPopup`. Keep the home glyph, glass preset, fixed side slots and unread badge in the shared components. Detail/auth/review screens retain their intentional full-screen behavior.
-- Prefer existing shared inputs, caption sheets, caption rendering and skeleton components over duplicating visual implementations. Preserve per-feature semantics and the separate Android widget renderer.
+## 12. Repository hygiene and licensing
 
+Keep the repository focused on source and necessary build assets. Preserve README, this guide, production profiles, legal notices required by dependencies, and build/publishing scripts.
 
-- Main tabs use one HorizontalPager with a monotonic tween; no second slide, fade, bounce, shake or stretch overscroll. Vertical HomePager remains independent. Do not animate the entire window or add vibration effects.
-- Release enables R8 and resource shrinking. Preserve Gson model fields, Room storage schema and JNI symbols. The checked-in baseline profile is a small manually authored startup seed, not a measured/generated benchmark profile. CI verifies that the compiled APK contains a baseline profile. Do not claim performance gains without measurement.
-- SDK 37.1, AGP 9.2.1, Gradle 9.4.1 and the November 2026 Compose BOM follow the TKB SV toolchain. Workflow stays manual-only.
-- Firestore Listen uses full Protobuf generated messages and gRPC. Preserve reflected message/builder accessors, enum descriptors, runtime members and provider constructors in R8. Do not fix minified startup crashes by disabling R8 globally or deleting these rules. Test the signed APK on a device, including logged-in startup and receiving a real Listen response; a successful compile or debug launch does not prove a minified release is safe. A Lite migration requires regenerating compatible messages/stubs and validating the real protocol.
+The project's own licensable source is GPL-3.0-only. Keep `LICENSE` as verbatim GNU GPL v3 text; do not add custom license restrictions or recreate a supplemental NOTICE unless requested. Respect third-party licenses, existing copyright notices, and rights already granted under previous licenses.
+
+Do not claim this is an official Locket application or that the project owns third-party trademarks, assets or services.
