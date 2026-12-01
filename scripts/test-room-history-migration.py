@@ -72,10 +72,27 @@ def main():
     own = """SELECT id FROM moments WHERE userUid=? AND (timestampSeconds,id)<(?,?)
              ORDER BY timestampSeconds DESC,id DESC LIMIT ?"""
     assert_index(connection, own, ("owner-0", 50, "0250", 100), "index_moments_userUid_timestampSeconds_id")
-    chat = """SELECT id FROM chat_messages WHERE conversationId=? AND (createdAtMs,id)<(?,?)
-              ORDER BY createdAtMs DESC,id DESC LIMIT ?"""
-    assert_index(connection, chat, ("conversation-0", 50, "0250", 100),
-                 "index_chat_messages_conversationId_createdAtMs_id")
+    dao_source = (APP / "storage/db/LocketDatabase.kt").read_text()
+    for name, boundaries in (
+        ("newestChatMessageKeys", (None,)),
+        ("olderChatMessageKeys", ((50, "0250"), (1, "0007"), (0, "0000"))),
+    ):
+        match = re.search(r'@Query\("""\s*([^"]+)"""\)\s*suspend fun ' + name + r'\(', dao_source)
+        assert match is not None, name
+        sql = match.group(1).strip()
+        for boundary in boundaries:
+            for conversation in ("conversation-0", "conversation-1", "missing"):
+                arguments = {"conversationId": conversation, "limit": 101}
+                if boundary is not None:
+                    arguments.update(time=boundary[0], id=boundary[1])
+                assert_index(connection, sql, arguments,
+                             "COVERING INDEX index_chat_messages_conversationId_createdAtMs_id")
+                expected = sorted(
+                    ((row[5], row[0]) for row in before["chat_messages"]
+                     if row[1] == conversation and (boundary is None or (row[5], row[0]) < boundary)),
+                    reverse=True,
+                )[:101]
+                assert connection.execute(sql, arguments).fetchall() == expected
     page = list(connection.execute(newest, (100,)))
     ids = []
     while page:

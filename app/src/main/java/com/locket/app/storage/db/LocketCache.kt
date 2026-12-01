@@ -114,8 +114,8 @@ class LocketCache(
 
     internal suspend fun chatWindow(conversationId: String, before: ChatCursor? = null): ChatWindow? {
         val size = 100
-        val rows = if (before == null) dao.newestChatMessages(conversationId, size + 1)
-        else dao.olderChatMessages(conversationId, before.time, before.id, size + 1)
+        val rows = if (before == null) dao.newestChatMessageKeys(conversationId, size + 1)
+        else dao.olderChatMessageKeys(conversationId, before.time, before.id, size + 1)
         val oldest = rows.getOrNull(minOf(size, rows.size) - 1) ?: return null
         // Keep a lower bound so new messages never shift older visible rows out.
         return ChatWindow(ChatCursor(oldest.createdAtMs, oldest.id), rows.size > size)

@@ -109,6 +109,8 @@ data class ChatMessageEntity(
     val reactionsJson: String = "[]"
 )
 
+data class ChatMessageKey(val createdAtMs: Long, val id: String)
+
 // ---------------------------------------------------------------------------
 // Mappers Entity <-> Model (giu nguyen 1-1, khong them/bot field)
 // ---------------------------------------------------------------------------
@@ -430,18 +432,19 @@ interface LocketDao {
         if (conversations.isNotEmpty()) insertConversations(conversations)
     }
 
+    // The paging window only needs keys, which are covered by the chat index.
     @Query("""
-        SELECT * FROM chat_messages WHERE conversationId = :conversationId
+        SELECT createdAtMs, id FROM chat_messages WHERE conversationId = :conversationId
         ORDER BY createdAtMs DESC, id DESC LIMIT :limit
     """)
-    suspend fun newestChatMessages(conversationId: String, limit: Int): List<ChatMessageEntity>
+    suspend fun newestChatMessageKeys(conversationId: String, limit: Int): List<ChatMessageKey>
 
     @Query("""
-        SELECT * FROM chat_messages WHERE conversationId = :conversationId
+        SELECT createdAtMs, id FROM chat_messages WHERE conversationId = :conversationId
         AND (createdAtMs, id) < (:time, :id)
         ORDER BY createdAtMs DESC, id DESC LIMIT :limit
     """)
-    suspend fun olderChatMessages(conversationId: String, time: Long, id: String, limit: Int): List<ChatMessageEntity>
+    suspend fun olderChatMessageKeys(conversationId: String, time: Long, id: String, limit: Int): List<ChatMessageKey>
 
     @Query("""
         SELECT * FROM chat_messages WHERE conversationId = :conversationId
