@@ -311,7 +311,7 @@ fun ChatDetailScreen(
                         val draft = row.pending
                         if (draft != null) {
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                                Text(draft.text, color = Color.Black, fontSize = 17.sp,
+                                Text(draft.text, color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                                     modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(28.dp)).background(sentColor)
                                         .padding(horizontal = 18.dp, vertical = 12.dp))
                                 when {
@@ -402,8 +402,8 @@ fun ChatDetailScreen(
                                                     Text(
                                                         text = ownerName,
                                                         color = Color.White,
-                                                        fontSize = 18.sp,
-                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 16.sp,
+                                                        fontWeight = FontWeight.SemiBold,
                                                         modifier = Modifier.weight(1f, fill = false),
                                                         maxLines = 1,
                                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -485,7 +485,7 @@ fun ChatDetailScreen(
                     onValueChange = { updateDraft(it) },
                     modifier = Modifier.weight(1f),
                     textStyle = androidx.compose.ui.text.TextStyle(
-                        color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                        color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                         fontFamily = LocketFontFamily
                     ),
                     cursorBrush = SolidColor(Color.White),
@@ -494,7 +494,7 @@ fun ChatDetailScreen(
                     keyboardActions = KeyboardActions(onSend = { sendText(inputMessage, true) }),
                     decorationBox = { inner ->
                         Box {
-                            if (inputMessage.isEmpty()) Text("Gửi tin nhắn...", color = Color.White.copy(alpha = 0.60f), fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            if (inputMessage.isEmpty()) Text("Gửi tin nhắn...", color = Color.White.copy(alpha = 0.60f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             inner()
                         }
                     }
@@ -555,8 +555,8 @@ fun ChatDetailScreen(
                 Text(
                     text = headerName,
                     color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
@@ -789,7 +789,7 @@ private fun MessageBubble(
             Text(
                 text = msg.text,
                 color = if (msg.isMe) Color.Black else Color.White,
-                fontSize = 18.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) }.clip(shape)
                     .background(if (msg.isMe) sentColor else bubbleColor)
