@@ -1,7 +1,6 @@
 package com.locket.app.ui
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MomentPrefetchPlanTest {
@@ -16,9 +15,14 @@ class MomentPrefetchPlanTest {
     fun reverseDirectionAndTargetArePrioritizedWithoutDuplicates() {
         val plan = momentPrefetchPlan(30, 10, 8, 8, false)
         assertEquals(listOf(10, 8), plan.urgent)
-        assertTrue(plan.nearby.containsAll(listOf(9, 7, 6, 5, 4, 3, 2, 11, 12, 13)))
-        assertEquals(plan.nearby.distinct(), plan.nearby)
-        assertTrue(plan.urgent.none { it in plan.nearby })
+        assertEquals(listOf(9, 7, 6, 5, 4, 3, 2, 11, 12, 13), plan.nearby)
+    }
+
+    @Test
+    fun distantTargetAddsNeighborsAfterTheCurrentWindow() {
+        val plan = momentPrefetchPlan(32, 4, 24, 8, true)
+        assertEquals(listOf(4, 24), plan.urgent)
+        assertEquals((5..12).toList() + listOf(3, 2, 1) + (25..29), plan.nearby)
     }
 
     @Test
