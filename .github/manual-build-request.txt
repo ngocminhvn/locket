@@ -1,1 +1,1 @@
-Build Dev: widget exact moment navigation and latest fixes (acea38c)
+Build Dev: exact camera upload preview and high-quality ZSL (454e9dc)
