@@ -88,11 +88,12 @@ fun HistoryScreen(
     val currentUser by viewModel.currentUser.collectAsState()
     val friends by viewModel.friends.collectAsState()
     val birthdayIds = remember(friends) { friends.map { it.uid }.distinct().sorted() }
-    var sharedBirthdays by remember(currentUser.uid, birthdayIds) { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    LaunchedEffect(currentUser.uid, birthdayIds) {
-        if (currentUser.uid.isBlank() || birthdayIds.isEmpty()) return@LaunchedEffect
+    var sharedBirthdays by remember(currentUser.uid, birthdayIds) {
+        mutableStateOf(viewModel.cachedCalendarBirthdays(currentUser.uid, birthdayIds))
+    }
+    LaunchedEffect(currentUser.uid, birthdayIds, tabActive) {
+        if (!tabActive || currentUser.uid.isBlank() || birthdayIds.isEmpty()) return@LaunchedEffect
         while (true) {
-            sharedBirthdays = emptyMap()
             val snapshot = viewModel.calendarBirthdays(currentUser.uid, birthdayIds)
             sharedBirthdays = snapshot.values
             delay((snapshot.expiresAt - System.currentTimeMillis()).coerceAtLeast(1000L))

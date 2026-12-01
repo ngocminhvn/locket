@@ -795,8 +795,9 @@ class LocketViewModel(
                     refreshGroupRows(account)
                     apiClient.groupEvents(account).collect {
                         if (!foreground || !activeAccount(account)) return@collect
-                        refreshGroupRows(account)
-                        if (activeAccount(account)) _groupEventVersion.value++
+                        refreshGroupRows(account).onSuccess {
+                            if (activeAccount(account)) _groupEventVersion.value++
+                        }
                         retry = 1_000L
                     }
                 } catch (e: CancellationException) { throw e }
@@ -2499,6 +2500,16 @@ class LocketViewModel(
     @androidx.annotation.Keep
     internal data class BirthdaySnapshot(val ids: List<String>, val values: Map<String, Int>, val expiresAt: Long)
     private val birthdayLock = Mutex()
+
+    internal fun cachedCalendarBirthdays(owner: String, friendIds: List<String>): Map<String, Int> {
+        if (owner.isBlank() || !activeAccount(owner)) return emptyMap()
+        val ids = friendIds.distinct().sorted()
+        val now = System.currentTimeMillis()
+        val cached = runCatching {
+            auxGson.fromJson(sessionManager.readAux(owner, "calendar_birthdays"), BirthdaySnapshot::class.java)
+        }.getOrNull()
+        return cached?.takeIf { it.ids == ids && it.expiresAt in (now + 1)..(now + 3_600_000L) }?.values.orEmpty()
+    }
 
     internal suspend fun calendarBirthdays(owner: String, friendIds: List<String>): BirthdaySnapshot = birthdayLock.withLock {
         val ids = friendIds.distinct().sorted()

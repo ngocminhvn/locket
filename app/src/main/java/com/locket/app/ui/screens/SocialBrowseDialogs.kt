@@ -1185,7 +1185,9 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
     LaunchedEffect(owner, requestedDate, refresh) {
         loading = true
         error = null
-        posts = emptyList()
+        // Keep the current week's cards visible during a same-week refresh.
+        // A different week must never display the previous week's posts.
+        if (displayDate != requestedDate) posts = emptyList()
         displayDate = requestedDate
         // The server recorded Nov 30, 2026 as week 48, not ISO 49.
         // ISO is only a candidate request key; the server formula is unverified.
@@ -1247,8 +1249,8 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                     TextButton(enabled = !loading && displayDate.plusWeeks(1) <= today,
                         onClick = { requestedDate = displayDate.plusWeeks(1); refresh++ }) { Text("Tuần sau") }
                 }
-                SocialStatus(loading, error, posts.isEmpty(), "Chưa có bài Rollcall trong tuần này")
-                if (!loading && error == null && posts.isNotEmpty()) {
+                SocialStatus(loading && posts.isEmpty(), error, posts.isEmpty(), "Chưa có bài Rollcall trong tuần này")
+                if (posts.isNotEmpty()) {
                     LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(16.dp),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
                         items(posts, key = { it.string("uid") ?: it.toString() }) { post ->
