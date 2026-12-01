@@ -100,12 +100,13 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
             }
         }
     }
+    val candidateDate = candidate
     ProfileSettingsRow(
         icon = { Icon(Icons.Default.LocalFireDepartment, null, tint = LocketYellow) },
         title = "Khôi phục chuỗi",
         subtitle = when {
             busy -> "Đang đọc ảnh..."
-            candidate != null -> formatRecoveryDate(candidate)
+            candidateDate != null -> formatRecoveryDate(candidateDate)
             loading -> "Đang kiểm tra chuỗi..."
             streakError -> "Không kiểm tra được chuỗi · Thử lại"
             else -> "Không có chuỗi cần khôi phục"

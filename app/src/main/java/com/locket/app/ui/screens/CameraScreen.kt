@@ -97,7 +97,6 @@ import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlin.math.abs
 
-@androidx.annotation.OptIn(ExperimentalZeroShutterLag::class)
 @Composable
 fun CameraScreen(
     viewModel: LocketViewModel,
@@ -346,7 +345,7 @@ fun CameraScreen(
                 val rotation = previewView.display?.rotation ?: android.view.Surface.ROTATION_0
                 val viewPort = ViewPort.Builder(Rational(1, 1), rotation).setScaleType(ViewPort.FILL_CENTER).build()
                 previewView.setScreenFlashWindow(activity?.window)
-                fun bind(selector: CameraSelector, extension: Boolean, hdr: Boolean, advanced: Boolean, includeVideo: Boolean, zsl: Boolean = false): Camera {
+                fun bind(selector: CameraSelector, extension: Boolean, hdr: Boolean, advanced: Boolean, includeVideo: Boolean): Camera {
                     unbindOwned()
                     val preview = Preview.Builder().setTargetRotation(rotation).apply {
                         // Do not constrain the live stream to the upload resolution.
@@ -357,7 +356,7 @@ fun CameraScreen(
                     }.build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                     val photo = ImageCapture.Builder()
                         .setTargetRotation(rotation)
-                        .setCaptureMode(if (zsl) ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG else ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setFlashMode(ImageCapture.FLASH_MODE_OFF)
                         .apply {
                             if (!extension && advanced) setResolutionSelector(cameraPhotoResolutionSelector(requestedHighQuality))
@@ -397,18 +396,10 @@ fun CameraScreen(
                 } else if (requestedHighQuality) {
                     // Prefer a photo-only session so the video stream does not constrain still resolution.
                     // Fall back to default photo sizing if the preferred configuration cannot bind.
-                    val zslSupported = !cameraPreferences.selfieFlash && runCatching {
-                        cameraProvider.getCameraInfo(cameraSelector).isZslSupported()
-                    }.getOrDefault(false)
-                    try {
-                        if (zslSupported) {
-                            try { bind(cameraSelector, false, false, true, false, zsl = true) }
-                            catch (e: Exception) {
-                                android.util.Log.w("LocketCamera", "ZSL bind failed; keeping high-resolution still capture", e)
-                                bind(cameraSelector, false, false, true, false)
-                            }
-                        } else bind(cameraSelector, false, false, true, false)
-                    } catch (_: Exception) {
+                    // Keep the proven still-capture session: ZSL may bind successfully
+                    // yet fail to stream on some devices.
+                    try { bind(cameraSelector, false, false, true, false) }
+                    catch (_: Exception) {
                         try { bind(cameraSelector, false, false, false, false) }
                         catch (_: Exception) { bind(cameraSelector, false, false, false, true) }
                     }
@@ -620,9 +611,7 @@ fun CameraScreen(
         val zoomAtCapture = boundCamera?.cameraInfo?.zoomState?.value?.zoomRatio
         val captureMode = when {
             extensionActive -> "CameraX Extension (${cameraPreferences.extension})"
-            requestedHighQuality -> if (capture.captureMode == ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG && capture.flashMode == ImageCapture.FLASH_MODE_OFF)
-                "CameraX ImageCapture · Chất lượng cao · ZSL yêu cầu"
-            else "CameraX ImageCapture · Chất lượng cao"
+            requestedHighQuality -> "CameraX ImageCapture · Chất lượng cao"
             else -> "CameraX ImageCapture"
         }
         fun details(mode: String): String = buildString {

@@ -1,1 +1,1 @@
-Build Dev: exact camera upload preview and high-quality ZSL (454e9dc)
+Build Dev: restore stable still capture and fix streak compilation (after 121dev)
