@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
@@ -82,7 +83,8 @@ private fun FailureExpandButton(expanded: Boolean, onClick: () -> Unit) {
             contentAlignment = Alignment.Center) {
             Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                 contentDescription = if (expanded) "Thu gọn lỗi" else "Mở rộng chi tiết lỗi",
-                modifier = Modifier.size(18.dp))
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -92,7 +94,8 @@ private fun FailureActions(
     detail: String,
     onRetry: (() -> Unit)?,
     retryLabel: String = "Thử lại",
-    showDisabledRetry: Boolean = false
+    showDisabledRetry: Boolean = false,
+    actionColor: Color = LocketYellow
 ) {
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -100,14 +103,14 @@ private fun FailureActions(
             TextButton(onClick = { onRetry?.invoke() }, enabled = onRetry != null,
                 modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = LocketYellow)) {
+                colors = ButtonDefaults.textButtonColors(contentColor = actionColor)) {
                 Text(retryLabel, fontSize = 12.sp, maxLines = 1)
             }
         } else Spacer(Modifier.weight(1f))
         TextButton(onClick = { copyFailure(context, detail) },
             modifier = Modifier.weight(1f).heightIn(min = 40.dp),
             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-            colors = ButtonDefaults.textButtonColors(contentColor = LocketYellow)) {
+            colors = ButtonDefaults.textButtonColors(contentColor = actionColor)) {
             Text("Copy mã lỗi", fontSize = 12.sp, maxLines = 1)
         }
     }
@@ -173,33 +176,48 @@ internal fun FailureBanner(
             }
         )
     }
+    // Keep the surface and its foreground paired; an alpha-adjusted surface can
+    // miss Material3's contentColorFor lookup and inherit a black foreground.
+    val colors = MaterialTheme.colorScheme
+    val background = colors.surface.copy(alpha = 1f)
+    val foreground = colors.onSurface
+    val actionColor = listOf(colors.primary, Color(0xFF805500), foreground).first { candidate ->
+        candidate == foreground || run {
+            val a = candidate.luminance()
+            val b = background.luminance()
+            (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f) >= 4.5f
+        }
+    }
     Surface(modifier = modifier.fillMaxWidth()
         .graphicsLayer { translationY = dragY }
         .semantics { dismiss { dismissBanner(); true } }
         .then(if (expanded) Modifier else swipe),
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = .98f),
+        color = background,
+        contentColor = foreground,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f)),
         shadowElevation = 8.dp) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             Row(Modifier.fillMaxWidth().then(if (expanded) swipe else Modifier),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(title, modifier = Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(title, modifier = Modifier.weight(1f), color = foreground,
+                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 FailureExpandButton(expanded) { expanded = !expanded }
             }
             if (expanded) {
                 SelectionContainer {
                     Text(detail, modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState()), fontSize = 12.sp)
+                        .verticalScroll(rememberScrollState()), color = foreground, fontSize = 12.sp)
                 }
             } else {
-                Text(detail, modifier = Modifier.fillMaxWidth(), fontSize = 13.sp,
+                Text(detail, modifier = Modifier.fillMaxWidth(), color = foreground, fontSize = 13.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (warning != null) Text(warning, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FailureActions(detail, onRetry, retryLabel, showDisabledRetry = true)
+            FailureActions(detail, onRetry, retryLabel, showDisabledRetry = true, actionColor = actionColor)
             if (expanded && onDiscard != null) {
-                TextButton(onClick = onDiscard, modifier = Modifier.align(Alignment.End)) {
+                TextButton(onClick = onDiscard, modifier = Modifier.align(Alignment.End),
+                    colors = ButtonDefaults.textButtonColors(contentColor = actionColor)) {
                     Text("Bỏ lần gửi", fontSize = 12.sp)
                 }
             }
