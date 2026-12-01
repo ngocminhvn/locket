@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
@@ -53,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
@@ -311,8 +311,8 @@ fun ChatDetailScreen(
                         val draft = row.pending
                         if (draft != null) {
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                                Text(draft.text, color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(28.dp)).background(sentColor)
+                                Text(draft.text, color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Medium, softWrap = true,
+                                    modifier = Modifier.widthIn(max = chatBubbleMaxWidth()).clip(RoundedCornerShape(28.dp)).background(sentColor)
                                         .padding(horizontal = 18.dp, vertical = 12.dp))
                                 when {
                                     draft.failed -> ChatSendStatus("Lỗi", failed = true, onRetry = { viewModel.retryChatMessage(draft.token) })
@@ -489,9 +489,10 @@ fun ChatDetailScreen(
                         fontFamily = LocketFontFamily
                     ),
                     cursorBrush = SolidColor(Color.White),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { sendText(inputMessage, true) }),
+                    singleLine = false,
+                    minLines = 1,
+                    maxLines = 5,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     decorationBox = { inner ->
                         Box {
                             if (inputMessage.isEmpty()) Text("Gửi tin nhắn...", color = Color.White.copy(alpha = 0.60f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -791,7 +792,8 @@ private fun MessageBubble(
                 color = if (msg.isMe) Color.Black else Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
-                modifier = Modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) }.clip(shape)
+                softWrap = true,
+                modifier = Modifier.widthIn(max = chatBubbleMaxWidth()).onGloballyPositioned { onBounds(it.boundsInRoot()) }.clip(shape)
                     .background(if (msg.isMe) sentColor else bubbleColor)
                     .then(if (msg.isMe) Modifier else Modifier.border(0.5.dp, Color.White.copy(alpha = 0.06f), shape))
                     .combinedClickable(onClick = {}, onLongClick = onLongClick)
@@ -800,6 +802,10 @@ private fun MessageBubble(
         }
     }
 }
+
+/** Wrap chat text before it reaches the opposite edge, including pending messages. */
+@Composable
+private fun chatBubbleMaxWidth() = (LocalConfiguration.current.screenWidthDp * 0.72f).dp.coerceAtMost(300.dp)
 
 /** Keep the real reaction attached to its message, outside the bubble's clip. */
 @Composable
