@@ -1,72 +1,192 @@
-# 💛 Locket — Native Android Client
+<div align="center">
 
-[![Build Locket Android APK](https://github.com/ngocminhvn/locket/actions/workflows/build.yml/badge.svg)](https://github.com/ngocminhvn/locket/actions/workflows/build.yml)
+# 💛 Locket for Android
 
-[![Download APK](https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white)](https://ngocminhvn.github.io/locket/)
+**An open-source, unofficial native Android client for Locket Camera.**
 
-Download the latest Release or Dev APK from the download page. No GitHub account or ZIP extraction required.
+Built with Kotlin, Jetpack Compose and Rust.
 
-A native Android client clone of **Locket Camera** built with **Kotlin**, **Jetpack Compose**, **Material 3 Expressive**, **CameraX**, and **Liquid Glass** UI effects.
+[![Download APK](https://img.shields.io/badge/Download-APK-FFB703?style=for-the-badge&logo=android&logoColor=black)](https://ngocminhvn.github.io/locket/)
 
-Directly integrates with the live Locket production protocol:
-* **Firebase Cloud Functions (v2 Callable):** `https://api.locketcamera.com`
-* **Firebase Identity Toolkit (REST Auth):** `https://identitytoolkit.googleapis.com`
-* **Google Cloud Storage Bucket:** `gs://locket-img`
-* **Google Cloud Firestore (REST and Listen):** Real-time users, friends, history, and conversations.
+[![Build](https://github.com/ngocminhvn/locket/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/ngocminhvn/locket/actions/workflows/build.yml)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/ngocminhvn/locket)
+[![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![License](https://img.shields.io/badge/License-GPL--3.0--only-blue)](LICENSE)
 
----
+[Download](https://ngocminhvn.github.io/locket/) · [Features](#features) · [Build from source](#build-from-source) · [Report a bug](https://github.com/ngocminhvn/locket/issues)
 
-## ✨ Features
-
-- 📸 **CameraX Viewfinder**: High-performance photo capture, flash toggle, front/rear camera flip, and smooth spring shutter animation.
-- 🖼️ **Interactive Feed & Moments**: Squircle aspect-ratio moment view, in-photo caption capsule, floating emoji reaction animations (`🔥`, `😍`, `💛`), and direct messaging input.
-- 👥 **Friend Filter Dropdown**: Filter moments and 3-column grid by all friends or a specific friend (e.g., "Huy Trần" -> "Huy v").
-- 📅 **Infinite History & Memory Viewer**: Dynamic multi-month scrollable calendar covering 2026 and 2025. Tap any photo day to open the full-screen `MemoryDetailDialog` with high-resolution image, author details, exact timestamp (`HH:mm • dd/MM/yyyy`), caption, and reaction bar.
-- 💬 **Live Conversations & Chat**: Real-time conversation stream, direct chat detail with moment attachments and sent/received chat bubbles.
-- 🤝 **Friends Management**: Live friends list, username search (`searchUserByUsername`), friend deletion, and multi-channel social sharing (QR Code, Messenger, Zalo, Instagram).
-- 🎨 **Liquid Glass UI**: Material 3 Expressive design with frosted glass blur, ambient glow borders, and translucent dark capsules.
+</div>
 
 ---
 
-## 🛠️ Build & Development
+## About
+
+Locket for Android is an independently developed client focused on a native Android experience, responsive interactions, practical customization and efficient media handling.
+
+It connects to the existing Locket service using an existing account. It is not an independent social network, does not provide its own account registration, and is not affiliated with or endorsed by Locket Camera.
+
+## Download
+
+Get the latest available APK directly from the [download page](https://ngocminhvn.github.io/locket/). No GitHub account or ZIP extraction is required.
+
+| Channel | Version format | Intended use |
+| --- | --- | --- |
+| Release | `1.0.<build>R` | Regular use |
+| Dev | `1.0.<build>dev` | Early access to changes |
+
+Requires Android 8.0 (API 26) or newer.
+
+### In-app updates
+
+Open Mod Center and find **App version**:
+
+- Tap to check for a Release update.
+- Long-press to check for a Dev update.
+- On entering the authenticated app, a silent Release check runs once per activity composition. No automatic download or periodic background update check.
+
+Both published channels use the same package ID and persistent signing certificate. Updates are checked for version, integrity and APK signature before installation. An older version cannot replace a newer installed build through the updater.
+
+A successful verification-only workflow does not publish an APK.
+
+## Features
+
+### Camera and media
+
+- Native CameraX photo and video capture, front/rear camera switching, zoom, tap-to-focus and exposure controls.
+- Immediate captured-photo review, with background image preparation and replacement by the decoded upload preview.
+- Preserve eligible original image bytes; use adaptive WebP encoding when processing is needed.
+- Gallery import, original photo export, caption editing and recipient selection.
+- Pause the camera while browsing Rollcall.
+
+### Moments and memories
+
+- Vertical photo feed, three-column photo grid and friend/self filters.
+- Photo and video viewing, zoom, reactions, replies and moment sharing.
+- Calendar-based memories, streaks, birthdays and Rewind export.
+- Rollcall browsing and caption overlays, including decorative, weather, location and music styles.
+
+### Friends and messaging
+
+- Username search, QR invitations, incoming and outgoing friend requests.
+- Full-screen friends management, direct conversations and group chats.
+- Moment-linked messages, group recipient selection and notification settings.
+- Firestore realtime synchronization where supported, with FCM push support when configured.
+
+### Home-screen widgets
+
+- Display recent moments, captions and sender avatars on the Android home screen.
+- Widget appearance and recipient configuration.
+- Manual refresh and push-triggered updates when configured, with background refresh policies intended to limit unnecessary work.
+
+### Interface and customization
+
+- Jetpack Compose and Material 3 Expressive UI.
+- Liquid Glass navigation, dark surfaces, configurable camera appearance and font preferences.
+- Shared avatar fallbacks and consistent caption presentation across the app and widgets.
+- Mod Center with camera settings, streak recovery and update controls.
+- Expandable failure notifications with retry and copyable diagnostic details where available.
+
+Availability of features that depend on the Locket service may change. Not every feature of the official client is implemented or verified.
+
+## Architecture
+
+The app uses Kotlin for Android UI, lifecycle, networking, local storage and media. Rust handles selected parsing, validation and business logic through JNI; it does not replace CameraX or the Android UI stack.
+
+| Area | Technology |
+| --- | --- |
+| UI | Jetpack Compose, Material 3 Expressive, Liquid Glass |
+| Camera | CameraX |
+| Video | AndroidX Media3 |
+| Native core | Rust, JNI |
+| Local data | Room, SQLite |
+| Image loading | Coil |
+| Networking | OkHttp, Gson, gRPC |
+| Realtime and push | Firestore Listen, Firebase Cloud Messaging |
+| Release optimization | R8, resource shrinking, startup baseline profile |
+| Distribution | GitHub Actions, GitHub Pages |
+
+Performance-oriented design includes cache-first loading, bounded image prefetch, local history pagination, lifecycle-owned realtime subscriptions and durable media uploads. These are implementation choices, not claims of measured speed or battery improvements.
+
+### Project structure
+
+```text
+app/
+  src/main/        Android application, UI, API, storage and widgets
+rust-core/         Native parsing and business logic
+scripts/           Android native build and APK publication helpers
+.github/workflows/ Manual build and verification workflow
+AGENT.md           Development and architecture guidelines
+LICENSE            Project license
+```
+
+## Build from source
 
 ### Requirements
-- **JDK 17** (e.g. Eclipse Temurin 17)
-- **Android SDK** (compile SDK 37.1; target 34, minimum 26)
-- **Rust toolchain**, Android NDK and `cargo-ndk` for the native core.
 
-### Local Build
+- JDK 17
+- Android SDK with compile SDK 37.1 and Build Tools 36.0.0
+- Android NDK 27.2.12479018
+- Rust toolchain and cargo-ndk
+- Gradle wrapper included in the repository
+
 ```bash
-# Clone the repository
 git clone https://github.com/ngocminhvn/locket.git
 cd locket
 
-# Build native core and Debug APK
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+cargo install cargo-ndk
+
 ./scripts/build-rust-android.sh
 ./gradlew assembleDebug
 ```
-The output APK is generated at:
-`app/build/outputs/apk/debug/app-debug.apk`
 
----
+Set `JAVA_HOME`, `ANDROID_HOME` and the appropriate NDK environment before building.
 
-## 🤖 AI Agent & Architecture Guide
+Debug APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-For architecture and developer rules, see [AGENT.md](AGENT.md).
+Firebase messaging requires a valid, authorized Firebase configuration. Local builds without one use the push-disabled source set. A locally signed APK may not be installable over the distributed APK because the signing certificates differ.
 
-## APK downloads and updates
+### GitHub Actions
 
-[Download from GitHub Pages](https://ngocminhvn.github.io/locket/). Run the [build workflow](https://github.com/ngocminhvn/locket/actions/workflows/build.yml) manually: Release unchecked builds Dev, checked builds Release. In the app, tap the version to check Release or hold it to check Dev. Both channels use the same persistent signing certificate; the updater verifies APK integrity and signature.
+Use the [manual build workflow](https://github.com/ngocminhvn/locket/actions/workflows/build.yml):
 
----
+| Option | Result |
+| --- | --- |
+| Release unchecked | Signed Dev APK |
+| Release checked | Signed Release APK |
+| Verify only | Compilation and packaging verification, without publication |
 
-## 📄 License
-The project's own source code, to the extent the project has the rights to license it, is distributed under the **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE).
+Ordinary source commits do not automatically trigger APK builds. Published builds retain the project's established signing certificate and are distributed through GitHub Pages.
 
-Earlier versions released under Apache-2.0 remain available under their original license; previously granted rights are not revoked. Applicable earlier material remains subject to its original Apache-2.0 terms. Third-party dependencies, fonts, and other assets retain their respective licenses.
+## Contributing
 
-This is an unofficial client; no rights to Locket's trademarks, proprietary assets, or services are granted by this license.
+Bug reports and pull requests are welcome. Read [AGENT.md](AGENT.md) before changing the architecture or build process.
+
+When reporting an issue, include the app version, Android version, device model, steps to reproduce, and relevant diagnostics. Remove access tokens, personal information and credentials from logs.
+
+## Privacy and compatibility
+
+The app communicates with Locket's existing backend and uses local storage for cached content. An existing Locket account is required. Third-party service changes can affect login, synchronization, messaging and uploads. Never share authentication credentials or private diagnostic data in public issues.
+
+## License
+
+The project's own source code, to the extent the project has the rights to license it, is licensed under **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE).
+
+Redistribution and modification are permitted under the GPL's conditions, including preservation of applicable notices and provision of corresponding source code when distributing covered binaries.
+
+Earlier versions released under Apache-2.0 remain available under their original license; previously granted rights are not revoked. Third-party dependencies, fonts and assets retain their respective licenses. No rights to Locket trademarks, proprietary assets or services are granted by this license.
 
 ## Topics
 
-[`locket`](https://github.com/topics/locket) · [`locket-camera`](https://github.com/topics/locket-camera) · [`locket-widget`](https://github.com/topics/locket-widget) · [`android`](https://github.com/topics/android) · [`kotlin`](https://github.com/topics/kotlin) · [`rust`](https://github.com/topics/rust) · [`jetpack-compose`](https://github.com/topics/jetpack-compose) · [`camerax`](https://github.com/topics/camerax) · [`firebase`](https://github.com/topics/firebase) · [`firestore`](https://github.com/topics/firestore) · [`material3`](https://github.com/topics/material3) · [`android-app`](https://github.com/topics/android-app) · [`unofficial-client`](https://github.com/topics/unofficial-client) · [`open-source`](https://github.com/topics/open-source) · [`gpl-3`](https://github.com/topics/gpl-3)
+[`locket`](https://github.com/topics/locket) · [`locket-camera`](https://github.com/topics/locket-camera) · [`locket-widget`](https://github.com/topics/locket-widget) · [`android`](https://github.com/topics/android) · [`android-app`](https://github.com/topics/android-app) · [`kotlin`](https://github.com/topics/kotlin) · [`rust`](https://github.com/topics/rust) · [`jni`](https://github.com/topics/jni) · [`jetpack-compose`](https://github.com/topics/jetpack-compose) · [`material3`](https://github.com/topics/material3) · [`camerax`](https://github.com/topics/camerax) · [`firebase`](https://github.com/topics/firebase) · [`firestore`](https://github.com/topics/firestore) · [`room-database`](https://github.com/topics/room-database) · [`open-source`](https://github.com/topics/open-source) · [`unofficial-client`](https://github.com/topics/unofficial-client) · [`gpl-3`](https://github.com/topics/gpl-3)
+
+---
+
+<div align="center">
+
+Made for Android · Open source · Unofficial client
+
+[ngocminhvn](https://github.com/ngocminhvn)
+
+</div>
