@@ -1571,8 +1571,12 @@ class LocketViewModel(
     private val _momentUploadFailures = MutableStateFlow<List<MomentUploadFailure>>(emptyList())
     val momentUploadFailures = _momentUploadFailures.asStateFlow()
 
-    internal fun prepareMomentThumbnail(bitmap: Bitmap, original: ByteArray? = null): Deferred<ByteArray> =
-        viewModelScope.async(Dispatchers.Default) { encodeMomentThumbnail(bitmap, original) }
+    internal fun prepareMomentThumbnail(
+        bitmap: Bitmap,
+        original: ByteArray? = null,
+        onStats: ((PhotoEncodingStats) -> Unit)? = null
+    ): Deferred<ByteArray> =
+        viewModelScope.async(Dispatchers.Default) { encodeMomentThumbnail(bitmap, original, onStats) }
 
     private suspend fun restoreUploadsLocked(owner: String) {
         if (restoredUploadOwner == owner || !activeAccount(owner)) return

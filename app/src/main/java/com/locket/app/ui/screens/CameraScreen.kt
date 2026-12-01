@@ -232,6 +232,7 @@ fun CameraScreen(
     var capturedOriginalJpeg by remember { mutableStateOf<ByteArray?>(null) }
     var capturedUploadOriginal by remember { mutableStateOf<ByteArray?>(null) }
     var captureDetails by remember { mutableStateOf<String?>(null) }
+    var photoCaptureStarted by remember { mutableStateOf<Long?>(null) }
     var returnFrame by remember { mutableStateOf<Bitmap?>(null) }
     val cameraCovered = pauseCamera || rollcallOpen
     val cameraPaused = cameraCovered || capturedBitmap != null
@@ -247,6 +248,7 @@ fun CameraScreen(
         capturedOriginalJpeg = null
         capturedUploadOriginal = null
         captureDetails = null
+        photoCaptureStarted = null
         capturedVideo?.delete()
         capturedVideo = null
     }
@@ -629,7 +631,10 @@ fun CameraScreen(
                 return
             }
             fun showFrame(result: Bitmap) {
-                if (cameraPreferences.showPhotoInfo) captureDetails = details("PreviewView bitmap")
+                if (cameraPreferences.showPhotoInfo) {
+                    captureDetails = details("PreviewView bitmap")
+                    photoCaptureStarted = captureStarted
+                }
                 capturedOriginalJpeg = null
                 capturedUploadOriginal = null
                 capturedBitmap = result
@@ -698,7 +703,10 @@ fun CameraScreen(
                 mainExecutor.execute {
                     capturingPhoto = false
                     if (screenActive && result != null && error == null) {
-                        if (cameraPreferences.showPhotoInfo) captureDetails = details(captureMode)
+                        if (cameraPreferences.showPhotoInfo) {
+                            captureDetails = details(captureMode)
+                            photoCaptureStarted = captureStarted
+                        }
                         capturedOriginalJpeg = sourceJpeg
                         capturedUploadOriginal = uploadOriginal
                         capturedBitmap = result
@@ -922,8 +930,13 @@ fun CameraScreen(
         val isPhoto = capturedVideo == null
         val original = capturedUploadOriginal
         var prepareAttempt by remember(bitmap) { mutableIntStateOf(0) }
+        val encodingStats = remember(bitmap, isPhoto, original, prepareAttempt) {
+            java.util.concurrent.atomic.AtomicReference<com.locket.app.ui.PhotoEncodingStats?>(null)
+        }
         val prepared = remember(bitmap, isPhoto, original, prepareAttempt) {
-            if (isPhoto) viewModel.prepareMomentThumbnail(bitmap, original) else null
+            if (isPhoto) viewModel.prepareMomentThumbnail(
+                bitmap, original, if (cameraPreferences.showPhotoInfo) ({ stats -> encodingStats.set(stats) }) else null
+            ) else null
         }
         var persistingUpload by remember(bitmap) { mutableStateOf(false) }
         val transferred = remember(bitmap) { booleanArrayOf(false) }
@@ -933,6 +946,7 @@ fun CameraScreen(
         // Show the captured frame immediately, then replace its painter with the
         // decoded upload payload. The source stays available for original export.
         var uploadPreview by remember(prepared) { mutableStateOf<Bitmap?>(null) }
+        var captureToPreviewMs by remember(prepared) { mutableStateOf<Long?>(null) }
         var previewFailed by remember(prepared) { mutableStateOf(false) }
         var preparedBytesReady by remember(prepared) { mutableStateOf(false) }
         var decodeAttempt by remember(prepared) { mutableIntStateOf(0) }
@@ -945,6 +959,9 @@ fun CameraScreen(
                 uploadPreview = if (bytes === original) bitmap else withContext(Dispatchers.Default) {
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         ?: error("Không giải mã được ảnh chuẩn bị gửi")
+                }
+                if (captureToPreviewMs == null) {
+                    captureToPreviewMs = photoCaptureStarted?.let { SystemClock.elapsedRealtime() - it }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -977,6 +994,8 @@ fun CameraScreen(
             showPhotoInfo = cameraPreferences.showPhotoInfo,
             captureDetails = captureDetails,
             preparedThumbnail = prepared,
+            photoEncodingStats = encodingStats,
+            captureToPreviewMs = captureToPreviewMs,
             videoFile = capturedVideo,
             friends = friends,
             groups = groups.orEmpty(),

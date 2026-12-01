@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.os.Build
+import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -60,6 +61,13 @@ private fun encodeWithinLimit(bitmap: Bitmap, format: Bitmap.CompressFormat, qua
     return output.result()
 }
 
+internal data class PhotoEncodingStats(
+    val mode: String,
+    val quality: Int?,
+    val attempts: Int,
+    val elapsedMs: Long
+)
+
 /**
  * Preserve verified formats byte-for-byte when possible. Otherwise use the
  * reviewed square frame, try lossless and high-quality WebP first, and reduce
@@ -67,16 +75,30 @@ private fun encodeWithinLimit(bitmap: Bitmap, format: Bitmap.CompressFormat, qua
  * the review-owned bitmap. All calls belong on a worker dispatcher.
  */
 @Suppress("DEPRECATION")
-internal suspend fun encodeMomentThumbnail(source: Bitmap, original: ByteArray? = null): ByteArray {
-    original?.takeIf(::validOriginal)?.let { return it }
-    return encodeAdaptive(source, videoThumbnail = false)
+internal suspend fun encodeMomentThumbnail(
+    source: Bitmap,
+    original: ByteArray? = null,
+    onStats: ((PhotoEncodingStats) -> Unit)? = null
+): ByteArray {
+    val started = if (onStats != null) SystemClock.elapsedRealtime() else 0L
+    original?.takeIf(::validOriginal)?.let {
+        onStats?.invoke(PhotoEncodingStats("Giữ nguyên file gốc", null, 0, SystemClock.elapsedRealtime() - started))
+        return it
+    }
+    return encodeAdaptive(source, videoThumbnail = false, onStats = onStats, started = started)
 }
 
 internal suspend fun encodeVideoMomentThumbnail(source: Bitmap): ByteArray =
     encodeAdaptive(source, videoThumbnail = true)
 
 @Suppress("DEPRECATION")
-private suspend fun encodeAdaptive(source: Bitmap, videoThumbnail: Boolean): ByteArray {
+private suspend fun encodeAdaptive(
+    source: Bitmap,
+    videoThumbnail: Boolean,
+    onStats: ((PhotoEncodingStats) -> Unit)? = null,
+    started: Long = 0L
+): ByteArray {
+    var attempts = 0
     val side = minOf(source.width, source.height)
     require(side > 0)
     val format = when {
@@ -97,7 +119,11 @@ private suspend fun encodeAdaptive(source: Bitmap, videoThumbnail: Boolean): Byt
             // Lossless is useful for smaller frames; larger noisy photos are
             // unlikely to fit and would waste an expensive encoding pass.
             if (!videoThumbnail && target <= 2048 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                encodeWithinLimit(frame, Bitmap.CompressFormat.WEBP_LOSSLESS, 80)?.let { return it }
+                if (onStats != null) attempts++
+                encodeWithinLimit(frame, Bitmap.CompressFormat.WEBP_LOSSLESS, 80)?.let {
+                    onStats?.invoke(PhotoEncodingStats("WebP Lossless", null, attempts, SystemClock.elapsedRealtime() - started))
+                    return it
+                }
             }
             if (videoThumbnail) {
                 for (quality in intArrayOf(85, 75, 65)) {
@@ -106,10 +132,17 @@ private suspend fun encodeAdaptive(source: Bitmap, videoThumbnail: Boolean): Byt
                 }
             } else {
                 val context = currentCoroutineContext()
-                findPhotoQuality { quality ->
+                var selectedQuality: Int? = null
+                findPhotoQuality(onSelected = { selectedQuality = it }) { quality ->
                     context.ensureActive()
+                    if (onStats != null) attempts++
                     encodeWithinLimit(frame, format, quality)
-                }?.let { return it }
+                }?.let {
+                    val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                        "WebP Lossy" else "WebP (Android cũ)"
+                    onStats?.invoke(PhotoEncodingStats(mode, selectedQuality, attempts, SystemClock.elapsedRealtime() - started))
+                    return it
+                }
             }
         } finally {
             if (frame !== source) frame.recycle()
@@ -124,20 +157,23 @@ private suspend fun encodeAdaptive(source: Bitmap, videoThumbnail: Boolean): Byt
 // ladder, retaining the best successful bytes rather than re-encoding them.
 // Encoded sizes are approximately monotonic, not guaranteed; each accepted
 // result is independently checked against the byte budget by the encoder.
-internal fun findPhotoQuality(encode: (Int) -> ByteArray?): ByteArray? {
-    encode(100)?.let { return it }
+internal fun findPhotoQuality(onSelected: ((Int) -> Unit)? = null, encode: (Int) -> ByteArray?): ByteArray? {
+    encode(100)?.let { onSelected?.invoke(100); return it }
     val levels = intArrayOf(65, 75, 85, 90, 95)
     var low = 0
     var high = levels.lastIndex
     var best: ByteArray? = null
+    var bestQuality = 0
     while (low <= high) {
         val mid = (low + high) ushr 1
         val candidate = encode(levels[mid])
         if (candidate == null) high = mid - 1
         else {
             best = candidate
+            bestQuality = levels[mid]
             low = mid + 1
         }
     }
+    if (best != null) onSelected?.invoke(bestQuality)
     return best
 }

@@ -111,6 +111,8 @@ internal fun rememberMomentReviewSlots(
     showPhotoInfo: Boolean = false,
     captureDetails: String? = null,
     preparedThumbnail: Deferred<ByteArray>? = null,
+    photoEncodingStats: java.util.concurrent.atomic.AtomicReference<com.locket.app.ui.PhotoEncodingStats?>? = null,
+    captureToPreviewMs: Long? = null,
     videoFile: File?,
     friends: List<Friend>,
     groups: List<MomentRecipientGroup>,
@@ -631,7 +633,7 @@ internal fun rememberMomentReviewSlots(
     )
 
     if (infoOpen && showPhotoInfo && videoFile == null) {
-        PhotoInfoDialog(bitmap, preparedThumbnail, captureDetails) { infoOpen = false }
+        PhotoInfoDialog(bitmap, preparedThumbnail, captureDetails, photoEncodingStats, captureToPreviewMs) { infoOpen = false }
     }
     if (sheet) {
         CaptionPickerSheet(onDismiss = { sheet = false }, compact = true) {
@@ -918,9 +920,12 @@ private fun CaptionChip(
 @Composable
 private fun PhotoInfoDialog(
     bitmap: Bitmap, prepared: Deferred<ByteArray>?,
-    captureDetails: String?, onClose: () -> Unit
+    captureDetails: String?,
+    encodingStats: java.util.concurrent.atomic.AtomicReference<com.locket.app.ui.PhotoEncodingStats?>?,
+    captureToPreviewMs: Long?,
+    onClose: () -> Unit
 ) {
-    val webp by produceState<String>("Đang xử lý…", prepared) {
+    val webp by produceState<String>("Đang xử lý…", prepared, encodingStats) {
         value = try {
             if (prepared == null) "Không có dữ liệu" else {
                 val bytes = prepared.await()
@@ -931,7 +936,15 @@ private fun PhotoInfoDialog(
                         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
                     val dimensions = if (options.outWidth > 0 && options.outHeight > 0)
                         "${options.outWidth} × ${options.outHeight} px" else "Không đọc được kích thước"
-                    "$dimensions\n${options.outMimeType ?: "Không rõ MIME"} · ${photoByteSize(bytes.size.toLong())}\nMD5: $md5"
+                    buildString {
+                        append("$dimensions\n${options.outMimeType ?: "Không rõ MIME"} · ${photoByteSize(bytes.size.toLong())}\nMD5: $md5")
+                        encodingStats?.get()?.let { stats ->
+                            append("\nChế độ: ${stats.mode}")
+                            append("\nQuality: ${stats.quality?.let { "$it/100" } ?: "Không áp dụng"}")
+                            append("\nSố lần mã hóa: ${stats.attempts}")
+                            append("\nThời gian xử lý file: ${stats.elapsedMs} ms")
+                        } ?: append("\nThông số mã hóa: Không có dữ liệu")
+                    }
                 }
             }
         } catch (e: CancellationException) { throw e }
@@ -949,7 +962,7 @@ private fun PhotoInfoDialog(
                 HorizontalDivider()
                 Text("Ảnh xem trước và gửi", fontWeight = FontWeight.Bold)
                 Text(webp)
-                Text("Ảnh JPEG/PNG/WebP gốc phù hợp được giữ nguyên bytes khi nhỏ hơn 1 MiB (bao gồm metadata gốc). Ảnh cần xử lý được tối ưu WebP theo dung lượng; chỉ giảm độ phân giải khi cần. Màn hình xem trước giải mã đúng dữ liệu sẽ gửi. Zoom xem trước không thay đổi ảnh gửi.", fontSize = 12.sp)
+                captureToPreviewMs?.let { Text("Chụp → preview sẵn sàng: $it ms") }
             }
         }, confirmButton = { TextButton(onClick = onClose) { Text("Đóng") } })
 }
