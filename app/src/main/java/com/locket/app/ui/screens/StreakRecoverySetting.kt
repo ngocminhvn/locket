@@ -5,7 +5,8 @@ import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -14,17 +15,24 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.locket.app.ui.LocketViewModel
+import com.locket.app.ui.readSmallMomentOriginal
 import com.locket.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun formatRecoveryDate(date: Int): String = "%02d/%02d/%04d".format(date % 100, date / 100 % 100, date / 10000)
+
+private data class RecoveryPhoto(val bitmap: Bitmap, val original: ByteArray?)
 
 @Composable
 internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
@@ -46,7 +54,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
         if (user.uid.isNotBlank() && !loading && hasMore && !historyReady && historyError == null) viewModel.loadOwnHistory(verifyRecent = true)
     }
     var selectedDate by remember(user.uid) { mutableStateOf<Int?>(null) }
-    var photo by remember(user.uid) { mutableStateOf<Bitmap?>(null) }
+    var photo by remember(user.uid) { mutableStateOf<RecoveryPhoto?>(null) }
     var busy by remember(user.uid) { mutableStateOf(false) }
     var error by remember(user.uid) { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -55,14 +63,20 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
             scope.launch {
                 try {
                     photo = withContext(Dispatchers.IO) {
-                        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-                        check(options.outWidth > 0 && options.outHeight > 0) { "Ảnh không hợp lệ" }
-                        var sample = 1
-                        while (maxOf(options.outWidth, options.outHeight) / sample > 2048) sample *= 2
-                        context.contentResolver.openInputStream(uri)?.use {
-                            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-                        } ?: error("Không đọc được ảnh")
+                        val original = context.contentResolver.openInputStream(uri)?.use { readSmallMomentOriginal(it) }
+                        val bitmap = if (original != null) {
+                            BitmapFactory.decodeByteArray(original, 0, original.size)
+                        } else {
+                            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                            check(options.outWidth > 0 && options.outHeight > 0) { "Ảnh không hợp lệ" }
+                            var sample = 1
+                            while (maxOf(options.outWidth, options.outHeight) / sample > 4096) sample *= 2
+                            context.contentResolver.openInputStream(uri)?.use {
+                                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                            }
+                        }
+                        RecoveryPhoto(checkNotNull(bitmap) { "Không đọc được ảnh" }, original)
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { error = e.message ?: "Không đọc được ảnh" }
@@ -87,41 +101,149 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
         }
     )
     selectedDate?.let { date ->
-        AlertDialog(onDismissRequest = { if (!busy) { selectedDate = null; photo = null } },
-            containerColor = LocketModalBg,
-            title = { Text("Khôi phục chuỗi") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Ngày bị mất: ${formatRecoveryDate(date)}")
-                    Text("Chọn ảnh từ thư viện để đăng cho tất cả bạn bè và yêu cầu khôi phục ngày này.")
-                    photo?.let { bitmap ->
-                        Image(bitmap.asImageBitmap(), "Ảnh sẽ gửi", Modifier.fillMaxWidth().aspectRatio(1f), contentScale = ContentScale.Fit)
+        val chosen = photo
+        if (chosen == null) {
+            AlertDialog(
+                onDismissRequest = { if (!busy) selectedDate = null },
+                containerColor = LocketModalBg,
+                title = { Text("Khôi phục chuỗi") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Ngày bị mất: ${formatRecoveryDate(date)}")
+                        Text("Chọn ảnh để đăng cho tất cả bạn bè và yêu cầu khôi phục ngày này.")
+                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        error?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
                     }
-                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    error?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
-                    if (photo != null) TextButton(enabled = !busy, onClick = { picker.launch("image/*") }) { Text("Chọn ảnh khác") }
+                },
+                confirmButton = {
+                    TextButton(enabled = !busy && candidate == date, onClick = {
+                        error = null
+                        picker.launch("image/*")
+                    }) { Text("Chọn ảnh", color = LocketYellow) }
+                },
+                dismissButton = { TextButton(enabled = !busy, onClick = { selectedDate = null }) { Text("Hủy") } }
+            )
+        } else {
+            StreakRecoveryReview(
+                viewModel = viewModel,
+                photo = chosen,
+                date = date,
+                eligible = candidate == date,
+                owner = user.uid,
+                avatarUrl = user.profilePictureUrl,
+                avatarName = user.displayName.ifBlank { user.username },
+                onClose = { selectedDate = null; photo = null; error = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreakRecoveryReview(
+    viewModel: LocketViewModel,
+    photo: RecoveryPhoto,
+    date: Int,
+    eligible: Boolean,
+    owner: String,
+    avatarUrl: String,
+    avatarName: String,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var posting by remember(photo, owner) { mutableStateOf(false) }
+    var attempt by remember(photo, owner) { mutableIntStateOf(0) }
+    var failure by remember(photo, owner) { mutableStateOf<String?>(null) }
+    val prepared = remember(photo, owner, attempt) {
+        viewModel.prepareMomentThumbnail(photo.bitmap, photo.original)
+    }
+    val transferred = remember(prepared) { booleanArrayOf(false) }
+    DisposableEffect(prepared) {
+        onDispose { if (!transferred[0]) prepared.cancel() }
+    }
+    var preview by remember(prepared) { mutableStateOf<Bitmap?>(null) }
+    var previewFailed by remember(prepared) { mutableStateOf(false) }
+    LaunchedEffect(prepared) {
+        try {
+            val bytes = prepared.await()
+            preview = if (bytes === photo.original) photo.bitmap else withContext(Dispatchers.Default) {
+                checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)) { "Không giải mã được ảnh gửi" }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { previewFailed = true }
+    }
+    val zone = java.time.ZoneId.systemDefault()
+    val today = java.time.LocalDate.now(zone)
+    val streak by remember(viewModel, owner, today, zone) {
+        viewModel.observeOwnStreak(owner, today, zone)
+    }.collectAsState(0)
+
+    Dialog(
+        onDismissRequest = { if (!posting) onClose() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        val review = rememberMomentReviewSlots(
+            bitmap = photo.bitmap,
+            previewBitmap = preview,
+            previewFailed = previewFailed,
+            onRetryPreview = { attempt++ },
+            originalJpeg = photo.original?.takeIf { it.size >= 2 && it[0] == 0xff.toByte() && it[1] == 0xd8.toByte() },
+            preparedThumbnail = prepared,
+            videoFile = null,
+            friends = emptyList(),
+            groups = emptyList(),
+            recipientsReady = eligible,
+            selfUid = owner,
+            selfAvatarUrl = avatarUrl,
+            selfAvatarName = avatarName,
+            replyToFriend = null,
+            streak = streak,
+            isPosting = posting,
+            onCancel = { if (!posting) onClose() },
+            onSend = { caption, recipients, overlays, selfOnly, expectedOwner, groupId ->
+                if (!posting && eligible && preview != null && !selfOnly && groupId == null && recipients.isEmpty()) {
+                    posting = true
+                    failure = null
+                    scope.launch {
+                        try {
+                            check(viewModel.enqueueMoment(photo.bitmap, caption, recipients, null, prepared,
+                                overlaysJson = overlays, restoreDate = date, expectedOwner = expectedOwner,
+                                originalPhoto = photo.original)) { "Hàng đợi đầy hoặc chưa đăng nhập" }
+                            transferred[0] = true
+                            onClose()
+                            Toast.makeText(context, "Đã thêm yêu cầu khôi phục vào hàng đợi", Toast.LENGTH_SHORT).show()
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) { failure = e.message ?: "Không gửi được yêu cầu" }
+                        finally { posting = false }
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = !busy && candidate == date, onClick = {
-                    val bitmap = photo
-                    if (bitmap == null) picker.launch("image/*")
-                    else {
-                        busy = true
-                        scope.launch {
-                            try {
-                                check(viewModel.enqueueMoment(bitmap, "", emptyList(), null, null, restoreDate = date)) { "Không thể thêm vào hàng đợi" }
-                                selectedDate = null
-                                photo = null
-                                Toast.makeText(context, "Đã thêm yêu cầu khôi phục vào hàng đợi", Toast.LENGTH_SHORT).show()
-                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (e: Exception) { error = e.message ?: "Không gửi được yêu cầu" }
-                            finally { busy = false }
-                        }
-                    }
-                }) { Text(if (photo == null) "Chọn ảnh" else "Gửi và khôi phục", color = LocketYellow) }
-            },
-            dismissButton = { TextButton(enabled = !busy, onClick = { selectedDate = null; photo = null }) { Text("Hủy") } }
+            }
         )
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).navigationBarsPadding().imePadding()) {
+            val frameSize = minOf(maxWidth, (maxHeight - if (review.editingCaption) 24.dp else 310.dp).coerceAtLeast(120.dp))
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!review.editingCaption) {
+                    Box(Modifier.fillMaxWidth().height(66.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())) {
+                        review.header()
+                    }
+                    Text("Khôi phục chuỗi · ${formatRecoveryDate(date)}", color = LocketYellow,
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(frameSize).clip(RoundedCornerShape(48.dp))) { review.frame() }
+                if (!review.editingCaption) {
+                    review.indicators()
+                    Spacer(Modifier.weight(1f))
+                    review.controls()
+                    Spacer(Modifier.weight(1f))
+                    Text("Tất cả bạn bè", color = LocketYellow, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("Ảnh sẽ được đăng cho tất cả để yêu cầu khôi phục", color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                    if (!eligible) Text("Ngày khôi phục không còn phù hợp", color = MaterialTheme.colorScheme.error)
+                    failure?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
+                    Spacer(Modifier.height(16.dp))
+                } else Spacer(Modifier.weight(1f))
+            }
+        }
     }
 }
