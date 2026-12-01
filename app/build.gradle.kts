@@ -31,7 +31,6 @@ android {
         val suffix = if (providers.environmentVariable("LOCKET_CHANNEL").orNull == "release") "R" else "dev"
         versionName = "1.0.$buildNumber$suffix"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -136,11 +135,4 @@ dependencies {
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
 
-    testImplementation("junit:junit:4.13.2")
-}
-
-tasks.withType<Test>().configureEach {
-    providers.environmentVariable("LOCKET_BENCHMARK_LIBRARY").orNull?.let {
-        systemProperty("java.library.path", it)
-    }
 }

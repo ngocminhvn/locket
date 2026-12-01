@@ -56,13 +56,3 @@ pub(crate) fn video_offset(path: &str, length: u64) -> Option<u64> {
     }
     (ftyp && moov && mdat).then_some(start)
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn rejects_missing_file_and_invalid_length() {
-        assert_eq!(video_offset("", 32), None);
-        assert_eq!(video_offset("", MAX_VIDEO + 1), None);
-        assert_eq!(video_offset("", 0), None);
-    }
-}

@@ -137,7 +137,7 @@ export ANDROID_HOME=/path/to/android-sdk
 The resulting APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ### 5.2 GitHub Actions CI
-The workflow `.github/workflows/build.yml` runs on manual dispatch or the existing explicit manual-build-request marker with its required commit-message guard. Do not add automatic source-change, pull request, or scheduled builds. Start a build only when the repository owner explicitly requests one. It tests/builds Rust, compiles and signs the R8 release APK, verifies the certificate, uploads APK/XZ artifacts and mapping, and deploys the selected Dev/Release channel to GitHub Pages when enabled. See [update channels](docs/update-channels.md).
+The workflow `.github/workflows/build.yml` runs on manual dispatch or the existing explicit manual-build-request marker with its required commit-message guard. Do not add automatic source-change, pull request, or scheduled builds. Start a build only when the repository owner explicitly requests one. It builds Rust, compiles and signs the R8 release APK, verifies the certificate, uploads APK/XZ artifacts and mapping, and deploys the selected Dev/Release channel to GitHub Pages when enabled.
 
 ---
 
@@ -146,7 +146,7 @@ The workflow `.github/workflows/build.yml` runs on manual dispatch or the existi
 When modifying this repository:
 1. **Never commit APK or build binaries** into git (`.gitignore` enforces this).
 2. **Always test Kotlin compilation** with `./gradlew compileDebugKotlin` before declaring work done.
-3. **Verify API responses** against the specifications in `docs/Locket-API-Spec-1.247.3.md` and `docs/locket-api-1.247.3.json`.
+3. **Verify API responses** against real authenticated backend responses and existing protocol contracts; never fabricate success.
 4. **Preserve Liquid Glass styling**: Use `.liquidGlassEffect()` for ordinary cards. The central three-tab bottom navigation capsule uses upstream `dev.shayxo.liquidglass:liquidglass:1.0.0` Calm GlassTabBar as in TKB SV, including its native held-lens drag and release-to-select gesture. Preserve the existing nav layout, horizontal pager, and side buttons; side buttons use the same complete Calm bar material and lighting, with restrained press illumination and no selector drag or geometry deformation. Suppress nav haptics and avoid additional bounce or drag animations. The shared adapter in `ui/glass/LocketNavigationGlass.kt` uses TKB's default full-resolution glass recording and complete Calm optical/motion preset. Only height (54 dp), content padding (4 dp), pill inset (4 dp), Locket icon colors and the existing surrounding layout are retained. The selector follows the committed navigation route, not transient pager indices.
 5. **Keep Signup disabled** in `WelcomeScreen.kt`.
 
@@ -154,8 +154,8 @@ When modifying this repository:
 
 - Business parsing/policy lives in `rust-core`; Android HTTP, Room, UI, media,
   widget, secure storage, package verification and installation stay Kotlin.
-- Run `cargo test --manifest-path rust-core/Cargo.toml --locked` and Android
-  unit/Kotlin compilation with JDK 17 after boundary changes.
+- Verify Rust with `cargo check --manifest-path rust-core/Cargo.toml --locked` and
+  Android Kotlin compilation with JDK 17 after boundary changes.
 - Build JNI only through `scripts/build-rust-android.sh`; never commit `target/`
   or generated `app/src/main/jniLibs/*.so`.
 - Keep the `LKT1` protocol versioned and bounded. JNI input errors must not

@@ -44,13 +44,11 @@ object RustLocketCore {
     private external fun parseHistoryNative(responseBody: ByteArray, ownUid: String, ownOnly: Boolean, limit: Int): ByteArray
     private external fun parseChatNative(responseBody: ByteArray): ByteArray
     private external fun buildSendChatMessagePayloadNative(receiverUid: String, message: String, momentUid: String, clientToken: String): ByteArray
-    private external fun mergeMomentOrderNative(ids: Array<String>, owners: Array<String>, timestamps: LongArray, deleted: Array<String>, hidden: Array<String>): IntArray
     private external fun recoveryDateNative(timestamps: LongArray, now: Long, timezone: String): Int
     internal fun recoveryDate(timestamps: LongArray, now: Long, timezone: String): Int? {
         if (!isAvailable) return null
         return try { recoveryDateNative(timestamps, now, timezone) } catch (_: UnsatisfiedLinkError) { null }
     }
-    private external fun needsFullChatRefreshNative(incremental: Boolean, newestCached: String, received: Array<String>): Boolean
     private external fun verifyUpdateManifestNative(responseBody: ByteArray, build: Long, version: String, url: String, size: Long, assetDigest: String): String
 
     data class FeedDelta(
@@ -94,20 +92,6 @@ object RustLocketCore {
         }
         return com.google.gson.JsonObject().apply { add("data", data) }.toString().toByteArray(Charsets.UTF_8)
     }
-
-    internal fun mergeMoments(existing: List<Moment>, incoming: List<Moment>, deleted: Set<String>, hiddenOwners: Set<String>): List<Moment> {
-        check(isAvailable)
-        val combined = existing + incoming
-        val order = mergeMomentOrderNative(
-            Array(combined.size) { combined[it].id }, Array(combined.size) { combined[it].userUid },
-            LongArray(combined.size) { combined[it].timestampSeconds }, deleted.toTypedArray(), hiddenOwners.toTypedArray(),
-        )
-        require(order.all { it in combined.indices }) { "Rust returned invalid moment index" }
-        return order.map(combined::get)
-    }
-
-    internal fun needsFullChatRefresh(incremental: Boolean, newestCachedId: String?, received: List<ChatMessage>): Boolean =
-        needsFullChatRefreshNative(incremental, newestCachedId.orEmpty(), Array(received.size) { received[it].id })
 
     fun verifyUpdateManifest(responseBody: ByteArray, build: Long, version: String, url: String, size: Long, assetDigest: String?): String {
         check(isAvailable)

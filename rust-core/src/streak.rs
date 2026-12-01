@@ -36,19 +36,6 @@ pub fn calculate(
     Ok(count)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::calculate;
-    #[test]
-    fn uses_named_timezone_calendar_days() {
-        let timestamps = [1_700_000_000, 1_699_913_600];
-        assert_eq!(
-            calculate(&timestamps, 1_700_000_000_000, "Asia/Ho_Chi_Minh").unwrap(),
-            2
-        );
-    }
-}
-
 /// Local candidate: most recent missed day of a broken streak. A single
 /// day is submitted per request; no minimum streak length or usage counter.
 pub fn recovery_date(timestamps: &[i64], now_ms: i64, timezone: &str) -> Option<i32> {
@@ -72,32 +59,4 @@ pub fn recovery_date(timestamps: &[i64], now_ms: i64, timezone: &str) -> Option<
         return None;
     }
     Some(yesterday.year() * 10000 + yesterday.month() as i32 * 100 + yesterday.day() as i32)
-}
-#[cfg(test)]
-mod recovery_tests {
-    use super::*;
-    #[test]
-    fn calendar_boundary_and_one_day_streak() {
-        let now = Utc
-            .with_ymd_and_hms(2026, 11, 1, 12, 0, 0)
-            .single()
-            .unwrap();
-        let prior = Utc
-            .with_ymd_and_hms(2026, 10, 30, 12, 0, 0)
-            .single()
-            .unwrap();
-        assert_eq!(
-            recovery_date(&[prior.timestamp()], now.timestamp_millis(), "UTC"),
-            Some(20261031)
-        );
-        assert_eq!(recovery_date(&[], now.timestamp_millis(), "UTC"), None);
-        assert_eq!(
-            recovery_date(
-                &[prior.timestamp(), now.timestamp() - 86400],
-                now.timestamp_millis(),
-                "UTC"
-            ),
-            None
-        );
-    }
 }

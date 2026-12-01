@@ -33,7 +33,7 @@ Directly integrates with the live Locket production protocol:
 ### Requirements
 - **JDK 17** (e.g. Eclipse Temurin 17)
 - **Android SDK** (compile SDK 37.1; target 34, minimum 26)
-- **Rust toolchain**, Android NDK and `cargo-ndk` for the native core; see [Rust core](docs/rust-core.md).
+- **Rust toolchain**, Android NDK and `cargo-ndk` for the native core.
 
 ### Local Build
 ```bash
@@ -52,11 +52,11 @@ The output APK is generated at:
 
 ## 🤖 AI Agent & Architecture Guide
 
-For architecture and developer rules, see [AGENT.md](AGENT.md). API contracts: [human-readable specification](docs/Locket-API-Spec-1.247.3.md) and [JSON specification](docs/locket-api-1.247.3.json). Implementation notes and verification checklist: [audit status](docs/loading-audit-v2-status.md).
+For architecture and developer rules, see [AGENT.md](AGENT.md).
 
 ## APK downloads and updates
 
-[Download from GitHub Pages](https://ngocminhvn.github.io/locket/). Run the [build workflow](https://github.com/ngocminhvn/locket/actions/workflows/build.yml) manually: Release unchecked builds Dev, checked builds Release. In the app, tap the version to check Release or hold it to check Dev. See [update channels and signing](docs/update-channels.md).
+[Download from GitHub Pages](https://ngocminhvn.github.io/locket/). Run the [build workflow](https://github.com/ngocminhvn/locket/actions/workflows/build.yml) manually: Release unchecked builds Dev, checked builds Release. In the app, tap the version to check Release or hold it to check Dev. Both channels use the same persistent signing certificate; the updater verifies APK integrity and signature.
 
 ---
 

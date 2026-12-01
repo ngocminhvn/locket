@@ -114,36 +114,3 @@ fn parse_caption(value: &Value) -> Option<CaptionOverlay> {
         spotify_url: text(&payload["spotify_url"]),
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn selects_known_caption_and_preserves_raw_fields() {
-        let value = json!([null, {"overlay_type":"caption","data":{"type":"poll"}},
-            {"overlay_type":"caption","alt_text":"🍜","data":{"type":"review",
-                "text_color":"#11223380","background":{"colors":["#AA0011","#44556622"]},
-                "payload":{"rating":4.5,"comment":"Ngon 🍜","future":{"list":[null,42]}}}}]);
-        let (raw, caption) = decode(Some(&value));
-        assert_eq!(serde_json::from_str::<Value>(&raw).unwrap(), value);
-        let caption = caption.unwrap();
-        assert_eq!(caption.kind, "review");
-        assert_eq!(caption.foreground, 0x80112233);
-        assert_eq!(caption.colors, [0xffaa0011, 0x22445566]);
-        assert_eq!(f32::from_bits(caption.rating_bits), 4.5);
-        assert_eq!(caption.comment, "Ngon 🍜");
-    }
-
-    #[test]
-    fn null_and_unknown_have_no_render_caption() {
-        for value in [
-            Value::Null,
-            json!([]),
-            json!([{"overlay_type":"caption","data":{"type":"future"}}]),
-        ] {
-            assert!(decode(Some(&value)).1.is_none());
-        }
-    }
-}

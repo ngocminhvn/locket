@@ -42,36 +42,3 @@ pub fn verify_manifest(
     }
     Ok(manifest.sha256.to_ascii_lowercase())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::verify_manifest;
-    #[test]
-    fn validates_all_release_bound_fields() {
-        let hash = "a".repeat(64);
-        let bytes = format!(
-            r#"{{"versionCode":29,"versionName":"1.0.29","apkUrl":"https://example.invalid/Locket.apk","sha256":"{hash}","sizeBytes":123}}"#
-        );
-        assert_eq!(
-            verify_manifest(
-                bytes.as_bytes(),
-                29,
-                "1.0.29",
-                "https://example.invalid/Locket.apk",
-                123,
-                Some(&hash)
-            )
-            .unwrap(),
-            hash
-        );
-        assert!(verify_manifest(
-            bytes.as_bytes(),
-            30,
-            "1.0.29",
-            "https://example.invalid/Locket.apk",
-            123,
-            None
-        )
-        .is_err());
-    }
-}

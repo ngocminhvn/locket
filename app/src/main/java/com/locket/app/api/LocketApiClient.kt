@@ -2566,7 +2566,7 @@ class LocketApiClient(
     }
 
     /**
-     * Experimental: fields verified statically in docs/locket-api-1.247.3.json.
+     * Experimental: fields previously verified statically against the API contract.
      * No live response fixture yet. Reject ambiguous acknowledgements instead of
      * treating any non-error JSON as success. Never log the FCM token or body.
      */

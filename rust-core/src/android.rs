@@ -1,5 +1,3 @@
-#[cfg(feature = "realtime-benchmark")]
-use jni::objects::JObjectArray;
 use jni::objects::{JByteArray, JLongArray, JObject, JString};
 use jni::sys::jbyteArray;
 use jni::JNIEnv;
@@ -48,28 +46,6 @@ fn return_bytes(env: &mut JNIEnv<'_>, result: Result<Vec<u8>, crate::CoreError>)
             std::ptr::null_mut()
         }
     }
-}
-
-#[cfg(feature = "realtime-benchmark")]
-fn string_array(
-    env: &mut JNIEnv<'_>,
-    values: &JObjectArray<'_>,
-) -> Result<Vec<String>, crate::CoreError> {
-    let length = env
-        .get_array_length(values)
-        .map_err(|_| crate::CoreError::Invalid("invalid JNI array"))?;
-    if length > 100_000 {
-        return Err(crate::CoreError::Limit("JNI string array exceeds limit"));
-    }
-    let mut result = Vec::with_capacity(length as usize);
-    for index in 0..length {
-        let object = env
-            .get_object_array_element(values, index)
-            .map_err(|_| crate::CoreError::Invalid("invalid JNI string element"))?;
-        let object = env.auto_local(JString::from(object));
-        result.push(java_string(env, &object)?);
-    }
-    Ok(result)
 }
 
 fn long_array(env: &JNIEnv<'_>, values: &JLongArray<'_>) -> Result<Vec<i64>, crate::CoreError> {
@@ -133,70 +109,6 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_buildSendChatMess
         crate::chat::build_send_chat_message_payload(&receiver, &text, Some(&moment), &token)
     })();
     return_bytes(&mut env, result)
-}
-
-#[cfg(feature = "realtime-benchmark")]
-#[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_mergeMomentOrderNative(
-    mut env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    ids: JObjectArray<'_>,
-    owners: JObjectArray<'_>,
-    timestamps: JLongArray<'_>,
-    deleted: JObjectArray<'_>,
-    hidden: JObjectArray<'_>,
-) -> jni::sys::jintArray {
-    let result = string_array(&mut env, &ids).and_then(|ids| {
-        let owners = string_array(&mut env, &owners)?;
-        let timestamps = long_array(&env, &timestamps)?;
-        let deleted = string_array(&mut env, &deleted)?;
-        let hidden = string_array(&mut env, &hidden)?;
-        Ok(crate::feed::merge_indices(
-            &ids,
-            &owners,
-            &timestamps,
-            &deleted,
-            &hidden,
-        ))
-    });
-    match result {
-        Ok(values) => match env.new_int_array(values.len() as i32) {
-            Ok(array) => {
-                if env.set_int_array_region(&array, 0, &values).is_ok() {
-                    array.into_raw()
-                } else {
-                    std::ptr::null_mut()
-                }
-            }
-            Err(_) => std::ptr::null_mut(),
-        },
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
-            std::ptr::null_mut()
-        }
-    }
-}
-
-#[cfg(feature = "realtime-benchmark")]
-#[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_needsFullChatRefreshNative(
-    mut env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    incremental: jni::sys::jboolean,
-    newest_cached: JString<'_>,
-    received: JObjectArray<'_>,
-) -> jni::sys::jboolean {
-    let result = java_string(&mut env, &newest_cached).and_then(|newest| {
-        string_array(&mut env, &received)
-            .map(|ids| crate::chat::needs_full_refresh(incremental != 0, &newest, &ids))
-    });
-    match result {
-        Ok(value) => u8::from(value),
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
-            0
-        }
-    }
 }
 
 #[no_mangle]
@@ -317,15 +229,3 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_recoveryDateNativ
     crate::streak::recovery_date(&values, now, &zone).unwrap_or(0)
 }
 
-#[cfg(feature = "realtime-benchmark")]
-#[no_mangle]
-pub extern "system" fn Java_com_locket_app_api_RealtimeNativeProbe_decodeNative(
-    mut env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    input: JByteArray<'_>,
-    chat: jni::sys::jboolean,
-) -> jbyteArray {
-    let result = input_bytes(&env, &input)
-        .and_then(|bytes| crate::realtime_proto::decode(&bytes, chat != 0));
-    return_bytes(&mut env, result)
-}

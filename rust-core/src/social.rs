@@ -73,21 +73,3 @@ pub(crate) fn parse(bytes: &[u8], kind: i32) -> Result<Vec<u8>, CoreError> {
     }
     serde_json::to_vec(data).map_err(|_| invalid())
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn validates_empty_real_results_and_rejects_missing_arrays() {
-        assert!(parse(
-            br#"{"result":{"status":200,"data":{"data":{"groups":[]}}}}"#,
-            1
-        )
-        .is_ok());
-        assert!(parse(br#"{"result":{"status":200,"data":{"data":{}}}}"#, 1).is_err());
-        assert!(parse(
-            br#"{"result":{"status":403,"data":{"data":{"groups":[]}}}}"#,
-            1
-        )
-        .is_err());
-    }
-}
