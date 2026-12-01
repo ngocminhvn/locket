@@ -1605,21 +1605,21 @@ class LocketViewModel(
     private val _restoredStreakDate = MutableStateFlow<Int?>(null)
     val restoredStreakDate = _restoredStreakDate.asStateFlow()
 
-    internal fun recoveryCandidate(owner: String, moments: List<Moment>): Int? {
-        if (owner.isBlank() || !activeAccount(owner)) return null
-        val zone = java.time.ZoneId.systemDefault()
-        val now = java.time.Instant.now()
-        val yesterday = now.atZone(zone).toLocalDate().minusDays(1)
-        val previous = yesterday.minusDays(1)
-        // Only infer missing days after a server history page covers the interval.
-        if (serverOwnHasMore && (_ownHistoryCoveredThrough.value ?: Long.MAX_VALUE) > previous.atStartOfDay(zone).toEpochSecond()) return null
-        val timestamps = moments.filter { it.userUid == owner && !it.isLocal }.map { it.timestampSeconds }.toLongArray()
-        val native = RustLocketCore.recoveryDate(timestamps, now.toEpochMilli(), zone.id)
-        val candidate = native ?: run {
-            val days = timestamps.map { java.time.Instant.ofEpochSecond(it).atZone(zone).toLocalDate() }.toSet()
-            if (yesterday in days || previous !in days) 0 else yesterday.year * 10000 + yesterday.monthValue * 100 + yesterday.dayOfMonth
+    internal suspend fun fetchRecoveryCandidate(owner: String): Result<Int?> {
+        if (owner.isBlank() || !activeAccount(owner)) return Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
+        val result = apiClient.fetchServerStreak(owner)
+        if (!activeAccount(owner)) return Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
+        return result.map { streak ->
+            val today = java.time.LocalDate.now()
+            val yesterday = today.minusDays(1)
+            // Only the supported single missed day is offered. A deleted photo
+            // does not change the server streak; old past_streak is not eligible evidence.
+            if (streak.count <= 0 || streak.lastUpdated != yesterday.minusDays(1)) null
+            else {
+                val date = yesterday.year * 10000 + yesterday.monthValue * 100 + yesterday.dayOfMonth
+                date.takeIf { sessionManager.readAux(owner, "restored-streak-date:$it") != "true" }
+            }
         }
-        return candidate.takeIf { it > 0 && sessionManager.readAux(owner, "restored-streak-date:$it") != "true" }
     }
 
     internal suspend fun enqueueMoment(
@@ -1644,7 +1644,7 @@ class LocketViewModel(
         if (!activeAccount(owner) ||
             pendingUploads.size + failedUploads.size + (if (activeUpload != null) 1 else 0) >= 8) return@withLock false
         if (restoreDate != null) {
-            check(videoFile == null && restoreDate == recoveryCandidate(owner, _moments.value)) { "Ngày khôi phục không còn phù hợp" }
+            check(videoFile == null && restoreDate == fetchRecoveryCandidate(owner).getOrThrow()) { "Ngày khôi phục không còn phù hợp" }
             check(activeUpload?.restoreDate != restoreDate && pendingUploads.none { it.restoreDate == restoreDate } && failedUploads.values.none { it.restoreDate == restoreDate }) { "Ảnh khôi phục ngày này đã có trong hàng đợi" }
         }
         UploadCaption.validate(caption, overlaysJson)
@@ -1755,6 +1755,9 @@ class LocketViewModel(
         com.locket.app.api.MomentAudience.validate(item.owner, item.recipients, item.selfOnly, item.groupId)
         val caption = UploadCaption.validate(item.caption, item.overlaysJson)
         check(activeAccount(item.owner) && apiClient.ensureFreshToken() && activeAccount(item.owner)) { "Phiên đăng nhập không hợp lệ" }
+        item.restoreDate?.let { date ->
+            check(date == fetchRecoveryCandidate(item.owner).getOrThrow()) { "Ngày khôi phục không còn phù hợp" }
+        }
         val mediaId = item.mediaObjectId ?: newMediaObjectId().also {
             item.mediaObjectId = it
             // Reserve the same Storage path before sending any bytes.
