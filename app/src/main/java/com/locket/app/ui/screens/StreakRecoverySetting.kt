@@ -199,6 +199,7 @@ private fun StreakRecoveryReview(
             replyToFriend = null,
             streak = streak,
             isPosting = posting,
+            streakRecovery = true,
             onCancel = { if (!posting) onClose() },
             onSend = { caption, recipients, overlays, selfOnly, expectedOwner, groupId ->
                 if (!posting && eligible && preview != null && !selfOnly && groupId == null && recipients.isEmpty()) {
@@ -226,7 +227,7 @@ private fun StreakRecoveryReview(
                     Box(Modifier.fillMaxWidth().height(66.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())) {
                         review.header()
                     }
-                    Text("Khôi phục chuỗi · ${formatRecoveryDate(date)}", color = LocketYellow,
+                    Text("Ngày cần khôi phục: ${formatRecoveryDate(date)}", color = LocketYellow,
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.weight(1f))
@@ -236,9 +237,13 @@ private fun StreakRecoveryReview(
                     Spacer(Modifier.weight(1f))
                     review.controls()
                     Spacer(Modifier.weight(1f))
-                    Text("Tất cả bạn bè", color = LocketYellow, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text("Ảnh sẽ được đăng cho tất cả để yêu cầu khôi phục", color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                    Text("Gửi và khôi phục", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Ảnh sẽ được gửi cho tất cả bạn bè", color = LocketYellow, fontSize = 14.sp,
+                        modifier = Modifier.padding(top = 8.dp))
+                    Text("Áp dụng cho ngày hôm qua bị bỏ lỡ.\nKết quả khôi phục do máy chủ xác nhận.",
+                        color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
                     if (!eligible) Text("Ngày khôi phục không còn phù hợp", color = MaterialTheme.colorScheme.error)
                     failure?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
                     Spacer(Modifier.height(16.dp))
