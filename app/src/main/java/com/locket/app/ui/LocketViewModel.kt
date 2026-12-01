@@ -2,6 +2,8 @@ package com.locket.app.ui
 
 import com.locket.app.ui.components.photoRequest
 import android.graphics.Bitmap
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.imageLoader
@@ -730,6 +732,85 @@ class LocketViewModel(
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
 
+    // Shared account-scoped group snapshot: never reset it on tab navigation.
+    private val groupCacheType = object : com.google.gson.reflect.TypeToken<List<JsonObject>>() {}.type
+    private val _groupRows = MutableStateFlow<List<JsonObject>?>(
+        sessionManager.readAux(sessionManager.currentUser.uid, "groups")?.let {
+            readAuxList<JsonObject>(sessionManager.currentUser.uid, "groups", groupCacheType)
+        }
+    )
+    internal val groupRows = _groupRows.asStateFlow()
+    private val _groupEventVersion = MutableStateFlow(0L)
+    internal val groupEventVersion = _groupEventVersion.asStateFlow()
+    private val groupSyncLock = Mutex()
+    private var groupListenJob: Job? = null
+
+    internal suspend fun refreshGroupRows(account: String): Result<List<JsonObject>> = groupSyncLock.withLock {
+        if (account.isBlank() || !activeAccount(account)) {
+            return@withLock Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
+        }
+        val args = JsonObject().apply {
+            add("current_group_ids", JsonArray())
+            addProperty("last_fetched_at", 0)
+        }
+        val result = apiClient.groupCall("getGroupsState", args, account).mapCatching { data ->
+            val rows = data.get("groups")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?: error("Phản hồi nhóm không hợp lệ")
+            rows.mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }
+                .filter { row ->
+                    row.get("id")?.takeIf { it.isJsonPrimitive }?.asString?.isNotBlank() == true &&
+                        row.get("users")?.takeIf { it.isJsonArray }?.asJsonArray
+                            ?.any { u -> u.isJsonObject && u.asJsonObject.get("user_id")?.takeIf { p -> p.isJsonPrimitive }?.asString == account } == true
+                }.distinctBy { it.get("id").asString }
+        }
+        if (!activeAccount(account)) {
+            return@withLock Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
+        }
+        result.onSuccess { rows ->
+            if (_groupRows.value != rows) {
+                _groupRows.value = rows
+                sessionManager.writeAux(account, "groups", auxGson.toJson(rows))
+            }
+        }.onFailure {
+            // Keep the last successful snapshot. On a first-load failure only,
+            // allow the camera to continue sending to individual recipients.
+            if (_groupRows.value == null) _groupRows.value = emptyList()
+        }
+    }
+
+    internal fun requestGroupRefresh() {
+        val account = sessionManager.currentUser.uid
+        if (foreground && activeAccount(account) && account.isNotBlank()) {
+            viewModelScope.launch { refreshGroupRows(account) }
+        }
+    }
+
+    private fun startGroupListener(account: String) {
+        if (groupListenJob?.isActive == true) return
+        groupListenJob = viewModelScope.launch {
+            var retry = 1_000L
+            while (foreground && activeAccount(account)) {
+                awaitRealtimeNetwork()
+                try {
+                    refreshGroupRows(account)
+                    apiClient.groupEvents(account).collect {
+                        if (!foreground || !activeAccount(account)) return@collect
+                        refreshGroupRows(account)
+                        if (activeAccount(account)) _groupEventVersion.value++
+                        retry = 1_000L
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    android.util.Log.w("LocketGroups", "Group listener disconnected: " + e.javaClass.simpleName)
+                }
+                if (foreground && activeAccount(account)) {
+                    kotlinx.coroutines.delay(retry)
+                    retry = (retry * 2).coerceAtMost(30_000L)
+                }
+            }
+        }
+    }
+
     // Tin nhan that cua cuoc tro chuyen dang mo (Room cache-first + sync tu Firestore).
     private val _chatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
@@ -893,6 +974,7 @@ class LocketViewModel(
             friendsListenJob?.cancel(); friendsListenJob = null
             conversationsListenJob?.cancel(); conversationsListenJob = null
             inboxListenJob?.cancel(); inboxListenJob = null
+            groupListenJob?.cancel(); groupListenJob = null
             friendsLive = false; conversationsLive = false
             _feedRealtime.value = false
             _chatRealtime.value = false
@@ -1083,6 +1165,7 @@ class LocketViewModel(
     private fun startSocialListeners() {
         val account = sessionManager.currentUser.uid
         if (!foreground || !cacheHydrated || account.isBlank() || !activeAccount(account)) return
+        startGroupListener(account)
         if (friendsListenJob?.isActive != true) friendsListenJob = viewModelScope.launch {
             var retry = 1_000L
             while (foreground && activeAccount(account)) {
@@ -2682,6 +2765,9 @@ class LocketViewModel(
         friendsListenJob?.cancel(); friendsListenJob = null
         conversationsListenJob?.cancel(); conversationsListenJob = null
         inboxListenJob?.cancel(); inboxListenJob = null
+        groupListenJob?.cancel(); groupListenJob = null
+        _groupRows.value = null
+        _groupEventVersion.value = 0L
         friendsLive = false; conversationsLive = false
         _feedRealtime.value = false
         _feedLoading.value = false

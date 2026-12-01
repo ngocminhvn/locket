@@ -50,8 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.locket.app.model.Friend
@@ -123,14 +121,16 @@ internal fun GroupsBrowseDialog(
 ) {
     val api = viewModel.apiClient
     val scope = rememberCoroutineScope()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val yellow = LocketYellow
     val names = remember(friends) { friends.associateBy { it.uid } }
     val currentUser by viewModel.currentUser.collectAsState()
 
-    var groups by remember(owner) { mutableStateOf<List<JsonObject>>(emptyList()) }
+    val sharedGroups by viewModel.groupRows.collectAsState()
+    val groupEventVersion by viewModel.groupEventVersion.collectAsState()
+    var observedGroupVersion by remember(owner) { mutableLongStateOf(groupEventVersion) }
+    var groups by remember(owner) { mutableStateOf(sharedGroups.orEmpty().sortedByDescending { it.long("last_updated_at") }) }
     var id by remember(owner, initialGroupId) { mutableStateOf(initialGroupId) }
     var records by remember(owner, id) { mutableStateOf<List<JsonObject>>(emptyList()) }
     var screen by remember(owner, startCreate, initialGroupId) {
@@ -286,12 +286,8 @@ internal fun GroupsBrowseDialog(
     val needsGroupUpdates = !startCreate || id != null
     LaunchedEffect(owner, id, revision, needsGroupUpdates) {
         if (!needsGroupUpdates) return@LaunchedEffect
-        val result = api.groupCall("getGroupsState", JsonObject().apply {
-            add("current_group_ids", JsonArray()); addProperty("last_fetched_at", 0)
-        }, owner)
-        result.onSuccess { data ->
-            if (data.get("groups")?.isJsonArray != true) { groupFailure("Phản hồi nhóm không hợp lệ") { revision++ }; return@onSuccess }
-            groups = data.rows("groups").filter { it.string("id") != null && it.rows("users").any { u -> u.string("user_id") == owner } }.sortedByDescending { it.long("last_updated_at") }
+        viewModel.refreshGroupRows(owner).onSuccess { rows ->
+            groups = rows.sortedByDescending { it.long("last_updated_at") }
             val active = id
             if (active != null && groups.none { it.string("id") == active }) {
                 if (initialGroupId != null) onDismiss() else { id = null; screen = "list" }
@@ -299,17 +295,16 @@ internal fun GroupsBrowseDialog(
         }.onFailure { groupFailure(it.message) { revision++ } }
     }
 
-    LaunchedEffect(owner, lifecycle, needsGroupUpdates) {
-        if (!needsGroupUpdates) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            var retry = 1000L
-            while (true) {
-                try { api.groupEvents(owner).collect { revision++; retry = 1000L } }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { }
-                kotlinx.coroutines.delay(retry); retry = (retry * 2).coerceAtMost(30000L)
-            }
-        }
+    // One foreground group socket is shared with the conversation list and camera.
+    LaunchedEffect(owner, groupEventVersion, needsGroupUpdates) {
+        if (!needsGroupUpdates || observedGroupVersion == groupEventVersion) return@LaunchedEffect
+        observedGroupVersion = groupEventVersion
+        val rows = sharedGroups ?: return@LaunchedEffect
+        groups = rows.sortedByDescending { it.long("last_updated_at") }
+        val active = id
+        if (active != null && groups.none { it.string("id") == active }) {
+            if (initialGroupId != null) onDismiss() else { id = null; screen = "list" }
+        } else if (active != null) loadMessages(active)
     }
 
     fun back() {

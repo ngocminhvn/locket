@@ -24,10 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.GroupAvatar
 import java.time.Instant
@@ -55,50 +51,11 @@ fun ConversationsScreen(
 
     var localNewChatOpen by remember { mutableStateOf(false) }
     var selectedGroupId by remember(currentUser.uid) { mutableStateOf<String?>(null) }
-    var groupRows by remember(currentUser.uid) { mutableStateOf<List<JsonObject>>(emptyList()) }
-    var groupRefreshTick by remember(currentUser.uid) { mutableIntStateOf(0) }
+    val cachedGroupRows by viewModel.groupRows.collectAsState()
+    val groupRows = cachedGroupRows.orEmpty()
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen
     fun setNewChatOpen(open: Boolean) {
         if (sharedNewChatOpen != null) onSharedNewChatChange(open) else localNewChatOpen = open
-    }
-
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(currentUser.uid, groupRefreshTick) {
-        if (currentUser.uid.isBlank()) return@LaunchedEffect
-        val args = JsonObject().apply {
-            add("current_group_ids", JsonArray())
-            addProperty("last_fetched_at", 0)
-        }
-        viewModel.apiClient.groupCall("getGroupsState", args, currentUser.uid).onSuccess { data ->
-            if (data.get("groups")?.isJsonArray == true) {
-                groupRows = data.getAsJsonArray("groups")
-                    .mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }
-                    .filter { row ->
-                        row.get("id")?.takeIf { it.isJsonPrimitive }?.asString?.isNotBlank() == true &&
-                            row.get("users")?.takeIf { it.isJsonArray }?.asJsonArray
-                                ?.any { u -> u.isJsonObject && u.asJsonObject.get("user_id")?.takeIf { p -> p.isJsonPrimitive }?.asString == currentUser.uid } == true
-                    }
-            }
-        }
-    }
-    LaunchedEffect(currentUser.uid, lifecycle) {
-        if (currentUser.uid.isBlank()) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            var retry = 1000L
-            while (true) {
-                try {
-                    viewModel.apiClient.groupEvents(currentUser.uid).collect {
-                        groupRefreshTick++
-                        retry = 1000L
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                }
-                kotlinx.coroutines.delay(retry)
-                retry = (retry * 2).coerceAtMost(30000L)
-            }
-        }
     }
 
     // The ViewModel owns the foreground realtime listener and REST reconnect fallback.
@@ -349,7 +306,7 @@ fun ConversationsScreen(
             ) {
                 selectedGroupId = null
                 setNewChatOpen(false)
-                groupRefreshTick++
+                viewModel.requestGroupRefresh()
             }
         }
     }
