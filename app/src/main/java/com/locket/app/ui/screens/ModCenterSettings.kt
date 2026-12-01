@@ -431,6 +431,7 @@ internal data class CameraPreferences(
     val stabilization: Boolean = false,
     val videoHdr: Boolean = false,
     val extension: Int = ExtensionMode.NONE,
+    val highQualityPhoto: Boolean = false,
     val showPhotoInfo: Boolean = false
 )
 private fun cameraPrefs(context: Context) = context.applicationContext.getSharedPreferences("camera_settings", Context.MODE_PRIVATE)
@@ -443,6 +444,7 @@ private fun readCameraPreferences(context: Context): CameraPreferences {
         stabilization = p.getBoolean("stabilization", false),
         videoHdr = p.getBoolean("video_hdr", false),
         extension = p.getInt("extension", ExtensionMode.NONE),
+        highQualityPhoto = p.getBoolean("high_quality_photo", false),
         showPhotoInfo = p.getBoolean("show_photo_info", false)
     )
 }
@@ -451,6 +453,7 @@ private fun saveCameraPreferences(context: Context, value: CameraPreferences) {
         .putBoolean("selfie_flash", value.selfieFlash).remove("quality")
         .putBoolean("low_light", value.lowLight).putBoolean("stabilization", value.stabilization)
         .putBoolean("video_hdr", value.videoHdr).putInt("extension", value.extension)
+        .putBoolean("high_quality_photo", value.highQualityPhoto)
         .putBoolean("show_photo_info", value.showPhotoInfo).apply()
 }
 @Composable
@@ -539,12 +542,20 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = 0.15f))
                 Text("Chế độ xử lý ảnh", color = LocketYellow, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Text("Chọn một chế độ. Áp dụng khi chụp ảnh; video dùng camera thường.", color = LocketTextDim, fontSize = 12.sp)
+                CameraOption("Chụp nhanh", "Lấy khung xem trước, độ trễ thấp",
+                    settings.extension == ExtensionMode.NONE && !settings.highQualityPhoto, true) { enabled ->
+                    if (enabled) save(settings.copy(extension = ExtensionMode.NONE, highQualityPhoto = false))
+                }
+                CameraOption("Chất lượng cao", "Chụp ảnh tĩnh độ phân giải cao, không dùng Extension",
+                    settings.extension == ExtensionMode.NONE && settings.highQualityPhoto, true) { enabled ->
+                    save(settings.copy(extension = ExtensionMode.NONE, highQualityPhoto = enabled))
+                }
                 cameraExtensionOptions.forEach { (mode, title) ->
                     val supported = caps?.let { if (it.extensionQueryOk) mode in it.extensions else null }
                     val selected = settings.extension == mode
                     CameraOption(title, hint(supported, "Xử lý ảnh bằng camera của hãng"), selected,
                         supported == true || selected) { enabled ->
-                        save(settings.copy(extension = if (enabled) mode else ExtensionMode.NONE))
+                        save(settings.copy(extension = if (enabled) mode else ExtensionMode.NONE, highQualityPhoto = false))
                     }
                 }
                 Text("Tùy chọn chỉ áp dụng trên camera trước/sau và cấu hình được hỗ trợ. Nếu không tương thích, ứng dụng dùng camera thường.",

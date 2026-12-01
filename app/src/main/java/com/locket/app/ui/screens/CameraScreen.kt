@@ -265,11 +265,12 @@ fun CameraScreen(
 
     // Video keeps its own standard session when a photo extension is selected.
     val requestedExtension = if (videoSession) ExtensionMode.NONE else cameraPreferences.extension
+    val requestedHighQuality = !videoSession && requestedExtension == ExtensionMode.NONE && cameraPreferences.highQualityPhoto
     val requestedVideoHdr = videoSession && cameraPreferences.videoHdr
     val capabilities = remember(context.applicationContext) { mutableMapOf<CameraSelector, CameraCapabilities>() }
     val extensionSelectors = remember(context.applicationContext) { mutableMapOf<Pair<CameraSelector, Int>, CameraSelector>() }
     DisposableEffect(hasCameraPermission, cameraSelector, lifecycleOwner, previewView, requestedExtension,
-        requestedVideoHdr, cameraPreferences.stabilization,
+        requestedVideoHdr, requestedHighQuality, cameraPreferences.stabilization,
         cameraPreferences.selfieFlash && frontCamera, cameraPreferences.mirror && frontCamera, activity, cameraPaused) {
         var active = true
         var provider: ProcessCameraProvider? = null
@@ -358,7 +359,7 @@ fun CameraScreen(
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setFlashMode(ImageCapture.FLASH_MODE_OFF)
                         .apply {
-                            if (!extension && advanced) setResolutionSelector(cameraPhotoResolutionSelector())
+                            if (!extension && advanced) setResolutionSelector(cameraPhotoResolutionSelector(requestedHighQuality))
                         }
                         .build()
                     if (frontCamera && !extension && cameraPreferences.selfieFlash && activity != null) {
@@ -391,6 +392,14 @@ fun CameraScreen(
                             try { bind(cameraSelector, false, false, false, true) }
                             catch (_: Exception) { bind(cameraSelector, false, false, false, false) }
                         }
+                    }
+                } else if (requestedHighQuality) {
+                    // Prefer a photo-only session so the video stream does not constrain still resolution.
+                    // Fall back to default photo sizing if the preferred configuration cannot bind.
+                    try { bind(cameraSelector, false, false, true, false) }
+                    catch (_: Exception) {
+                        try { bind(cameraSelector, false, false, false, false) }
+                        catch (_: Exception) { bind(cameraSelector, false, false, false, true) }
                     }
                 } else {
                     try { bind(cameraSelector, false, requestedVideoHdr, true, true) }
@@ -598,17 +607,21 @@ fun CameraScreen(
         val captureStarted = SystemClock.elapsedRealtime()
         val lens = if (frontCamera) "Camera trước" else "Camera sau"
         val zoomAtCapture = boundCamera?.cameraInfo?.zoomState?.value?.zoomRatio
-        val captureMode = if (extensionActive) "CameraX Extension (${cameraPreferences.extension})" else "CameraX ImageCapture"
+        val captureMode = when {
+            extensionActive -> "CameraX Extension (${cameraPreferences.extension})"
+            requestedHighQuality -> "CameraX ImageCapture · Chất lượng cao"
+            else -> "CameraX ImageCapture"
+        }
         fun details(mode: String): String = buildString {
             append("$lens · $mode")
             zoomAtCapture?.let { append("\nZoom camera: ${String.format(java.util.Locale.US, "%.2f", it)}×") }
             append("\nThời gian chụp/xử lý: ${SystemClock.elapsedRealtime() - captureStarted} ms")
         }
 
-        // Normal photos use the same transformed frame the user sees.
-        // Never silently switch to a differently processed still photograph.
+        // Quick photos use the transformed preview. Still capture is opt-in
+        // through high quality, flash or a supported OEM extension.
         val wantsStill = capture.flashMode != ImageCapture.FLASH_MODE_OFF ||
-            flashMode != ImageCapture.FLASH_MODE_OFF || extensionActive
+            flashMode != ImageCapture.FLASH_MODE_OFF || extensionActive || requestedHighQuality
         if (!wantsStill) {
             val started = SystemClock.elapsedRealtime()
             if (previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) {
@@ -671,8 +684,8 @@ fun CameraScreen(
             return
         }
 
-        // Real still capture is reserved for explicitly selected flash or
-        // camera extensions; those intentionally can differ from the preview.
+        // Explicit still capture can differ from the live preview.
+        // Keep the existing crop, rotation, mirroring and exact upload preparation.
         val mirrorPhoto = frontCamera && cameraPreferences.mirror
         capture.takePicture(Dispatchers.Default.asExecutor(), object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
@@ -836,7 +849,7 @@ fun CameraScreen(
                 audioPermission.launch(Manifest.permission.RECORD_AUDIO)
             } else {
                 holdingShutter = true
-                if (extensionActive || cameraPreferences.videoHdr) {
+                if (extensionActive || requestedHighQuality || cameraPreferences.videoHdr) {
                     resumeZoom = cameraZoomRatio
                     videoSession = true
                 }
@@ -996,6 +1009,7 @@ fun CameraScreen(
             preparedThumbnail = prepared,
             photoEncodingStats = encodingStats,
             captureToPreviewMs = captureToPreviewMs,
+            uploadColorSpace = uploadPreview?.colorSpace?.name,
             videoFile = capturedVideo,
             friends = friends,
             groups = groups.orEmpty(),
@@ -1598,10 +1612,16 @@ private fun imageProxyToBitmap(image: ImageProxy, mirror: Boolean, bytes: ByteAr
 }
 
 
-private fun cameraPhotoResolutionSelector(): ResolutionSelector =
+private fun cameraPhotoResolutionSelector(highQuality: Boolean): ResolutionSelector =
     ResolutionSelector.Builder()
         .setResolutionStrategy(
-            ResolutionStrategy(AndroidSize(960, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+            if (highQuality) {
+                // Prefer a typical 12 MP 4:3 sensor output (about 3072 px square).
+                // Prefer a nearby smaller size rather than a very large sensor mode.
+                ResolutionStrategy(AndroidSize(4096, 3072), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+            } else {
+                ResolutionStrategy(AndroidSize(960, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+            }
         )
         .build()
 

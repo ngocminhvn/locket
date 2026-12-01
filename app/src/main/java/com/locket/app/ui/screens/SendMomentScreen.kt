@@ -113,6 +113,7 @@ internal fun rememberMomentReviewSlots(
     preparedThumbnail: Deferred<ByteArray>? = null,
     photoEncodingStats: java.util.concurrent.atomic.AtomicReference<com.locket.app.ui.PhotoEncodingStats?>? = null,
     captureToPreviewMs: Long? = null,
+    uploadColorSpace: String? = null,
     videoFile: File?,
     friends: List<Friend>,
     groups: List<MomentRecipientGroup>,
@@ -633,7 +634,7 @@ internal fun rememberMomentReviewSlots(
     )
 
     if (infoOpen && showPhotoInfo && videoFile == null) {
-        PhotoInfoDialog(bitmap, preparedThumbnail, captureDetails, photoEncodingStats, captureToPreviewMs) { infoOpen = false }
+        PhotoInfoDialog(bitmap, preparedThumbnail, captureDetails, photoEncodingStats, captureToPreviewMs, uploadColorSpace) { infoOpen = false }
     }
     if (sheet) {
         CaptionPickerSheet(onDismiss = { sheet = false }, compact = true) {
@@ -923,6 +924,7 @@ private fun PhotoInfoDialog(
     captureDetails: String?,
     encodingStats: java.util.concurrent.atomic.AtomicReference<com.locket.app.ui.PhotoEncodingStats?>?,
     captureToPreviewMs: Long?,
+    uploadColorSpace: String?,
     onClose: () -> Unit
 ) {
     val webp by produceState<String>("Đang xử lý…", prepared, encodingStats) {
@@ -962,6 +964,7 @@ private fun PhotoInfoDialog(
                 HorizontalDivider()
                 Text("Ảnh xem trước và gửi", fontWeight = FontWeight.Bold)
                 Text(webp)
+                Text("Không gian màu sau giải mã: ${uploadColorSpace ?: "Chưa xác định"}")
                 captureToPreviewMs?.let { Text("Chụp → preview sẵn sàng: $it ms") }
             }
         }, confirmButton = { TextButton(onClick = onClose) { Text("Đóng") } })
