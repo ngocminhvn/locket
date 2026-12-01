@@ -1,0 +1,3248 @@
+{
+  "spec_version": "2.0-unified",
+  "generated_from": {
+    "android": {
+      "file": "locket-api-1.247.3.json",
+      "app": "com.locket.Locket 1.247.3 (React Native + Hermes)",
+      "endpoints": 80,
+      "live_verified_2026_11_27": 11
+    },
+    "ios": {
+      "file": "locket-api-2.34.0.json",
+      "app": "com.locket.Locket 2.34.0 build 4 (native Swift)",
+      "entries": 81,
+      "live_verified_2026_11_27": 11
+    },
+    "merged_endpoints": 82,
+    "merged_live_verified": 19,
+    "note": "Android 80 + iOS-only postCelebrityMoment + live-discovered getRollcallHistory = 82 unique callables. getMomentOverlayData is an Android callable #81 outside the 80-spec, absent on iOS (see outside_spec_notes)."
+  },
+  "anonymization": {
+    "statement": "All example values are synthetic noise. Real user ids, names, captions, message text, image URLs, tokens, hashes and moment/group/message ids from live tests were replaced; field names, types, envelope shapes, HTTP statuses and measured numbers are preserved.",
+    "mapping": {
+      "user_id": "user_example_001 / 002 / 003",
+      "group_id": "group_example_001",
+      "message_id": "message_example_001 / 002",
+      "moment_uid / canonical_uid": "moment_example_001",
+      "display_name": "Bạn A / Bạn B (never a real name)",
+      "caption / message text": "\"caption ví dụ\" / \"tin nhắn ví dụ\"",
+      "image_url": "firebasestorage URL with token=EXAMPLE_TOKEN",
+      "md5 / sha256": "\"md5_example_hex\" / hash replaced, sha256_match kept as boolean",
+      "email": "user@example.com",
+      "api_key / idToken / client_token": "removed, never published"
+    }
+  },
+  "app": {
+    "android": {
+      "package": "com.locket.Locket",
+      "version_name": "1.247.3",
+      "version_code": 636,
+      "min_sdk": 27,
+      "target_sdk": 36,
+      "stack": "Expo SDK 54.0.0 + React Native + Hermes HBC v96 (bundle assets/index.android.bundle, 10.6 MB)",
+      "source": "APKPure XAPK, SHA-256 6c8f360ca5fabb0569f8937f8a6729b70d4211a31fb31d036f92af4d5ba191b5 (da verify khop)",
+      "signature": "Play App Signing, cert SHA-1 187a27d3d7364a044307f56e66230f973dccd5b7, cert SHA-256 f7dd2c755cbbdf342b216c453e76e2ffcb34d688e5f91499bec0341648cbcb16",
+      "extracted_from": "decompiled.js (hermes-dec 0.1.8), 1.865.874 dong; static only"
+    },
+    "ios": {
+      "platform": "iOS",
+      "bundle_id": "com.locket.Locket",
+      "version_name": "2.34.0",
+      "version_code": "4",
+      "min_os": "15.0",
+      "stack": "Native Swift (SwiftUI + The Composable Architecture), no React Native / Hermes"
+    }
+  },
+  "firebase": {
+    "project_id": "locket-4252a",
+    "sender_id": "641029076083",
+    "default_storage_bucket": "locket-4252a.appspot.com",
+    "storage_buckets": {
+      "default": "locket-4252a.appspot.com",
+      "image": "gs://locket-img",
+      "video": "gs://locket-video",
+      "rollcall": "gs://locket-rollcall"
+    },
+    "api_key": null,
+    "api_key_note": "REDACTED on purpose: Android-restricted Firebase client key from the original app's google-services.json. Not published; the key alone is not sufficient for auth and the restriction is enforced server-side.",
+    "app_id": "1:641029076083:android:eac8183b796b856d4fa606"
+  },
+  "base_url": "https://api.locketcamera.com",
+  "cdn_base_url": "https://cdn.locketcamera.com/",
+  "protocol": {
+    "type": "Firebase Cloud Functions callable (httpsCallable) qua custom domain",
+    "custom_domain_source": "Remote Config key functions_domains, default [\"https://api.locketcamera.com\"], chon ngau nhien 1 entry, cache; rong/null -> SDK fallback us-central1",
+    "method": "POST https://api.locketcamera.com/<callable_name>",
+    "request_body": {
+      "data": "{...payload, analytics: {...}}"
+    },
+    "headers": {
+      "Authorization": "Bearer <Firebase ID token, SDK tu gan>",
+      "Content-Type": "application/json"
+    },
+    "response_envelope": {
+      "status": "number",
+      "errors": "string[] (optional)",
+      "data": "unknown (optional)"
+    },
+    "response_validation": "validateFunctionResponseWithNestedData: throw neu status >= 400 hoac errors non-empty; message = errors[0] hoac 'Unknown cloud function error'",
+    "status_codes": {
+      "200": "OK",
+      "304": "Khong co moment moi (getLatestMomentV2, dung cache)",
+      "400": "Loi client chung / sendVerificationCode -> Other",
+      "451": "Abusive content (ABUSIVE_CONTENT_STATUS_CODE)",
+      "600": "Da ton tai (sendVerificationCode: ExistingPhoneNumber; validateEmailAddress: email da thuoc tk khac)",
+      "601": "Khong tim thay / da dung (sendVerificationCode: UnknownPhoneNumber; updateEmailAddress: email_already_in_use)",
+      "602": "sendVerificationCode: UsePasswordInstead"
+    }
+  },
+  "protocol_ios_differences": {
+    "type": "Firebase Cloud Functions callable via custom domain, Swift Callable+Codable",
+    "transport": "JSONEncoder (KeyEncodingStrategy.convertToSnakeCase) + Firebase Callable+Codable; wire keys are snake_case, matching Android",
+    "differences_vs_android": [
+      "iOS has an extra chat WebSocket wss://api.locketcamera.com/wss/chat (prod); Android has no chat WS (chat via callable + Firestore listener). Groups WS wss_v2/groups is the same on both.",
+      "Analytics merge into callable bodies is UNVERIFIED on iOS (Android merges analytics + amplitude + google_analytics into every callable; iOS request structs show no analytics field — part2 §5.4).",
+      "App Check: iOS uses AppAttest + DeviceCheck, experiment-gated; no reCAPTCHA in any iOS callable."
+    ]
+  },
+  "auth": {
+    "phone_otp_2step": {
+      "step1_callable": "sendVerificationCode",
+      "step1_request": [
+        "phone (E.164)",
+        "operation ('sign_in' | 'change_number', gia tri khac unknown)",
+        "device_model (DeviceInfo.getModel())",
+        "use_password_if_available (tu RC android_auth_config, default true; chi co o onboarding, khong co o doi so)"
+      ],
+      "step1_status": {
+        "600": "ExistingPhoneNumber",
+        "601": "UnknownPhoneNumber",
+        "602": "UsePasswordInstead",
+        "400": "Other"
+      },
+      "step2_method_firebase": "data.method == 'firebase' -> Firebase signInWithPhoneNumber(phone, forceResend=true) -> SMS OTP -> confirmation.confirm(code)",
+      "step2_method_other": "checkVerificationCode({phone, verification_code}) -> data.token -> signInWithCustomToken(token); khong check status, chi check token co mat",
+      "change_number": "sendVerificationCode({phone, operation: 'change_number', device_model}) roi confirm: co Firebase confirmation object -> confirmation.confirm(code), khong co -> verifyEditedPhoneNumber({phone, verification_code}), loi neu data.error hoac status >= 400"
+    },
+    "email": {
+      "signup": "androidSignupRecaptchaEnabled()==false -> createAccountWithEmailPassword({email, password}); ==true -> thu AppCheck truoc, co token -> V1 (token do Functions SDK gan, khong nam trong body); AppCheck null -> reCAPTCHA Enterprise (RecaptchaAction SIGNUP) -> createAccountWithEmailPasswordV2({email, password, recaptcha_token}); response data.token -> signInWithCustomToken",
+      "signin": "signInWithPhonePassword({phone, password}) -> data.token -> signInWithCustomToken",
+      "link_email": "linkEmailPassword({email, password}) -> data.token -> signInWithCustomToken",
+      "change_email": "updateEmailAddress({email}); status 601 = email_already_in_use; data.token -> signInWithCustomToken",
+      "reset_password": "sendPasswordResetEmail({email} neu authType email, {phone} neu khac); yeu cau status 200",
+      "validate_email": "validateEmailAddress({email, operation: 'create_account'}); status 600 = email da ton tai",
+      "finalize_temporary_user": "finalizeTemporaryUser({first_name, last_name, require_username, username}); yeu cau status 200 roi updateProfile displayName",
+      "username": "validateUsername({username}), validateUsernameV2({username, recaptcha_token}), setUsername({username}), setUsernameV2({username, recaptcha_token}), suggestUsernames({first_name, last_name}), getUserByUsername({username})",
+      "note": "Email KHONG dang nhap truc tiep bang FirebaseAuth.signInWithEmail nhu naive-locket 2024; tat ca qua callable cua server"
+    },
+    "appcheck_recaptcha": {
+      "appcheck_provider": "Play Integrity (debug khi co co debug); initializeAppCheck isTokenAutoRefreshEnabled=true; getAppCheckToken(context, screen) dung o buoc signup email truoc reCAPTCHA",
+      "recaptcha": "reCAPTCHA Enterprise; RecaptchaAction LOGIN='login', SIGNUP='signup', custom(action); RC gates (default true): android_signup_recaptcha_enabled, android_usernames_recaptcha_enabled, android_friending_recaptcha_enabled, android_group_membership_recaptcha_enabled, android_data_export_recaptcha_enabled, android_location_caption_recaptcha_enabled",
+      "recaptcha_token_in_body": "createAccountWithEmailPasswordV2, sendFriendRequestV2, validateUsernameV2, setUsernameV2, requestUserDataExport (khi gate bat), groupUserOp/createGroup (co field recaptcha_token)"
+    },
+    "token_refresh": {
+      "id_token": "RNFB Auth getIdToken() / getIdTokenResult(); Groups WS goi getIdToken(true) truoc khi ket noi",
+      "refresh": "Ngoai JS bundle: 0 hit securetoken/grant_type/refresh_token/expiresIn trong decompiled.js; chi co trong native RNFB Auth SDK (dex strings: securetoken.googleapis.com/v1, identitytoolkit.googleapis.com/v2). Firebase Auth SDK tu refresh qua POST securetoken.googleapis.com/v1/token; grant_type=refresh_token, expiresIn=3600 la chuan Firebase Auth, CHUA xac minh tu bundle nay (Wan 1.1.9 dung dung co che nay o native TokenModule)"
+    }
+  },
+  "auth_ios_notes": "iOS: App Check via AppAttest + DeviceCheck (experiment-gated), no reCAPTCHA; client_token is UUID v4 (verified by disassembly).",
+  "endpoints": [
+    {
+      "name": "checkVerificationCode",
+      "group": "auth",
+      "function": "Verifies an SMS OTP code during phone sign-in when the server does not use Firebase Phone Auth.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x1, literal __cstring 0x2f53ea0, xref 0x1028cadb8"
+        }
+      },
+      "request_fields": [
+        "phone",
+        "verification_code"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Requires a phone OTP code — not called.",
+      "verified": "static"
+    },
+    {
+      "name": "createAccountWithEmailPassword",
+      "group": "auth",
+      "function": "Creates a new account with email and password and returns a custom token for sign-in.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x1, literal 0x2f53cd0, xref 0x1028ce5b4"
+        }
+      },
+      "request_fields": [
+        "email",
+        "password"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Payload r6 = a0 của wrapper, do caller build {email: userEmail, password} (@1857188); response data.token = custom token, dùng signInWithCustomToken.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "createAccountWithEmailPasswordV2",
+      "group": "auth",
+      "function": "Creates a new account with email and password plus a reCAPTCHA token when AppCheck is unavailable.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "absent",
+          "evidence": "part2 §1.1: 0 hit in whole binary (32 chars, cannot be small-string). iOS has no V2/recaptcha branch"
+        }
+      },
+      "request_fields": [
+        "email",
+        "password",
+        "recaptcha_token"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Payload = copy của {email, password} + recaptcha_token; response data.token = custom token.",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "iOS has no V2/recaptcha branch. Android request_fields (for comparison only, NOT iOS): ['email', 'password', 'recaptcha_token'].",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "finalizeTemporaryUser",
+      "group": "auth",
+      "function": "Completes the profile of a temporary account (first/last name and username) after sign-up.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x1, literal __cstring 0x2f53fb0, xref 0x1028c426c"
+        }
+      },
+      "request_fields": [
+        "first_name",
+        "last_name",
+        "require_username",
+        "username"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "status 200 = ok.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "linkEmailPassword",
+      "group": "auth",
+      "function": "Links an email and password to the currently signed-in (phone) account.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x1, literal 0x2f53c30, xref 0x1028c0ce0"
+        }
+      },
+      "request_fields": [
+        "email",
+        "password"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "sendPasswordResetEmail",
+      "group": "auth",
+      "function": "Sends a password-reset email or SMS for the account.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x1, literal 0x2f53c50, xref 0x1028bed68"
+        }
+      },
+      "request_fields": [
+        "phone",
+        "email"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Chỉ 1 trong 2 field tùy loại đăng nhập (phone hoặc email); status 200 = ok, khác -> 'Failed to send password reset email'. Các hit @953154/@957818 là Firebase Auth native SDK (r0.native.sendPasswordResetEmail), KHÔNG phải callable này.",
+      "response_note": "Sends a reset email/SMS — not called.",
+      "verified": "static"
+    },
+    {
+      "name": "sendVerificationCode",
+      "group": "auth",
+      "function": "Sends an OTP to a phone number for sign-in or number change; the server decides the verification method.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x2, literal 0x2f53ec0, xref 0x1028bbc54, 0x1028bbdd4"
+        }
+      },
+      "request_fields": [
+        "phone",
+        "operation",
+        "device_model",
+        "use_password_if_available"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "600 = ExistingPhoneNumber (số đã có tài khoản, dialog account_already_exists); 601 = UnknownPhoneNumber; 602 = UsePasswordInstead; 400 = Other; 200 + data.method='firebase' -> tiếp tục Firebase signInWithPhoneNumber. Luồng đổi số @1359495: 600 -> ném PhoneVerificationError 'couldnt_verify_number'.",
+      "ios_notes": "Swift func sendVerificationCode(_:method:operation:isRetry:usePasswordIfAvailable:) — more params than Android (extra: method, isRetry).",
+      "response_note": "Sends a real SMS — not called.",
+      "verified": "static"
+    },
+    {
+      "name": "setUsername",
+      "group": "auth",
+      "function": "Sets the account username.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: SMALL, small-string at 0x1028c3274 (\"setUsern\"+\"ame\"+count 11); NOT V2 (word2 decodes to setUsername, §5.1)"
+        }
+      },
+      "request_fields": [
+        "username"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "ios_notes": "Single call site builds setUsername, not setUsernameV2.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "setUsernameV2",
+      "group": "auth",
+      "function": "Sets the account username with a reCAPTCHA token.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "absent",
+          "evidence": "part2 §1.1: single site builds setUsername only; no setUsernameV2"
+        }
+      },
+      "request_fields": [
+        "username",
+        "recaptcha_token"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "iOS has no V2/recaptcha branch. Android request_fields (for comparison only, NOT iOS): ['username', 'recaptcha_token'].",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "signInWithPhonePassword",
+      "group": "auth",
+      "function": "Signs in with phone number and password and returns a custom token.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x1, literal 0x2f53d90, xref 0x1028cc710"
+        }
+      },
+      "request_fields": [
+        "phone",
+        "password"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "suggestUsernames",
+      "group": "auth",
+      "function": "Suggests available usernames based on first and last name.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "absent",
+          "evidence": "part2 §1.1: 0 hit (16 chars)"
+        }
+      },
+      "request_fields": [
+        "first_name",
+        "last_name"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "Android request_fields (for comparison only, NOT iOS): ['first_name', 'last_name'].",
+      "response_note": "Called; server returned status 401 with errors ['Unauthorized'] — endpoint refuses this client.",
+      "verified": "static"
+    },
+    {
+      "name": "updateEmailAddress",
+      "group": "auth",
+      "function": "Changes the account email address and returns a custom token for re-sign-in.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x2, literal 0x2f0bfd0 (+ stub Unimplemented: 'AuthManagerClient.updateEmailAddress' 0x2f0bff0); xref 0x101b2a098, 0x1028bf4ac"
+        }
+      },
+      "request_fields": [
+        "email"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "ios_notes": "__cstring only holds an Unimplemented stub; real call verified via 2 xrefs.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "validateEmailAddress",
+      "group": "auth",
+      "function": "Checks whether an email is valid and already belongs to another account.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x2, literal 0x2f53cf0 (validateEmailAddress(_:operation:)); xref 0x1028bdc74, 0x1028bdde0"
+        }
+      },
+      "request_fields": [
+        "email",
+        "operation"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "600 = email đã thuộc tài khoản khác (dialog email_account_already_exists, log logAttemptedAddEmailToExistingAccount); 200 = ok.",
+      "ios_notes": "Swift signature validateEmailAddress(_:operation:).",
+      "success_response": {
+        "needs_registration": true,
+        "status": 200
+      },
+      "verified": "live"
+    },
+    {
+      "name": "validateUsername",
+      "group": "auth",
+      "function": "Checks whether a username is valid and still available.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x1, literal 0x2f53b30, xref 0x1028c2a6c"
+        }
+      },
+      "request_fields": [
+        "username"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Called; server returned HTTP 401 {\"error\": {\"message\": \"Unauthenticated\", \"status\": \"UNAUTHENTICATED\"}} despite a valid Bearer token.",
+      "verified": "static"
+    },
+    {
+      "name": "validateUsernameV2",
+      "group": "auth",
+      "function": "Checks username availability with a reCAPTCHA token.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "absent",
+          "evidence": "part2 §1.1: 0 hit (18 chars). No V2/recaptcha"
+        }
+      },
+      "request_fields": [
+        "username",
+        "recaptcha_token"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "iOS has no V2/recaptcha branch. Android request_fields (for comparison only, NOT iOS): ['username', 'recaptcha_token'].",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "verifyEditedPhoneNumber",
+      "group": "auth",
+      "function": "Verifies the OTP code when changing the phone number.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.1: XREF x1, literal 0x2f53e20 (verifyEditedPhoneNumber(verificationId:code:)); xref 0x1028cbeb8"
+        }
+      },
+      "request_fields": [
+        "phone",
+        "verification_code"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Lỗi nếu data.error có giá trị hoặc status>=400 -> ném PhoneVerificationError ('couldnt_verify_number' / 'make_sure_you_entered_the_verification_code_correctly').",
+      "ios_notes": "Swift signature verifyEditedPhoneNumber(verificationId:code:).",
+      "response_note": "Requires a phone OTP code — not called.",
+      "verified": "static"
+    },
+    {
+      "name": "deleteMomentV2",
+      "group": "moment",
+      "function": "Deletes a moment, optionally globally.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.2: SMALL, small-string pair at 0x10158e1e4 + 0x10158e1f4"
+        }
+      },
+      "request_fields": [
+        "owner_uid",
+        "moment_uid",
+        "delete_globally"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-30",
+        "source": "LOCKET-ORIGINAL-UPLOAD-TEST.md (12/12 deleted)"
+      }
+    },
+    {
+      "name": "getLatestMomentV2",
+      "group": "moment",
+      "function": "Fetches the newest moments from friends (and groups) since the last fetch.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "widget",
+          "evidence": "part2 §1.2: ABSENT from main binary (0 hit __cstring/small-string, 17 chars). Only in PlugIns/LocketWidgetExtension.appex/LocketWidgetExtension, WidgetMomentFetch.swift"
+        }
+      },
+      "request_fields": [
+        "should_count_missed_moments",
+        "last_fetch",
+        "sync_token",
+        "include_group_moments"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "status 304 = không có moment mới (bỏ qua xử lý); 200 + data[0] = moment mới nhất (canonical_uid, video_url, thumbnail_url, caption, user, date._seconds/_nanoseconds, overlays, md5, group_id).",
+      "ios_notes": "Main app reads moments via Firestore (HistoryManagerV2), not this callable; callable survives only in the Widget extension.",
+      "success_response": {
+        "data": [
+          {
+            "canonical_uid": "UID",
+            "user": "UID",
+            "thumbnail_url": "https://.../placeholder",
+            "date": {
+              "_seconds": 1795766344,
+              "_nanoseconds": 626000000
+            },
+            "md5": "...",
+            "suggested_reactions": [
+              "🍟",
+              "🍔"
+            ]
+          }
+        ],
+        "missed_moments_count": 0,
+        "sync_token": "...",
+        "status": 200
+      },
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-30",
+        "source": "LOCKET-ORIGINAL-UPLOAD-TEST.md §2 (self-only absent from feed)"
+      }
+    },
+    {
+      "name": "getMomentViews",
+      "group": "moment",
+      "function": "Lists the users who viewed a moment.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.2: SMALL x2, small-string pairs at 0x1015986d4/0x1015986e4 and 0x101599874/0x101599884"
+        }
+      },
+      "request_fields": [
+        "moment_uid",
+        "end_before"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Called; server returned status 401 with errors ['User does not have access to this moment'] — moment belongs to a friend; view list may be owner-only or require end_before.",
+      "verified": "static"
+    },
+    {
+      "name": "getSampledMoments",
+      "group": "moment",
+      "function": "Returns a random sample of moments within a time range.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "main_binary",
+          "evidence": "part2 §1.2: XREF x1, literal 0x2ef5310, xref 0x1015ee47c"
+        }
+      },
+      "request_fields": [
+        "start",
+        "end",
+        "count"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Log lỗi 'getSampledMoments failed (status ...' khi thất bại.",
+      "success_response": {
+        "data": [],
+        "status": 200
+      },
+      "verified": "live"
+    },
+    {
+      "name": "markMomentAsViewed",
+      "group": "moment",
+      "function": "Marks a moment as viewed.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "main_binary",
+          "evidence": "part2 §1.2: XREF x2, literal 0x2ef0650, xref 0x101590f10, 0x1015a2a18"
+        }
+      },
+      "request_fields": [
+        "moment_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "success_response": {
+        "status": 200
+      },
+      "verified": "live"
+    },
+    {
+      "name": "markReactionAsViewed",
+      "group": "moment",
+      "function": "Marks a reaction on a moment as viewed.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.2: XREF x2, literal 0x2ef0550, xref 0x1015937a8, 0x1015a2ed0"
+        }
+      },
+      "request_fields": [
+        "moment_uid",
+        "reaction_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "postMomentV2",
+      "group": "moment",
+      "function": "Posts a new moment (photo/video) to friends.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.2 + §5.3: SMALL, small-string at 0x101c582e0; csel vs postCelebrityMoment by flag at 0x101c5847c. NOT in __cstring"
+        }
+      },
+      "request_fields": [
+        "thumbnail_url",
+        "caption",
+        "recipients",
+        "overlays",
+        "md5",
+        "group.id",
+        "group.message_client_token",
+        "video_url"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "group chỉ có khi group_id set (group={id, message_client_token}); payload merge thêm getStreakUploadPayload() qua copyDataProperties (field streak không xác định tĩnh được); sau khi post, nếu androidAbusiveContentHandlingEnabled thì assertPostMomentSucceeded.",
+      "ios_notes": "Thumbnail quality 0.6 (iOS) vs 0.83 (Android); upload_use_webp_thumbnail False (iOS) vs true (Android); size 1020 both; cacheControl public, max-age=604800 both; buckets locket-img/locket-video both. iOS model has md5, thumbnail_url, video_url, recipients, overlays fields. Upload-queue limit of 8 NOT verified on iOS; group.message_client_token '' vs UUID unverified on iOS.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-30",
+        "source": "LOCKET-ORIGINAL-UPLOAD-TEST.md"
+      }
+    },
+    {
+      "name": "reactToMoment",
+      "group": "moment",
+      "function": "Adds an emoji reaction to a moment.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.2: SMALL x2, small-string pairs at 0x1015976e0/0x1015976f0 and 0x1015a4684/0x1015a4694; __cstring only has stub Unimplemented: 'MomentManagerClient.reactToMoment' (0x2ef0880)"
+        }
+      },
+      "request_fields": [
+        "moment_uid",
+        "owner_uid",
+        "reaction",
+        "intensity"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "ios_notes": "__cstring only holds an Unimplemented stub; real call verified via small-strings.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "reportMoment",
+      "group": "moment",
+      "function": "Reports a moment for abuse.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.2: SMALL x2, small-string at 0x100fe6fd8, 0x100fea014; __cstring only has stub Unimplemented: 'BlockClient.reportMoment' (0x2ec15a0)"
+        }
+      },
+      "request_fields": [
+        "owner_uid",
+        "moment_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "status 200 = ok; log 'reportMoment failed' khi lỗi.",
+      "ios_notes": "__cstring only holds an Unimplemented stub; real call verified via small-strings.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "acceptFriendRequest",
+      "group": "friend",
+      "function": "Accepts an incoming friend request.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: XREF x2, literal 0x2ea5d50, xref 0x100ae0b80, 0x1016664d4"
+        }
+      },
+      "request_fields": [
+        "user_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-29",
+        "source": "verify-friend-accept.py + LocketApiClient.kt:1228"
+      }
+    },
+    {
+      "name": "blockFriend",
+      "group": "friend",
+      "function": "Blocks a user.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: SMALL, small-string at 0x100fe5c94 (\"blockFri\"+\"end\"+count 11), tail-call helper callable 0x100171b1c"
+        }
+      },
+      "request_fields": [
+        "user_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "deleteFollowRequest",
+      "group": "friend",
+      "function": "Deletes a follow request (sent or received).",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: XREF x2, literal 0x2e9e290, xref 0x1009f4368, 0x1028b3bb4"
+        }
+      },
+      "request_fields": [
+        "user_uid",
+        "direction"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "deleteFriendRequest",
+      "group": "friend",
+      "function": "Deletes a friend request (sent or received).",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: XREF x2, literal 0x2ea5b80, xref 0x100ae2970, 0x10165cf60"
+        }
+      },
+      "request_fields": [
+        "user_uid",
+        "direction"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "getFriendRecommendations",
+      "group": "friend",
+      "function": "Returns friend recommendations.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "absent",
+          "evidence": "part2 §1.3: 0 hit (23 chars)"
+        }
+      },
+      "request_fields": [
+        "dismissed_user_ids",
+        "version"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "Android request_fields (for comparison only, NOT iOS): ['dismissed_user_ids', 'version'].",
+      "response_note": "Called; server returned HTTP 401 {\"error\": {\"message\": \"Unauthenticated\", \"status\": \"UNAUTHENTICATED\"}} despite a valid Bearer token — endpoint may require AppCheck or a different auth path.",
+      "verified": "static"
+    },
+    {
+      "name": "getFriendshipStatus",
+      "group": "friend",
+      "function": "Returns the friendship status with a given user.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: XREF x2, literal 0x2ea6be0, xref 0x100afb3d4, 0x100afc888"
+        }
+      },
+      "request_fields": [
+        "user_id"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "success_response": "current-user",
+      "verified": "live"
+    },
+    {
+      "name": "removeFriend",
+      "group": "friend",
+      "function": "Removes a friend.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: SMALL, small-string at 0x10165dfe4"
+        }
+      },
+      "request_fields": [
+        "user_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "status 401 hoặc response.errors khác rỗng -> throw 'error removing friend'. Các hit @1608953/@1774859 chỉ là đọc method removeFriend của hook useFriends(), không phải lời gọi callable.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "sendFollowRequest",
+      "group": "friend",
+      "function": "Sends a follow request to a celebrity account.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: XREF x2, literal 0x2e9e1a0, xref 0x1009f5034, 0x1028b6b60"
+        }
+      },
+      "request_fields": [
+        "celebrity_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "sendFriendRequest",
+      "group": "friend",
+      "function": "Sends a friend request.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: XREF x2, literal 0x2ea5a80, xref 0x100ae4d14, 0x10165c370"
+        }
+      },
+      "request_fields": [
+        "user_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Payload {user_uid} là mutation variables của useSendFriendRequest (vd caller @1587273 build {user_uid}); V2 = copy + recaptcha_token.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "sendFriendRequestV2",
+      "group": "friend",
+      "function": "Sends a friend request with a reCAPTCHA token.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "absent",
+          "evidence": "part2 §1.3: 0 hit (19 chars). No V2/recaptcha"
+        }
+      },
+      "request_fields": [
+        "user_uid",
+        "recaptcha_token"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Payload = copy của {user_uid} + recaptcha_token (khi recaptcha bật; ngược lại gọi sendFriendRequest).",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "iOS has no V2/recaptcha branch. Android request_fields (for comparison only, NOT iOS): ['user_uid', 'recaptcha_token'].",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "suggestFriends",
+      "group": "friend",
+      "function": "Suggests friends based on the phone contacts list.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: SMALL, small-string pair at 0x100adbdf0/0x100adbe00 (\"suggestF\"+\"riends\"+count 14)"
+        }
+      },
+      "request_fields": [
+        "contacts"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Requires uploading the phone contacts list — not called (privacy).",
+      "verified": "static"
+    },
+    {
+      "name": "toggleFriendHidden",
+      "group": "friend",
+      "function": "Hides or unhides a friend's moments from the feed.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: XREF x1, literal 0x2f0f7e0, xref 0x101b9c804"
+        }
+      },
+      "request_fields": [
+        "user_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "unblockUser",
+      "group": "friend",
+      "function": "Unblocks a user.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.3: SMALL x2, small-string at 0x100fe7560, 0x100fea428"
+        }
+      },
+      "request_fields": [
+        "user_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "createGroup",
+      "group": "group",
+      "function": "Creates a new group chat.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.4: SMALL x2, small-string at 0x100ce9bc8, 0x100cf51dc"
+        }
+      },
+      "request_fields": [
+        "name",
+        "image_url",
+        "users",
+        "initial_message.content",
+        "initial_message.client_token",
+        "initial_message.intensity",
+        "recaptcha_token"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "initial_message là object lồng {content, client_token, intensity} (null-safe). Hit @1266567 là định nghĩa wrapper trong group-client.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-29",
+        "source": "Locket-Groups-Live-Test.md §1.6"
+      }
+    },
+    {
+      "name": "getGroupChatsUpdates",
+      "group": "group",
+      "function": "Fetches updates for a list of group chats.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.4: XREF x1, literal 0x2ead150, xref 0x100d1f904; log 'Ignoring unknown group chat update types from getGroupChatsUpdates: %s' (0x3758780)"
+        }
+      },
+      "request_fields": [
+        "groups"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Skipped — getGroupsState returned no groups for this account, so no group id was available.",
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-29",
+        "source": "Locket-Groups-Live-Test.md §1.7"
+      }
+    },
+    {
+      "name": "getGroupMessages",
+      "group": "group",
+      "function": "Fetches messages of a group chat.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.4: XREF x1, literal 0x2ead170, xref 0x100cf0f3c; logs getGroupMessages failed/succeeded: groupId= (0x2ead1b0/0x2ead1e0)"
+        }
+      },
+      "request_fields": [
+        "group_id",
+        "before_timestamp",
+        "limit",
+        "client_cache_options.current_messages"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "client_cache_options.current_messages = [{id, created_at}]. Hit @1266555 là định nghĩa wrapper trong group-client, không phải lời gọi callable.",
+      "response_note": "Skipped — getGroupsState returned no groups for this account, so no group id was available.",
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-29",
+        "source": "Locket-Groups-Live-Test.md §1.7"
+      }
+    },
+    {
+      "name": "getGroupsState",
+      "group": "group",
+      "function": "Fetches the current state of the user's groups for syncing.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "main_binary",
+          "evidence": "part2 §1.4: SMALL, small-string at 0x100d1ed40; log 'received getGroupsState removed: %s groups: %s' (0x3758860)"
+        }
+      },
+      "request_fields": [
+        "current_group_ids",
+        "last_fetched_at"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "success_response": {
+        "data": {
+          "groups": [],
+          "removed_group_ids": []
+        },
+        "status": 200
+      },
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-30",
+        "source": "Locket-Group-Mute-Retract-Live-Test.md §3 (muted flip verify)"
+      }
+    },
+    {
+      "name": "groupChatOp",
+      "group": "group",
+      "function": "Performs a group chat operation (send message, react, mute, ...).",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.4: SMALL, small-string at 0x100cfb200 (\"groupCha\"+\"tOp\"+count 11), tail-call helper 0x100171b1c"
+        }
+      },
+      "request_fields": [
+        "type",
+        "group_id",
+        "client_token",
+        "intensity",
+        "message",
+        "moment_id",
+        "timestamp",
+        "message_id",
+        "emoji",
+        "muted"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Field thay đổi theo op type: @1274738 send-message {type,group_id,client_token,intensity,message,moment_id}; @1274878 {type,group_id,timestamp}; @1274957/@1275249/@1275435 {type,group_id,message_id}; @1275072 {type,group_id,message_id,emoji}; @1275373 {type,group_id,muted}.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-30",
+        "source": "Locket-Group-Mute-Retract-Live-Test.md"
+      }
+    },
+    {
+      "name": "groupUserOp",
+      "group": "group",
+      "function": "Performs a group membership operation (add/remove/leave, ...).",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.4: SMALL, small-string at 0x100cf9a8c (\"groupUse\"+\"rOp\"+count 11), tail-call helper"
+        }
+      },
+      "request_fields": [
+        "type",
+        "group_id",
+        "user_id",
+        "recaptcha_token",
+        "timestamp",
+        "fully_remove_self"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "@1274433 {type,group_id,user_id,recaptcha_token}; @1274543 thêm {timestamp, fully_remove_self}.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "updateGroup",
+      "group": "group",
+      "function": "Changes a group's name or picture.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.4: SMALL x2, small-string at 0x100cf67f4, 0x100cf81c4 (\"updateGr\"+\"oup\"+count 11), tail-call helper"
+        }
+      },
+      "request_fields": [
+        "group_id",
+        "name",
+        "image_url"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "@1274289 {group_id,name}; @1274358 {group_id,image_url}.",
+      "ios_notes": "Matches Android: 2 callsites (rename / change image — updateGroupName/updateGroupImageURL are method names, callable is still updateGroup).",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "deleteChatMessage",
+      "group": "chat",
+      "function": "Deletes a chat message.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.5: XREF x2, literal 0x2ea6320, xref 0x100aefa54, 0x102898e80; log '`deleteChatMessage` failure: %@' (0x375ef20)"
+        }
+      },
+      "request_fields": [
+        "message_uid",
+        "conversation_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "status 200 = ok.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "markAsRead",
+      "group": "chat",
+      "function": "Marks a conversation as read.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.5: XREF x3, literal 0x2ea62f0 (__cstring only has stub Unimplemented: 'ConversationClient.markAsRead'); xref 0x100aefd94, 0x100aefe24, 0x100af2220"
+        }
+      },
+      "request_fields": [
+        "conversation_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Wrapper group-client @1266628 chỉ forward arg đầu (không xác định tĩnh được); field conversation_uid từ callsite 1:1 @1732631.",
+      "ios_notes": "__cstring only holds an Unimplemented stub; real call verified via 3 xrefs.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "removeChatMessageReaction",
+      "group": "chat",
+      "function": "Removes a reaction from a chat message.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.5: XREF x2, literal 0x2ea6250, xref 0x100af0950, 0x10289bed4"
+        }
+      },
+      "request_fields": [
+        "conversation_id",
+        "message_id",
+        "emoji"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Chung 1 đoạn code với sendChatMessageReaction, chọn send/remove theo flag; call chung @1733567.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "reportMessage",
+      "group": "chat",
+      "function": "Reports a chat message.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.5: XREF x3, literal only stub Unimplemented: 'BlockClient.reportMessage' (0x2ec15d0); xref 0x100fe9a88, 0x100fe9b18, 0x100feaa4c"
+        }
+      },
+      "request_fields": [
+        "message_uid",
+        "conversation_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Wrapper group-client @1266674 chỉ forward arg đầu (không xác định tĩnh được); field từ callsite @1733030.",
+      "ios_notes": "__cstring only holds an Unimplemented stub; real call verified via 3 xrefs.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "sendChatMessageReaction",
+      "group": "chat",
+      "function": "Adds a reaction to a chat message.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.5: XREF x2, literal 0x2ea61b0, xref 0x100af1430, 0x10289dae0; log '`sendChatMessageReaction` invalid emoji: %s' (0x375edd0)"
+        }
+      },
+      "request_fields": [
+        "conversation_id",
+        "message_id",
+        "emoji"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Chung 1 đoạn code với removeChatMessageReaction, chọn send/remove theo flag; call chung @1733567.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "sendChatMessageV2",
+      "group": "chat",
+      "function": "Sends a chat message (text, optionally attached to a moment).",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.5 + §5.1: XREF x1, literal 0x2f53310, xref 0x10289c88c (only call site, func 0x10289c808-0x10289ca1c, input type SendChatMessageInput 0x314e310)"
+        }
+      },
+      "request_fields": [
+        "msg",
+        "receiver_uid",
+        "moment_uid",
+        "client_token"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [
+        "msg",
+        "receiver_uid",
+        "moment_uid",
+        "client_token",
+        "from_memory",
+        "intensity"
+      ],
+      "request_fields_source": "ios-verified",
+      "ios_notes": "iOS model SendChatMessageInput (__swift5_fieldmd ~0x34a7b88) has all 4 Android fields (msg, receiver_uid, moment_uid, client_token) PLUS from_memory and intensity (shared message model; intensity = quick-reaction strength, from_memory = sent-from-memory flag). client_token = UUID v4 VERIFIED by disassembly (builder 0x10289d5d4: UUID(uuidString: provided) ?? UUID()). moment_uid null-vs-omit for plain chat NOT VERIFIED on iOS: Swift synthesized Codable uses encodeIfPresent (nil would DROP the key), encode(to:) of SendChatMessageInput was not located — needs runtime traffic or further disassembly. No analytics merge observed in the iOS chat body (unlike Android). Transport: JSONEncoder convertToSnakeCase + Callable+Codable.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "changeProfileInfo",
+      "group": "user",
+      "function": "Updates profile info (picture, name, birthday, badge, ...).",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.6: XREF x4, literal 0x2e97380, xref 0x100962c58, 0x100fd66e0, 0x100fd7eb0, 0x100fd85d0"
+        }
+      },
+      "request_fields": [
+        "profile_picture_url",
+        "badge",
+        "first_name",
+        "last_name",
+        "birthday.encoded_mdd",
+        "username_discoverability_disabled",
+        "targeted_ads_opt_out"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Mỗi callsite update 1 field riêng: profile_picture_url (@1336449/@1336570), badge (@1357298), first_name+last_name (@1456708), birthday={encoded_mdd} (@1473306), username_discoverability_disabled (@1477608), targeted_ads_opt_out (@1477726).",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "deleteUserAccount",
+      "group": "user",
+      "function": "Deletes the current user's account.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.6: XREF x1, literal 0x2f037e0, xref 0x1019f3784"
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": false,
+      "response_notes": "Gọi với object rỗng {}.",
+      "response_note": "Deletes the account — never called.",
+      "verified": "static"
+    },
+    {
+      "name": "fetchUserV2",
+      "group": "user",
+      "function": "Fetches a user's profile by uid.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "main_binary",
+          "evidence": "part2 §1.6: SMALL, small-string at 0x100afbac0 (\"fetchUse\"+\"rV2\"+count 11), tail-call helper; nearby site 0x100afaf10 is \"fetchUser\" (9 chars, internal method), not V2"
+        }
+      },
+      "request_fields": [
+        "user_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "status 200 -> data.data parse qua safeParseUser rồi cache (setUser/setTimestamp); response trả kèm phone=null.",
+      "ios_notes": "Nearby \"fetchUser\" string is an internal method, not a V2 callable.",
+      "success_response": {
+        "data": {
+          "uid": "UID",
+          "first_name": "Tên",
+          "last_name": "Tên",
+          "badge": null,
+          "profile_picture_url": "https://.../placeholder",
+          "temp": false,
+          "username": "username"
+        },
+        "status": 200
+      },
+      "verified": "live"
+    },
+    {
+      "name": "fetchUsers",
+      "group": "user",
+      "function": "Fetches profiles for a list of uids in one call.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "absent",
+          "evidence": "part2 §1.6: callable name NOT found by any of 3 methods (literal/small-string). Request key user_uids EXISTS in model (__cstring 0x2e01066, userUids at 0x2ebf23f) but that does not prove the callable — UNVERIFIED whether iOS uses batch at all"
+        }
+      },
+      "request_fields": [
+        "user_uids"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "UNVERIFIED: iOS may fetch single users via fetchUserV2 or read Firestore users/{uid} instead of a batch callable; needs runtime traffic. Android request_fields (for comparison only, NOT iOS): ['user_uids'].",
+      "success_response": {
+        "data": [
+          {
+            "uid": "UID",
+            "first_name": "Tên",
+            "last_name": "Tên",
+            "badge": null,
+            "profile_picture_url": "https://.../placeholder",
+            "temp": false,
+            "username": "username"
+          }
+        ],
+        "status": 200
+      },
+      "verified": "live"
+    },
+    {
+      "name": "getUserByUsername",
+      "group": "user",
+      "function": "Finds a user by username.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.6: XREF x1, literal 0x2f14ed0, xref 0x101c1d93c"
+        }
+      },
+      "request_fields": [
+        "username"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "status 200 = ok.",
+      "response_note": "Called; server returned HTTP 401 {\"error\": {\"message\": \"Unauthenticated\", \"status\": \"UNAUTHENTICATED\"}} despite a valid Bearer token — endpoint may require AppCheck or a different auth path.",
+      "verified": "static"
+    },
+    {
+      "name": "requestUserDataExport",
+      "group": "user",
+      "function": "Requests an export of the account's data by email.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.6: XREF x1, literal 0x2f05550, xref 0x101a06f68"
+        }
+      },
+      "request_fields": [
+        "email"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Payload {email} do submit handler t8 build từ email state (@1478963); khi androidDataExportRecaptchaEnabled thì gửi copy + recaptcha_token. Response data.status 'pending'|'completed' (completed -> file_url).",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "setNotificationToken",
+      "group": "user",
+      "function": "Registers an FCM token for push notifications.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.6: XREF x1, literal 0x2dfa2e0, xref 0x100010288"
+        }
+      },
+      "request_fields": [
+        "notification_token",
+        "installation_id"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Response validate bằng validateFunctionResponseWithNestedData. Hit @950885 gọi wrapper setNotificationToken của module 2568 với data null (luồng sign-out), không phải callable trực tiếp.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "setUserPreferences",
+      "group": "user",
+      "function": "Saves the user's personal preferences.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.6: XREF x2, literal 0x2e971d0, xref 0x100964314, 0x100fd8c90"
+        }
+      },
+      "request_fields": [
+        "preferences"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "deleteRollcallComment",
+      "group": "rollcall",
+      "function": "Deletes a comment on a Rollcall post.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "literal_only",
+          "evidence": "part2 §1.7: literal 0x2eee400 present; NO call site found by ADRP+ADD scan — UNVERIFIED real call vs dead code"
+        }
+      },
+      "request_fields": [
+        "post_uid",
+        "post_user_uid",
+        "post_comment_id"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "Literal present but call site not found — unverified whether really called or dead code. Android request_fields (for comparison only, NOT iOS): ['post_uid', 'post_user_uid', 'post_comment_id'].",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "deleteRollcallPost",
+      "group": "rollcall",
+      "function": "Deletes a Rollcall post.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "literal_only",
+          "evidence": "part2 §1.7: literal 0x2eee420 present; no call site found"
+        }
+      },
+      "request_fields": [
+        "post_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "Literal present but call site not found — unverified whether really called or dead code. Android request_fields (for comparison only, NOT iOS): ['post_uid'].",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "getRollcallPosts",
+      "group": "rollcall",
+      "function": "Fetches Rollcall posts for a given year and week.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "main_binary",
+          "evidence": "part2 §1.7: XREF x1, literal 0x2eee3a0, xref 0x101485d9c"
+        }
+      },
+      "request_fields": [
+        "year",
+        "week_of_year"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "queryFn validate payload bằng GetRollcallPostsRequestSchema; callsite initialData @1293274 truyền thẳng _closure2_slot0 (userUid) — không khớp schema {year, week_of_year}.",
+      "success_response": {
+        "data": {
+          "posts": []
+        },
+        "status": 200
+      },
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-30",
+        "source": "rollcall-view-test.py"
+      }
+    },
+    {
+      "name": "likeRollcallComment",
+      "group": "rollcall",
+      "function": "Likes or unlikes a Rollcall comment.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "literal_only",
+          "evidence": "part2 §1.7: literal 0x2eee380 present; no call site found"
+        }
+      },
+      "request_fields": [
+        "post_uid",
+        "post_user_uid",
+        "post_comment_id",
+        "like"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "Literal present but call site not found — unverified whether really called or dead code. Android request_fields (for comparison only, NOT iOS): ['post_uid', 'post_user_uid', 'post_comment_id', 'like'].",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "postRollcall",
+      "group": "rollcall",
+      "function": "Posts a new Rollcall for the week.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.7: SMALL, small-string at 0x101487274 (\"postRoll\"+\"call\"+count 12), tail-call helper"
+        }
+      },
+      "request_fields": [
+        "week_of_year",
+        "year",
+        "items",
+        "tagged_users"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Payload build @1347500: week_of_year/year từ arg, items = processed assets, tagged_users = arg thứ 5 (optional). Hit @1841806 là lời gọi wrapper postRollcall, không phải callable trực tiếp.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "postRollcallComment",
+      "group": "rollcall",
+      "function": "Comments on a Rollcall post.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.7: XREF x1, literal 0x2eee280, xref 0x101487b70"
+        }
+      },
+      "request_fields": [
+        "body",
+        "post_item_uid",
+        "post_uid",
+        "post_user_uid",
+        "reply_user_uid",
+        "postUid",
+        "postItemUid",
+        "postUserUid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "2 shape: snake_case @1347896 {body,post_item_uid,post_uid,post_user_uid,reply_user_uid} và camelCase @1831102 {body,postUid,postItemUid,postUserUid}.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "postRollcallReaction",
+      "group": "rollcall",
+      "function": "Adds a reaction to a photo in a Rollcall post.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.7: XREF x1, literal 0x2eee260, xref 0x1014883f4"
+        }
+      },
+      "request_fields": [
+        "post_item_uid",
+        "post_uid",
+        "post_user_uid",
+        "reaction",
+        "scale",
+        "x",
+        "y",
+        "rotation",
+        "postItemUid",
+        "postUid",
+        "postUserUid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "2 shape: snake_case @1348007 {post_item_uid,post_uid,post_user_uid,reaction,scale,x,y,rotation} và camelCase @1835395 {postItemUid,postUid,postUserUid,reaction,rotation}.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "reportRollcallComment",
+      "group": "rollcall",
+      "function": "Reports a Rollcall comment.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.7: XREF x1, literal 0x2eee200, xref 0x101489b4c"
+        }
+      },
+      "request_fields": [
+        "post_uid",
+        "post_user_uid",
+        "post_comment_id"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "reportRollcallPost",
+      "group": "rollcall",
+      "function": "Reports a Rollcall post.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.7: XREF x1, literal 0x2eee220, xref 0x101489360"
+        }
+      },
+      "request_fields": [
+        "post_uid",
+        "post_user_uid"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "checkLinkBasedRewardedReferralRedemption",
+      "group": "referral",
+      "function": "Checks whether a referral link can be redeemed for a reward.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "absent",
+          "evidence": "part2 §1.8: 0 hit for Referral/referral in whole main binary strings (only AdMob rewardedAd, unrelated)"
+        }
+      },
+      "request_fields": [
+        "referral_token"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "Link-based referral feature absent (or removed) on iOS 2.34.0. Invite links still exist (generateInviteToken/fetchUserForInviteToken) — invite is not referral. Android request_fields (for comparison only, NOT iOS): ['referral_token'].",
+      "response_note": "Requires a referral token — none available.",
+      "verified": "static"
+    },
+    {
+      "name": "fetchRewardedReferrals",
+      "group": "referral",
+      "function": "Lists referrals that earned a reward.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "absent",
+          "evidence": "part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": false,
+      "response_notes": "Gọi không có argument.",
+      "ios_notes": "Link-based referral feature absent (or removed) on iOS 2.34.0.",
+      "success_response": {
+        "data": {
+          "rewarded_referrals": [],
+          "cash_outs": []
+        },
+        "status": 200
+      },
+      "verified": "live"
+    },
+    {
+      "name": "getLinkBasedRewardedReferralSenderState",
+      "group": "referral",
+      "function": "Returns the referral state of the link sender for a campaign.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "absent",
+          "evidence": "part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
+        }
+      },
+      "request_fields": [
+        "campaign"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "Link-based referral feature absent (or removed) on iOS 2.34.0. Android request_fields (for comparison only, NOT iOS): ['campaign'].",
+      "response_note": "Requires a valid campaign value — none known.",
+      "verified": "static"
+    },
+    {
+      "name": "linkBasedRewardedReferralRecipientOp",
+      "group": "referral",
+      "function": "Performs a referral-recipient operation (enter code, verify phone, ...).",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "absent",
+          "evidence": "part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
+        }
+      },
+      "request_fields": [
+        "type",
+        "referral_token",
+        "phone",
+        "verification_code",
+        "is_retry"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "@1236073 {type,referral_token,phone,verification_code}; @1236135 {type,referral_token,phone,is_retry}.",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "Link-based referral feature absent (or removed) on iOS 2.34.0. Android request_fields (for comparison only, NOT iOS): ['type', 'referral_token', 'phone', 'verification_code', 'is_retry'].",
+      "response_note": "Part of the phone-verification referral flow — not called.",
+      "verified": "static"
+    },
+    {
+      "name": "linkBasedRewardedReferralSenderPhoneOp",
+      "group": "referral",
+      "function": "Performs a sender phone-verification operation for link referrals.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "absent",
+          "evidence": "part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
+        }
+      },
+      "request_fields": [
+        "type",
+        "phone",
+        "is_retry",
+        "verification_code"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "3 dạng call: @1235813 {type,phone,is_retry}; @1235871 {type}; @1236014 {type,phone,verification_code}.",
+      "request_fields_ios": [],
+      "request_fields_source": "unknown",
+      "ios_notes": "Link-based referral feature absent (or removed) on iOS 2.34.0. Android request_fields (for comparison only, NOT iOS): ['type', 'phone', 'is_retry', 'verification_code'].",
+      "response_note": "Part of the phone-verification referral flow — not called.",
+      "verified": "static"
+    },
+    {
+      "name": "fetchUserForInviteToken",
+      "group": "invite",
+      "function": "Fetches the user behind an invite token.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.9: XREF x2, literal 0x2e93790, xref 0x10092f6c0, 0x100a12530; response type FetchUserForInviteTokenResponse (0x31442d0)"
+        }
+      },
+      "request_fields": [
+        "invite_token"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Validate response: phải có user data; nếu là celebrity thì phải có celebrity_data.",
+      "response_note": "Requires an invite token — none available.",
+      "verified": "static"
+    },
+    {
+      "name": "generateInviteToken",
+      "group": "invite",
+      "function": "Generates a new invite token.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.9: XREF x1, literal 0x2e93db0, xref 0x1009359ec"
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": false,
+      "response_notes": "Gọi không có argument.",
+      "response_note": "Creates a new invite token — not called (write operation).",
+      "verified": "static"
+    },
+    {
+      "name": "createDynamicLink",
+      "group": "misc",
+      "function": "Creates a Firebase Dynamic Link.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.9: XREF x1, literal 0x2f54a10, xref 0x1029155ac"
+        }
+      },
+      "request_fields": [
+        "dynamicLinkInfo"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "reportAd",
+      "group": "misc",
+      "function": "Reports an ad.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.9: SMALL, small-string at 0x100e24274 (x1=\"reportAd\", count byte 8); tail-call helper; __cstring only has AdModerationClient.reportAd (0x2eb7490) + Google URL https://badad.googleplex.com/s/reportAd (0x2f5a760)"
+        }
+      },
+      "request_fields": [
+        "auction_id",
+        "placement_id",
+        "auction_type",
+        "content_type",
+        "markup",
+        "network",
+        "reason"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Thành công iff data.status===200 (số 422 trong file là jump target, không phải status code).",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "resolveDynamicLink",
+      "group": "misc",
+      "function": "Resolves a Dynamic Link to its destination URL.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "live",
+          "location": "main_binary",
+          "evidence": "part2 §1.9: XREF x1, literal 0x2f54a30, xref 0x102914fb0"
+        }
+      },
+      "request_fields": [
+        "link"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "Hit @1673475 là Firebase Dynamic Links SDK resolveDynamicLink(url string, module 3056), KHÔNG phải callable này.",
+      "success_response": {
+        "data": {
+          "link": "https://.../placeholder"
+        },
+        "status": 200
+      },
+      "verified": "live"
+    },
+    {
+      "name": "sendSupportMessage",
+      "group": "misc",
+      "function": "Sends a support message to the Locket team.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.9: XREF x2, literal 0x2ebc430, xref 0x100f3efa4, 0x100f3fe40"
+        }
+      },
+      "request_fields": [
+        "email",
+        "body",
+        "app_build",
+        "app_version",
+        "beta_tester",
+        "tags",
+        "debug_info"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "debug_info chỉ thêm khi androidSendDebugInfo bật; body = device-info + '\\n\\n' + message; status 200 = ok.",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "setClientData",
+      "group": "misc",
+      "function": "Uploads client data (time zone, experiments, ...) to the server.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "static REA (Hermes bundle + dex)"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.9: SMALL, small-string at 0x101a34510"
+        }
+      },
+      "request_fields": [
+        "time_zone",
+        "experiments.android_rollcall_notifications_v2"
+      ],
+      "request_fields_unknown": false,
+      "response_notes": "",
+      "response_note": "Write endpoint — not called during this read-only probe.",
+      "verified": "static"
+    },
+    {
+      "name": "postCelebrityMoment",
+      "group": "moment",
+      "function": "Posts a moment as a celebrity account (iOS-only callable; Android 1.247.3 spec has no such callable, only sendFollowRequest/deleteFollowRequest for celebrities).",
+      "platforms": {
+        "android": {
+          "present": false,
+          "version": null,
+          "verified": null,
+          "evidence": null
+        },
+        "ios": {
+          "present": true,
+          "version": "2.34.0",
+          "verified": "static",
+          "location": "main_binary",
+          "evidence": "part2 §1.10 + §5.3: literal __cstring 0x2f168f0 (MomentUploadClient/MomentPostTask.swift 0x2f16830), 3 xrefs (0x101c582c4, 0x101c5847c, 0x101c589a0) in upload func 0x101c57630-0x101c58958; csel at 0x101c5847c chooses small-string \"postMomentV2\" vs \"postCelebrityMoment\" by a boolean flag (byte at [x23, #0x22] — guessed celebrity flag)"
+        }
+      },
+      "request_fields": [
+        "update_streak_for_yyyymmdd",
+        "restore_streak_for_yyyymmdd",
+        "message_client_token"
+      ],
+      "request_fields_unknown": true,
+      "response_notes": "",
+      "request_fields_ios": [
+        "update_streak_for_yyyymmdd",
+        "restore_streak_for_yyyymmdd",
+        "message_client_token"
+      ],
+      "request_fields_source": "ios-verified",
+      "ios_notes": "Only these 3 payload fields were traced (0x2f16910-0x2f16950); full request payload not fully traced, so request_fields_unknown stays true. Payload otherwise same shape as postMomentV2.",
+      "response_note": "iOS-only callable — not in Android 1.247.3 spec (80).",
+      "verified": "static"
+    },
+    {
+      "name": "getRollcallHistory",
+      "group": "rollcall",
+      "function": "Read own Rollcall history",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "live",
+          "evidence": "live-discovered, not in static REA"
+        },
+        "ios": {
+          "present": false,
+          "version": "2.34.0",
+          "verified": null,
+          "location": null,
+          "evidence": "not covered by iOS REA 2.34.0"
+        }
+      },
+      "request_fields": {},
+      "request_fields_unknown": [],
+      "response_notes": "Returns empty history for this account on 2026-11-30 (0 posts).",
+      "verified": "live",
+      "live_verified": {
+        "date": "2026-11-30",
+        "source": "rollcall-view-test.py"
+      }
+    }
+  ],
+  "storage": {
+    "buckets": {
+      "image": "gs://locket-img",
+      "video": "gs://locket-video",
+      "rollcall": "gs://locket-rollcall",
+      "default_fallback": "locket-4252a.appspot.com"
+    },
+    "moment_thumbnail": {
+      "path": "users/{uid}/moments/thumbnails/{randomId}{ext}",
+      "random_id": "20 ky tu A-Za-z0-9 qua Math.random (KHONG phai UUID)",
+      "content_type": "image/webp neu duoi .webp, nguoc lai image/jpeg",
+      "cache_control": "RC image_upload_cache_control, default 'public, max-age=604800'",
+      "thumbnail_resize": "RC android_upload_thumbnail_image_quality=0.83, size=1020, use_webp_thumbnail=true"
+    },
+    "moment_video": {
+      "path": "users/{uid}/moments/videos/{randomId}.mp4",
+      "cache_control": "RC video_upload_cache_control, default 'public, max-age=604800'"
+    },
+    "rollcall": {
+      "path": "users/{uid}/rollcall_posts/{a2_unknown_segment}/{fileId}.{jpg|webp}",
+      "custom_metadata": {
+        "creator": "{uid}",
+        "visibility": "private"
+      },
+      "note": "y nghia segment a2 + mapping tham so processAssetSafely chua trace xong -> unknown"
+    },
+    "download_url": "ref(fullPath).getDownloadURL() sau moi upload; URL dung lam thumbnail_url / video_url gui postMomentV2",
+    "md5": "MD5 hex cua chuoi base64 thumbnail (expo-crypto digestStringAsync MD5); anh camera-roll: base64 + '_' + Date.now() truoc khi hash",
+    "note": "Khong co signed-URL, khong co direct-upload HTTP, khong co endpoint upload REST — upload la Firebase Storage SDK thuan"
+  },
+  "firestore": {
+    "databases": {
+      "default": "(default) — users, moments, conversations",
+      "history": "locket — collection history/{uid}/entries"
+    },
+    "collections": {
+      "users/{uid}": "doc user; getUserByUid",
+      "users/{uid}/friends": "listener onSnapshot",
+      "users/{uid}/incoming_friend_requests": "listener onSnapshot",
+      "users/{uid}/outgoing_friend_requests": "listener onSnapshot",
+      "users/{uid}/conversations": "listener onSnapshot",
+      "users/{uid}/deleted_moments": "listener, orderBy('date','desc')",
+      "users/{uid}/blocked_users": "listener onSnapshot",
+      "history/{uid}/entries (db locket)": "listener onSnapshot, query where('user','==',...) + orderBy('date','desc') + startAt/endAt",
+      "moments/{uid}/reactions": "listener onSnapshot",
+      "conversations/{id}/messages": "listener onSnapshot, orderBy"
+    },
+    "auth_metadata": "authorization: Bearer <ID token> (gRPC interceptor o Wan; JS SDK tu gan o goc)"
+  },
+  "websocket": {
+    "url": "wss://api.locketcamera.com/wss_v2/groups (RC groups_websocket_url, default tu app.config)",
+    "headers": {
+      "Authorization": "Bearer <ID token, force refresh getIdToken(true)>",
+      "X-Client-Platform": "android",
+      "X-Client-Version": "<app version>"
+    },
+    "direction": "receive-only: KHONG co ws.send trong code — client chi nhan, khong gui qua WS",
+    "message_types": {
+      "connected": "mo stream khi onopen",
+      "groupUpdates": "{type, groupId (msg.group_id neu string)}",
+      "groupChatUpdate": "{type, payload: toan bo message}"
+    },
+    "reconnect": "manager boc reconnect + AppState (disconnect khi khong active) + NetInfo (disconnect khi offline)",
+    "feature_modes": [
+      "enabled",
+      "sync_only",
+      "sync_enabled_no_creation",
+      "websocket_only",
+      "disabled"
+    ],
+    "feature_modes_note": "computeIsGroupsEnabled voi mode 'sync_only' chua xac minh chac chan",
+    "heartbeat": "RC websocket_groups_heartbeat_interval default 30 — KHONG co usage trong JS, co che heartbeat unknown",
+    "live_findings_2026_11_29": "wss_v2/chat pushes no messages in any tested condition; idle connections die at ~270 s (TCP FIN, no ping/pong). wss_v2/groups pushes messageSent for own sent message. See live_verified_examples entry 'websocket'."
+  },
+  "analytics": {
+    "merged_into": "MOI callable tai callableFunction: payload gui di = merge(userPayload, analyticsParams())",
+    "structure": {
+      "analytics": {
+        "platform": "android",
+        "android_build": "DeviceInfo.getBuildNumber()",
+        "android_version": "DeviceInfo.getVersion()",
+        "experiments": "android_flag_1..android_flag_10 (HELPER_FLAG_COUNT=10, gia tri tu RC getNumber('android_flag_N'))"
+      },
+      "amplitude": {
+        "session_id": "Amplitude.getInstance().getSessionId()",
+        "device_id": "Amplitude.getInstance().getDeviceId()",
+        "note": "chi them khi ca hai truthy"
+      },
+      "google_analytics": {
+        "app_instance_id": "firebase.analytics().getAppInstanceId()",
+        "note": "chi them khi truthy"
+      }
+    },
+    "notes": [
+      "setAnalyticsUserId: chua xac minh la Amplitude hay Firebase Analytics",
+      "isAmplitudeEventRemotelyEnabled(eventName): RC remotely_enabled_amplitude_events (JSON array), ten event bi gate chua trace",
+      "android_readops_amplitude_logging (RC default false): hanh vi gate chua trace",
+      "getHelperPerfFlag (android_perf_flag_N): usage chua trace"
+    ],
+    "live_test_note": "Test live 2026-11-27: postMomentV2 tra 200 khi KHONG co analytics trong body — server hien tai khong bat buoc analytics (xem live_test_evidence)"
+  },
+  "remote_config": {
+    "refresh_interval_seconds": 43200,
+    "api_relevant_defaults": {
+      "functions_domains": "[\"https://api.locketcamera.com\"]",
+      "storage_bucket": "gs://locket-img",
+      "video_storage_bucket": "gs://locket-video",
+      "rollcall_storage_bucket": "gs://locket-rollcall",
+      "image_upload_cache_control": "public, max-age=604800",
+      "video_upload_cache_control": "public, max-age=604800",
+      "android_upload_thumbnail_image_quality": 0.83,
+      "android_upload_thumbnail_image_size": 1020,
+      "android_upload_use_webp_thumbnail": true,
+      "android_signup_recaptcha_enabled": true,
+      "android_usernames_recaptcha_enabled": true,
+      "android_friending_recaptcha_enabled": true,
+      "android_group_membership_recaptcha_enabled": true,
+      "android_data_export_recaptcha_enabled": true,
+      "android_location_caption_recaptcha_enabled": true,
+      "android_abusive_content_handling_enabled": false,
+      "android_readops_amplitude_logging": false,
+      "groups_feature_mode": "enabled",
+      "groups_user_limit": 16,
+      "groups_websocket_url": "wss://api.locketcamera.com/wss_v2/groups",
+      "groups_force_full_refetch_on_cold_start": "",
+      "websocket_groups_heartbeat_interval": 30,
+      "max_friends_count": 20,
+      "android_fetch_users_batch_size": 20,
+      "android_auth_config": {
+        "auth_button_config": "bifurcated",
+        "create_account_auth_type_config": "email",
+        "sign_in_auth_type_config": "email_primary_phone_secondary",
+        "prompt_for_email_after_phone_sign_in": true,
+        "allow_skip_email_after_phone_sign_in": true,
+        "unlink_phone_number_setting": false,
+        "use_password_for_phone_auth": true,
+        "allow_skip_email_existing_user": true,
+        "prompt_username_sign_up": false,
+        "prompt_username_sign_in": false,
+        "allow_skip_username_sign_in": false
+      },
+      "android_rollcall_enabled": true,
+      "android_rollcall_banner_config": {
+        "display_mode": "off",
+        "recurring_schedule": null,
+        "profile_always": true
+      },
+      "streak_config": {
+        "enabled": true,
+        "enable_streak_record": true,
+        "minimum_display_count": 0,
+        "widget_streak_visibility_setting_enabled": true,
+        "calendar_minimum_streak_visualization_count": 1
+      },
+      "android_camera_video_recording": {
+        "default": {
+          "maximum_duration": 2500,
+          "size": 720,
+          "file_type": "mp4"
+        },
+        "gold": {
+          "maximum_duration": 10000,
+          "size": 720,
+          "file_type": "mp4"
+        }
+      },
+      "remotely_enabled_amplitude_events": "khong co default (RC getString, JSON array)"
+    },
+    "note": "Default false o day la fallback khi server khong day RC — gia tri that tren production do server RC quyet. Bang default day du ~90 keys xem flows_extracted.md muc 8."
+  },
+  "live_verified_examples": [
+    {
+      "endpoint": "groupChatOp",
+      "case": "toggleMute true then false (correct type)",
+      "verified": "2026-11-30",
+      "source": "Locket-Group-Mute-Retract-Live-Test.md §3",
+      "request": {
+        "data": {
+          "type": "toggleMute",
+          "group_id": "group_example_001",
+          "muted": true
+        }
+      },
+      "response_http": 200,
+      "response": {
+        "result": {
+          "data": null,
+          "status": 200
+        }
+      },
+      "verify_after": "getGroupsState shows muted true, then false after the second call",
+      "note": "Wrong type \"mute\" returns HTTP 200 with result {status: 401, errors: [\"Malformed request\"]} and muted unchanged. Correct enum value is toggleMute (iOS ChatOperation enum; Android 1.247.3)."
+    },
+    {
+      "endpoint": "groupChatOp",
+      "case": "deleteMessage (retract own group message)",
+      "verified": "2026-11-30",
+      "source": "Locket-Group-Mute-Retract-Live-Test.md §4",
+      "request": {
+        "data": {
+          "type": "deleteMessage",
+          "group_id": "group_example_001",
+          "message_id": "message_example_001"
+        }
+      },
+      "response_http": 200,
+      "response": {
+        "result": {
+          "data": null,
+          "status": 200
+        }
+      },
+      "verify_after": "getGroupMessages no longer contains the message; removed_message_ids lists it when hinted; newest message falls back to the previous one"
+    },
+    {
+      "endpoint": "getGroupMessages",
+      "case": "read group messages, newest first",
+      "verified": "2026-11-29",
+      "source": "Locket-Groups-Live-Test.md §1.7",
+      "request": {
+        "data": {
+          "group_id": "group_example_001",
+          "limit": 50
+        }
+      },
+      "response_http": 200,
+      "response": {
+        "result": {
+          "data": {
+            "messages": [
+              {
+                "message_id": "message_example_002",
+                "user_id": "user_example_002",
+                "content": {
+                  "content": "tin nhắn ví dụ 2",
+                  "type": "text",
+                  "moment_id": null,
+                  "intensity": null
+                }
+              },
+              {
+                "message_id": "message_example_001",
+                "user_id": "user_example_001",
+                "content": {
+                  "content": "tin nhắn ví dụ 1",
+                  "type": "text",
+                  "moment_id": null,
+                  "intensity": null
+                }
+              }
+            ],
+            "removed_message_ids": []
+          },
+          "status": 200
+        }
+      },
+      "note": "Group message content is an object {content, type, moment_id, intensity}, unlike 1-1 chat where the body is a plain string."
+    },
+    {
+      "endpoint": "getGroupChatsUpdates",
+      "case": "sync group chats by cursor",
+      "verified": "2026-11-29",
+      "source": "Locket-Groups-Live-Test.md §1.7",
+      "request": {
+        "data": {
+          "groups": [
+            {
+              "group_id": "group_example_001",
+              "cursor": 0
+            }
+          ]
+        }
+      },
+      "response_http": 200,
+      "response": {
+        "result": {
+          "data": {
+            "updates": [],
+            "refetches": [
+              {
+                "group_id": "group_example_001",
+                "latest_message": "tin nhắn ví dụ 2"
+              }
+            ]
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "endpoint": "createGroup",
+      "case": "create group with 2 other users + initial message (variant N1)",
+      "verified": "2026-11-29",
+      "source": "Locket-Groups-Live-Test.md §1.6",
+      "request": {
+        "data": {
+          "users": [
+            "user_example_002",
+            "user_example_003"
+          ],
+          "initial_message": {
+            "content": "tin nhắn ví dụ",
+            "type": "text"
+          }
+        }
+      },
+      "response_http": 200,
+      "response": {
+        "result": {
+          "data": {
+            "group_id": "group_example_001",
+            "users": [
+              {
+                "user_id": "user_example_001"
+              },
+              {
+                "user_id": "user_example_002"
+              },
+              {
+                "user_id": "user_example_003"
+              }
+            ]
+          },
+          "status": 200
+        }
+      },
+      "note": "Server requires >= 2 OTHER users; fewer returns HTTP 200 with result.status 400 \"Error creating group\". Server auto-adds the creator, so 2 requested users become 3 members."
+    },
+    {
+      "endpoint": "getGroupsState",
+      "case": "list groups + removed ids",
+      "verified": "2026-11-30",
+      "source": "Locket-Group-Mute-Retract-Live-Test.md §2-3",
+      "request": {
+        "data": {
+          "current_group_ids": [],
+          "last_fetched_at": 0
+        }
+      },
+      "response_http": 200,
+      "response": {
+        "result": {
+          "data": {
+            "groups": [
+              {
+                "group_id": "group_example_001",
+                "name": "Nhóm ví dụ",
+                "muted": false,
+                "users": [
+                  {
+                    "user_id": "user_example_001"
+                  },
+                  {
+                    "user_id": "user_example_002"
+                  },
+                  {
+                    "user_id": "user_example_003"
+                  }
+                ]
+              }
+            ],
+            "removed_group_ids": []
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "endpoint": "getRollcallPosts",
+      "case": "read friends' Rollcall posts without posting one",
+      "verified": "2026-11-30",
+      "source": "rollcall-view-test.py",
+      "request": {
+        "data": {
+          "week_of_year": 48,
+          "year": 2026,
+          "source": "feed"
+        }
+      },
+      "response_http": 200,
+      "response": {
+        "result": {
+          "data": {
+            "posts": [
+              {
+                "user_id": "user_example_002",
+                "week_of_year": 48,
+                "items": [
+                  {
+                    "item_id": "item_example_001"
+                  },
+                  {
+                    "item_id": "item_example_002"
+                  }
+                ],
+                "comments": []
+              }
+            ]
+          },
+          "status": 200
+        }
+      },
+      "note": "Same call with week_of_year 49 returned 0 posts; getRollcallHistory {} returned 0. Server week_of_year is 1 behind ISO week for this date, so the client must offer the previous week. No post is required to read: the post-gate is client UI only, not server."
+    },
+    {
+      "endpoint": "postMomentV2",
+      "case": "post an original (unresized) photo, self-only",
+      "verified": "2026-11-30",
+      "source": "LOCKET-ORIGINAL-UPLOAD-TEST.md",
+      "request": {
+        "data": {
+          "thumbnail_url": "https://firebasestorage.googleapis.com/v0/b/locket-img/o/users%2Fuser_example_001%2Fmoments%2Fthumbnails%2Fexample.jpg?alt=media&token=EXAMPLE_TOKEN",
+          "caption": "caption ví dụ",
+          "md5": "md5_example_hex",
+          "recipients": [],
+          "overlays": [],
+          "sent_to_self_only": true
+        }
+      },
+      "response_http": 200,
+      "response": {
+        "result": {
+          "data": {
+            "canonical_uid": "moment_example_001",
+            "moment_uid": "moment_example_001"
+          },
+          "errors": null
+        }
+      },
+      "note": "result.status is ABSENT (null) on success: 12/12 live posts had no status field. Success = HTTP 200 + no errors + data.canonical_uid present. Do NOT require status in 200..299 or the client reports a false 'server error (0)'. Same status-optional family as deleteMomentV2 / acceptFriendRequest."
+    },
+    {
+      "endpoint": "deleteMomentV2",
+      "case": "delete a test moment globally",
+      "verified": "2026-11-30",
+      "source": "LOCKET-ORIGINAL-UPLOAD-TEST.md §8 (12/12 deleted)",
+      "request": {
+        "data": {
+          "moment_uid": "moment_example_001",
+          "delete_globally": true
+        }
+      },
+      "response_http": 200,
+      "response": {
+        "result": {
+          "data": [
+            "user_example_001"
+          ],
+          "status": 200
+        }
+      },
+      "verify_after": "History query afterwards returns 0 moments with that caption",
+      "note": "result.data echoes the owner uid of the deleted moment."
+    },
+    {
+      "endpoint": "acceptFriendRequest",
+      "case": "accept an incoming friend request",
+      "verified": "2026-11-29",
+      "source": "verify-friend-accept.py",
+      "request": {
+        "data": {
+          "user_uid": "user_example_002"
+        }
+      },
+      "response_http": 200,
+      "response": {
+        "result": {
+          "data": {
+            "user_uid": "user_example_002"
+          },
+          "status": 200
+        }
+      },
+      "note": "Confirm by checking result.data.user_uid equals the requested UID; the status field is optional (same family as postMomentV2)."
+    },
+    {
+      "endpoint": "storage",
+      "case": "original-image upload size limit is at Firebase Storage, not postMomentV2",
+      "verified": "2026-11-30",
+      "source": "LOCKET-ORIGINAL-UPLOAD-TEST.md §3, §5",
+      "request": "PUT bytes to gs://locket-img, object users/user_example_001/moments/thumbnails/example.jpg",
+      "response_http": 200,
+      "response": {
+        "upload": "accepted, SHA-256 of downloaded bytes matches the original 12/12",
+        "limit_bytes": 1048576,
+        "largest_accepted_bytes": 1045725,
+        "smallest_rejected_bytes": 1048576,
+        "rejected_response": {
+          "error": {
+            "code": 403,
+            "message": "Permission denied."
+          }
+        }
+      },
+      "note": "No resolution limit observed up to 4096x4096 and no format limit (WebP/JPEG/PNG all pass under 1 MiB). The 'max 10 MB' rumour is wrong for moment photos. Recommended client cap: <= 1,040,000 B, fall back to WebP 83 / 1020px above it."
+    },
+    {
+      "endpoint": "websocket",
+      "case": "wss_v2/chat pushes nothing; wss_v2/groups pushes messageSent",
+      "verified": "2026-11-29",
+      "source": "Locket-WebSocket-Live-Test.md (wave 2)",
+      "request": "wss://api.locketcamera.com/wss_v2/chat?otherUserId=user_example_002&userId=user_example_001",
+      "response": {
+        "frames_received": 0,
+        "idle_close": "TCP FIN at ~270 s, no ping/pong",
+        "groups": "wss_v2/groups handshake 101; 1 messageSent frame arrived right after sending own group message in a 120 s window"
+      },
+      "note": "Chat realtime must use Firestore listeners, not this WS. Reconnect <= ~4 min if the WS is kept at all."
+    }
+  ],
+  "verified_behaviour_notes": [
+    "postMomentV2 / deleteMomentV2 / acceptFriendRequest: result.status may be ABSENT on success; only fail when status is present and outside 200..299, errors is non-empty, or the expected data field is missing.",
+    "groupChatOp mute uses type toggleMute, not \"mute\"; \"mute\" yields result.status 401 + errors [\"Malformed request\"].",
+    "createGroup requires >= 2 other users; server auto-adds the creator.",
+    "Rollcall server week_of_year lags ISO week by 1 for 2026-11-30; reading needs no prior post.",
+    "createFilter FAIL live 2026-11-28 (both user_input and userInput variants) — do not retry blindly; see verify-v2-live-write-results.md.",
+    "Original-image upload: server never resizes/recompresses (SHA-256 match 12/12); the only limit is Storage < 1 MiB."
+  ],
+  "outside_spec_notes": {
+    "getMomentOverlayData": {
+      "getMomentOverlayData": "Android callable #81 (outside the 80-callable spec). ABSENT on iOS 2.34.0 — 0 hits in the main binary. iOS fetches weather directly on-device via Apple WeatherKit instead (part2 §5.2)."
+    },
+    "ios_only": [
+      "postCelebrityMoment"
+    ]
+  },
+  "known_differences_ios_vs_android": [
+    "sendChatMessageV2: moment_uid null-vs-omit for plain chat NOT VERIFIED on iOS (Swift synthesized Codable uses encodeIfPresent, which would DROP a nil key; encode(to:) of SendChatMessageInput not located — needs runtime traffic). client_token = UUID v4 VERIFIED by disassembly.",
+    "Weather: iOS uses Apple WeatherKit directly on-device; no getMomentOverlayData callable (Android fetches weather via that callable). Weather payload keys identical (cloud_cover, is_daylight, temperature, wk_condition, symbol_name).",
+    "Thumbnail: iOS quality 0.6, no WebP; Android 0.83 + WebP. Max size 1020 on both.",
+    "Referral: 0/5 referral callables present on iOS (feature absent or removed).",
+    "Main app reads moments via Firestore listeners (HistoryManagerV2); getLatestMomentV2 survives only in the Widget extension.",
+    "Overlays: same envelope; review payload {rating, comment} same shape; iOS caption enum adds link, product, cameraFilter; poll/status not in the iOS enum (poll is Rollcall-only on Android).",
+    "iOS-only callable: postCelebrityMoment (chosen vs postMomentV2 by a flag in the upload function).",
+    "V2/recaptcha auth variants (createAccountWithEmailPasswordV2, validateUsernameV2, setUsernameV2, sendFriendRequestV2) do not exist on iOS."
+  ],
+  "unverified_needs_runtime_traffic": [
+    "3 rollcall literal-only callables (deleteRollcallComment, deleteRollcallPost, likeRollcallComment): real call vs dead code (part2 §7.3)",
+    "App Check runtime state: prod on/off, which callables use limited-use tokens (part2 §7.5)",
+    "Gia tri literal cua enum SendVerificationErrorCode",
+    "Gia tri return cua finalizeTemporaryUser khi status != 200",
+    "Noi dung day du cac default JSON.stringify(getDefault...()) (paywall, upsell, quick reactions, camera config...)",
+    "Request nao thuc su chay luc runtime; postMomentV2 co bi chan khi thieu/khac analytics khong",
+    "Review comment 36-char limit / '★{rating} - {comment}' text on iOS (part2 §7.9)",
+    "Tong so callable chinh xac (mot so slot r-number trong)",
+    "Upload queue limit (8 on Android) and postMomentV2 group.message_client_token '' vs UUID on iOS (part2 §7.10)",
+    "Whether iOS merges analytics into callable bodies (part2 §5.4, §7.2)",
+    "Y nghia segment a2 trong path rollcall + mapping tham so processAssetSafely",
+    "computeIsGroupsEnabled voi mode 'sync_only'; heartbeat Groups WS",
+    "fetchUsers batch: whether iOS uses a batch callable at all (part2 §7.4)",
+    "grant_type/expiresIn cua refresh token (native SDK)",
+    "sendChatMessageV2 moment_uid: explicit null vs omitted key (part2 §5.1, §7.1)",
+    "sendVerificationCode operation ngoai 'sign_in'/'change_number'; validateEmailAddress operation tai call site truyen bang bien",
+    "setAnalyticsUserId dung Amplitude hay Firebase Analytics; ten event bi isAmplitudeEventRemotelyEnabled gate"
+  ],
+  "sources": [
+    "~/apk-tools/locket-wan-rea/locket-api-1.247.3.json",
+    "~/apk-tools/locket-ios/locket-api-2.34.0.json",
+    "~/apk-tools/locket/Locket-Groups-Live-Test.md",
+    "~/apk-tools/locket/Locket-Group-Mute-Retract-Live-Test.md",
+    "~/apk-tools/locket/Locket-WebSocket-Live-Test.md",
+    "~/apk-tools/locket/LOCKET-ORIGINAL-UPLOAD-TEST.md",
+    "~/apk-tools/locket/rollcall-view-test.py",
+    "~/apk-tools/locket/verify-friend-accept.py",
+    "~/apk-tools/locket/verify-v2-live-write-results.md"
+  ]
+}
