@@ -22,171 +22,115 @@ Built with Kotlin, Jetpack Compose and Rust.
 
 ## About
 
-Locket for Android is an independently developed client focused on a native Android experience, responsive interactions, practical customization and efficient media handling.
-
-It connects to the existing Locket service using an existing account. It is not an independent social network, does not provide its own account registration, and is not affiliated with or endorsed by Locket Camera.
+An independent native Android client for the existing Locket service. Sign in with an existing Locket account; registration is not supported. Android 8.0+ (API 26).
 
 ## Download
 
-Get the latest available APK directly from the [download page](https://ngocminhvn.github.io/locket/). No GitHub account or ZIP extraction is required.
+[Download the latest APK](https://ngocminhvn.github.io/locket/) — no personal Firebase or Cloudflare setup is needed for the distributed APK.
 
-| Channel | Version format | Intended use |
+| Channel | Version | Check in Mod Center |
 | --- | --- | --- |
-| Release | `1.0.<build>R` | Regular use |
-| Dev | `1.0.<build>dev` | Early access to changes |
+| Release | `1.0.<build>R` | Tap the app version |
+| Dev | `1.0.<build>dev` | Long-press the app version |
 
-Requires Android 8.0 (API 26) or newer.
-
-### In-app updates
-
-Open Mod Center and find **App version**:
-
-- Tap to check for a Release update.
-- Long-press to check for a Dev update.
-- On entering the authenticated app, a silent Release check runs once per activity composition. No automatic download or periodic background update check.
-
-Both published channels use the same package ID and persistent signing certificate. Updates are checked for version, integrity and APK signature before installation. An older version cannot replace a newer installed build through the updater.
-
-A successful verification-only workflow does not publish an APK.
+Automatic update checks are Release-only. Dev and Release use the same signing certificate.
 
 ## Features
 
-### Camera and media
-
-- Native CameraX photo and video capture, front/rear camera switching, zoom, tap-to-focus and exposure controls.
-- Immediate captured-photo review, with background image preparation and replacement by the decoded upload preview.
-- Preserve eligible original image bytes; use adaptive WebP encoding when processing is needed.
-- Gallery import, original photo export, caption editing and recipient selection.
-- Pause the camera while browsing Rollcall.
-
-### Moments and memories
-
-- Vertical photo feed, three-column photo grid and friend/self filters.
-- Photo and video viewing, zoom, reactions, replies and moment sharing.
-- Calendar-based memories, streaks, birthdays and Rewind export.
-- Rollcall browsing and caption overlays, including decorative, weather, location and music styles.
-
-### Friends and messaging
-
-- Username search, QR invitations, incoming and outgoing friend requests.
-- Full-screen friends management, direct conversations and group chats.
-- Moment-linked messages, group recipient selection and notification settings.
-- Firestore realtime synchronization where supported, with FCM push support when configured.
-
-### Home-screen widgets
-
-- Display recent moments, captions and sender avatars on the Android home screen.
-- Widget appearance and recipient configuration.
-- Manual refresh and push-triggered updates when configured, with background refresh policies intended to limit unnecessary work.
-
-### Interface and customization
-
-- Jetpack Compose and Material 3 Expressive UI.
-- Liquid Glass navigation, dark surfaces, configurable camera appearance and font preferences.
-- Shared avatar fallbacks and consistent caption presentation across the app and widgets.
-- Mod Center with camera settings, streak recovery and update controls.
-- Expandable failure notifications with retry and copyable diagnostic details where available.
-
-Availability of features that depend on the Locket service may change. Not every feature of the official client is implemented or verified.
-
-## Architecture
-
-The app uses Kotlin for Android UI, lifecycle, networking, local storage and media. Rust handles selected parsing, validation and business logic through JNI; it does not replace CameraX or the Android UI stack.
-
-| Area | Technology |
-| --- | --- |
-| UI | Jetpack Compose, Material 3 Expressive, Liquid Glass |
-| Camera | CameraX |
-| Video | AndroidX Media3 |
-| Native core | Rust, JNI |
-| Local data | Room, SQLite |
-| Image loading | Coil |
-| Networking | OkHttp, Gson, gRPC |
-| Realtime and push | Firestore Listen, Firebase Cloud Messaging |
-| Release optimization | R8, resource shrinking, startup baseline profile |
-| Distribution | GitHub Actions, GitHub Pages |
-
-Performance-oriented design includes cache-first loading, bounded image prefetch, local history pagination, lifecycle-owned realtime subscriptions and durable media uploads. These are implementation choices, not claims of measured speed or battery improvements.
-
-### Project structure
-
-```text
-app/
-  src/main/        Android application, UI, API, storage and widgets
-rust-core/         Native parsing and business logic
-scripts/           Android native build and APK publication helpers
-.github/workflows/ Manual build and verification workflow
-AGENT.md           Development and architecture guidelines
-LICENSE            Project license
-```
+- CameraX photo/video capture, instant preview, adaptive WebP and gallery import.
+- Moments, photo grid, captions, reactions, memories, Rollcall and Rewind.
+- Friends, group chats, Firestore realtime and configurable home-screen widgets.
+- Liquid Glass navigation, Mod Center, camera settings and font customization.
+- Kotlin + Rust/JNI, Room/SQLite, Coil, Media3, R8 and baseline profile.
 
 ## Build from source
 
-### Requirements
-
-- JDK 17
-- Android SDK with compile SDK 37.1 and Build Tools 36.0.0
-- Android NDK 27.2.12479018
-- Rust toolchain and cargo-ndk
-- Gradle wrapper included in the repository
+Install JDK 17, Android SDK 37.1, Build Tools 36.0.0, NDK 27.2.12479018, Rust and cargo-ndk. Set `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_NDK_HOME` for your installation.
 
 ```bash
 git clone https://github.com/ngocminhvn/locket.git
 cd locket
 
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
 cargo install cargo-ndk
-
 ./scripts/build-rust-android.sh
 ./gradlew assembleDebug
 ```
 
-Set `JAVA_HOME`, `ANDROID_HOME` and the appropriate NDK environment before building.
+Output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-Debug APK: `app/build/outputs/apk/debug/app-debug.apk`.
+### Configuration
 
-Firebase messaging requires a valid, authorized Firebase configuration. Local builds without one use the push-disabled source set. A locally signed APK may not be installable over the distributed APK because the signing certificates differ.
-
-### GitHub Actions
-
-Use the [manual build workflow](https://github.com/ngocminhvn/locket/actions/workflows/build.yml):
-
-| Option | Result |
+| Component | Required? |
 | --- | --- |
-| Release unchecked | Signed Dev APK |
-| Release checked | Signed Release APK |
-| Verify only | Compilation and packaging verification, without publication |
+| Existing Locket account | Yes, to use the Locket service |
+| Your own Firebase project | Optional for local builds; required for configured FCM |
+| Cloudflare Worker | Optional, for scheduled widget-refresh signals |
+| GitHub Pages | Optional, for hosting APKs and in-app updates |
 
-Ordinary source commits do not automatically trigger APK builds. Published builds retain the project's established signing certificate and are distributed through GitHub Pages.
+Login, media, friends and Firestore realtime use the existing Locket backend. Creating your own Firebase project does not replace that backend. Local builds without Firebase configuration use the push-disabled source set; manual widget refresh remains available.
+
+### Firebase (optional push setup)
+
+1. Create a project in [Firebase Console](https://console.firebase.google.com/) and add an Android app with package name `com.locket.app`.
+2. Download its `google-services.json` to `app/google-services.json` before building. For CI, put the JSON contents in the repository secret `LOCKET_FCM_CONFIG`.
+3. For your own scheduled widget push setup, update the project ID and sender ID check in [PushBridge.kt](app/src/pushDev/kotlin/com/locket/app/push/PushBridge.kt) to match your Firebase project. This selects widget-topic mode instead of registering a private-project token with Locket's backend.
+4. Enable Firebase Cloud Messaging HTTP v1 in the project if you will send your own widget ticks.
+
+A private Firebase token cannot receive pushes sent by the official Locket Firebase sender. Token registration alone does not prove delivery. Do not use or request credentials for a project you do not control.
+
+### Cloudflare (optional automatic widget refresh)
+
+The distributed build's private widget scheduler is hosted separately; its Worker source is not included in this repository. For self-hosting, create your own Worker in [Cloudflare](https://dash.cloudflare.com/) or use an equivalent scheduler:
+
+- Use a dedicated authorized Firebase service account with FCM send permission. Store its JSON in an encrypted Worker secret, e.g. `FCM_SERVICE_ACCOUNT`, never in the repository or APK.
+- Implement OAuth 2.0 service-account authentication and send an [FCM HTTP v1 request](https://firebase.google.com/docs/cloud-messaging/send/v1-api) to your Firebase project. Send a normal-priority data-only message; do not include a notification or user data.
+- Configure [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) for the intended 8-minute cadence (UTC): `0,8,16,24,32,40,48,56 0-22/2 * * *` and `4,12,20,28,36,44,52 1-23/2 * * *`. Disable public Worker routes if not needed.
+
+FCM message body:
+
+```json
+{
+  "message": {
+    "topic": "widget-refresh",
+    "data": { "type": "widget-refresh" },
+    "android": {
+      "priority": "NORMAL",
+      "collapse_key": "widget-refresh",
+      "ttl": "480s"
+    }
+  }
+}
+```
+
+The app subscribes only with an active account and at least one widget, in the configured private-project mode. Automatic refresh checks screen state; manual refresh is independent. Android may delay FCM delivery under Doze or OEM restrictions. This scheduler does not relay official Locket chat or moment notifications.
+
+### GitHub Actions and distribution
+
+In your fork, enable Actions and add secrets under **Settings → Secrets and variables → Actions**:
+
+| Secret | Purpose |
+| --- | --- |
+| `LOCKET_FCM_CONFIG` | Raw Firebase Android JSON; required by the Release publishing workflow, optional for Dev |
+| `LOCKET_DEBUG_KEYSTORE_B64` | Base64 of your persistent APK signing keystore; required for signed CI builds |
+
+The workflow expects the alias `androiddebugkey` and the configured keystore/key password. For independent distribution, use your own signing key and update the workflow's expected certificate digest and any publisher certificate pins to match. Do not use the upstream private key or remove signature verification. Independently signed APKs cannot update the upstream APK in place.
+
+To host your own updates, enable **Settings → Pages → GitHub Actions** and replace the upstream repository/Pages URLs in [ModCenterSettings.kt](app/src/main/java/com/locket/app/ui/screens/ModCenterSettings.kt), [stage-pages-update.py](scripts/stage-pages-update.py), any other publisher references and README links with your own URLs.
+
+Run [Build Locket Android APK](https://github.com/ngocminhvn/locket/actions/workflows/build.yml) manually:
+
+- Release unchecked: Dev; Release checked: Release.
+- Leave Verify only unchecked to publish. Verify only compiles/checks packaging without publishing an APK.
+- Without Pages enabled, signed builds are available in workflow Artifacts.
 
 ## Contributing
 
-Bug reports and pull requests are welcome. Read [AGENT.md](AGENT.md) before changing the architecture or build process.
-
-When reporting an issue, include the app version, Android version, device model, steps to reproduce, and relevant diagnostics. Remove access tokens, personal information and credentials from logs.
-
-## Privacy and compatibility
-
-The app communicates with Locket's existing backend and uses local storage for cached content. An existing Locket account is required. Third-party service changes can affect login, synchronization, messaging and uploads. Never share authentication credentials or private diagnostic data in public issues.
+See [AGENT.md](AGENT.md) for architecture and development rules. Report reproducible issues with the app version and device details; redact credentials and private data.
 
 ## License
 
-The project's own source code, to the extent the project has the rights to license it, is licensed under **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE) for the full license text.
-
-Redistribution and modification are permitted under the GPL's conditions, including preservation of applicable notices and provision of corresponding source code when distributing covered binaries.
-
-Earlier versions released under Apache-2.0 remain available under their original license; previously granted rights are not revoked. Third-party dependencies, fonts and assets retain their respective licenses. No rights to Locket trademarks, proprietary assets or services are granted by this license.
+The project's own licensable code is [GPL-3.0-only](LICENSE). Earlier grants and third-party licenses remain valid. This is an unofficial client, not affiliated with Locket Camera.
 
 ## Topics
 
 [`locket`](https://github.com/topics/locket) · [`locket-camera`](https://github.com/topics/locket-camera) · [`locket-widget`](https://github.com/topics/locket-widget) · [`android`](https://github.com/topics/android) · [`android-app`](https://github.com/topics/android-app) · [`kotlin`](https://github.com/topics/kotlin) · [`rust`](https://github.com/topics/rust) · [`jni`](https://github.com/topics/jni) · [`jetpack-compose`](https://github.com/topics/jetpack-compose) · [`material3`](https://github.com/topics/material3) · [`camerax`](https://github.com/topics/camerax) · [`firebase`](https://github.com/topics/firebase) · [`firestore`](https://github.com/topics/firestore) · [`room-database`](https://github.com/topics/room-database) · [`open-source`](https://github.com/topics/open-source) · [`unofficial-client`](https://github.com/topics/unofficial-client) · [`gpl-3`](https://github.com/topics/gpl-3)
-
----
-
-<div align="center">
-
-Made for Android · Open source · Unofficial client
-
-[ngocminhvn](https://github.com/ngocminhvn)
-
-</div>
