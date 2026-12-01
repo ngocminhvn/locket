@@ -442,10 +442,9 @@ class MainActivity : ComponentActivity() {
                                                 else if (selectedFriend?.uid == profile.uid) "Bạn"
                                                 else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                                             showDropdownArrow = feedChrome,
-                                            onLeadingBack = if (feedChrome) { {
-                                                if (!pager.isScrollInProgress && (isGrid || homeVerticalProgress >= 0.999f)) {
-                                                    if (isGrid) returnToCameraFromGrid() else openPhotoGrid()
-                                                }
+                                            showLeadingAction = isGrid || !feedChrome,
+                                            onLeadingBack = if (isGrid) { {
+                                                if (!pager.isScrollInProgress) returnToCameraFromGrid()
                                             } } else null,
                                             onSpeakerClick = {
                                                 if (homeSettled && !feedChrome && homeChromeReady && homeNavVisible &&

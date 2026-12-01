@@ -471,6 +471,7 @@ fun HomePagerScreen(
                     else if (selectedFriend?.uid == currentUser.uid) "Bạn"
                     else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                 showDropdownArrow = !cameraChrome,
+                showLeadingAction = cameraChrome,
                 avatarUrl = currentUser.profilePictureUrl,
                 onSpeakerClick = {
                     if (cameraSelected && cameraSwipeEnabled && !cameraReviewVisible &&

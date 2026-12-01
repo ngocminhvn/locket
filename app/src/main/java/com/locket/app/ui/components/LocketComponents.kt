@@ -142,7 +142,8 @@ fun LocketTopBar(
     transitionProgress: () -> Float = { 1f },
     onLeadingBack: (() -> Unit)? = null,
     leadingContainerProgress: () -> Float = transitionProgress,
-    leadingIconProgress: () -> Float = { 1f }
+    leadingIconProgress: () -> Float = { 1f },
+    showLeadingAction: Boolean = true
 ) {
     Row(
         modifier = Modifier
@@ -152,8 +153,10 @@ fun LocketTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Leading action: back on feed/grid, speaker on camera.
-        if (onLeadingBack != null) {
+        // Grid has Back, camera has Rollcall, and photo viewing keeps an empty slot.
+        if (!showLeadingAction) {
+            Spacer(Modifier.size(46.dp))
+        } else if (onLeadingBack != null) {
             LocketBackButton(
                 onClick = onLeadingBack,
                 adaptiveBackground = adaptiveBackground,
