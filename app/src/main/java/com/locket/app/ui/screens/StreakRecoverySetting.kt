@@ -56,13 +56,17 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
     var selectedDate by remember(user.uid) { mutableStateOf<Int?>(null) }
     var photo by remember(user.uid) { mutableStateOf<RecoveryPhoto?>(null) }
     var busy by remember(user.uid) { mutableStateOf(false) }
-    var error by remember(user.uid) { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null && selectedDate != null && !busy) {
+        if (uri == null) {
+            selectedDate = null
+            photo = null
+        } else if (selectedDate != null && !busy) {
+            val requestedOwner = user.uid
+            val requestedDate = selectedDate
             busy = true
             scope.launch {
                 try {
-                    photo = withContext(Dispatchers.IO) {
+                    val decoded = withContext(Dispatchers.IO) {
                         val original = context.contentResolver.openInputStream(uri)?.use { readSmallMomentOriginal(it) }
                         val bitmap = if (original != null) {
                             BitmapFactory.decodeByteArray(original, 0, original.size)
@@ -78,8 +82,15 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
                         }
                         RecoveryPhoto(checkNotNull(bitmap) { "Không đọc được ảnh" }, original)
                     }
+                    if (viewModel.currentUser.value.uid == requestedOwner && selectedDate == requestedDate) photo = decoded
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { error = e.message ?: "Không đọc được ảnh" }
+                catch (e: Exception) {
+                    selectedDate = null
+                    photo = null
+                    if (viewModel.currentUser.value.uid == requestedOwner) {
+                        com.locket.app.ui.components.reportFailure(e.message ?: "Không đọc được ảnh")
+                    }
+                }
                 finally { busy = false }
             }
         }
@@ -88,42 +99,31 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
         icon = { Icon(Icons.Default.LocalFireDepartment, null, tint = LocketYellow) },
         title = "Khôi phục chuỗi",
         subtitle = when {
+            busy -> "Đang đọc ảnh..."
             candidate != null -> formatRecoveryDate(candidate)
             loading || (!historyReady && historyError == null) -> "Đang kiểm tra..."
             historyError != null -> "Không tải được lịch sử"
             else -> "Không có chuỗi cần khôi phục"
         },
         trailing = { Icon(Icons.Default.ChevronRight, null, tint = LocketTextDim) },
-        enabled = !busy && (candidate != null || historyError != null),
+        enabled = !busy && selectedDate == null && (candidate != null || historyError != null),
         onClick = {
-            if (candidate != null) { selectedDate = candidate; photo = null; error = null }
+            if (candidate != null) {
+                selectedDate = candidate
+                photo = null
+                try {
+                    picker.launch("image/*")
+                } catch (e: Exception) {
+                    selectedDate = null
+                    com.locket.app.ui.components.reportFailure(e.message ?: "Không mở được thư viện ảnh")
+                }
+            }
             else if (historyError != null) viewModel.loadOwnHistory(verifyRecent = true)
         }
     )
     selectedDate?.let { date ->
         val chosen = photo
-        if (chosen == null) {
-            AlertDialog(
-                onDismissRequest = { if (!busy) selectedDate = null },
-                containerColor = LocketModalBg,
-                title = { Text("Khôi phục chuỗi") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Ngày bị mất: ${formatRecoveryDate(date)}")
-                        Text("Chọn ảnh để đăng cho tất cả bạn bè và yêu cầu khôi phục ngày này.")
-                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        error?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
-                    }
-                },
-                confirmButton = {
-                    TextButton(enabled = !busy && candidate == date, onClick = {
-                        error = null
-                        picker.launch("image/*")
-                    }) { Text("Chọn ảnh", color = LocketYellow) }
-                },
-                dismissButton = { TextButton(enabled = !busy, onClick = { selectedDate = null }) { Text("Hủy") } }
-            )
-        } else {
+        if (chosen != null) {
             StreakRecoveryReview(
                 viewModel = viewModel,
                 photo = chosen,
@@ -132,7 +132,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
                 owner = user.uid,
                 avatarUrl = user.profilePictureUrl,
                 avatarName = user.displayName.ifBlank { user.username },
-                onClose = { selectedDate = null; photo = null; error = null }
+                onClose = { selectedDate = null; photo = null }
             )
         }
     }
