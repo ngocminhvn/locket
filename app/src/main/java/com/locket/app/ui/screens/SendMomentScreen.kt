@@ -104,7 +104,7 @@ internal class MomentReviewSlots(
 @Composable
 internal fun rememberMomentReviewSlots(
     bitmap: Bitmap,
-    previewBitmap: Bitmap = bitmap,
+    previewBitmap: Bitmap? = bitmap,
     previewFailed: Boolean = false,
     onRetryPreview: () -> Unit = {},
     originalJpeg: ByteArray? = null,
@@ -180,6 +180,32 @@ internal fun rememberMomentReviewSlots(
     var zoom by remember(bitmap) { mutableFloatStateOf(1f) }
     var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
     var transforming by remember(bitmap) { mutableStateOf(false) }
+    // Decode the exact payload at full resolution only when the user zooms in.
+    // Drop the extra bitmap on zoom-out; never recycle a bitmap still used by a painter.
+    var detailedPreview by remember(preparedThumbnail, previewBitmap) { mutableStateOf<Bitmap?>(null) }
+    val needsDetail = videoFile == null && previewBitmap != null && zoom > 1f
+    LaunchedEffect(needsDetail, preparedThumbnail, previewBitmap) {
+        if (!needsDetail) {
+            detailedPreview = null
+            return@LaunchedEffect
+        }
+        val thumbnail = preparedThumbnail ?: return@LaunchedEffect
+        val displayed = previewBitmap ?: return@LaunchedEffect
+        try {
+            val bytes = thumbnail.await()
+            detailedPreview = withContext(Dispatchers.Default) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth > displayed.width || bounds.outHeight > displayed.height)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                else null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("LocketCamera", "Full-resolution preview unavailable", e)
+        }
+    }
     val imageTransform = Modifier.graphicsLayer {
         scaleX = zoom
         scaleY = zoom
@@ -455,8 +481,11 @@ internal fun rememberMomentReviewSlots(
                         onRelease = { it.stopPlayback() }
                     )
                 } else {
-                    val painter = remember(previewBitmap) { BitmapPainter(previewBitmap.asImageBitmap()) }
-                    Image(painter, "Ảnh chuẩn bị gửi", Modifier.fillMaxSize().then(imageTransform), contentScale = ContentScale.Crop)
+                    val displayed = detailedPreview ?: previewBitmap
+                    if (displayed != null) {
+                        val painter = remember(displayed) { BitmapPainter(displayed.asImageBitmap()) }
+                        Image(painter, "Ảnh chuẩn bị gửi", Modifier.fillMaxSize().then(imageTransform), contentScale = ContentScale.Crop)
+                    }
                 }
 
                 HorizontalPager(
@@ -507,6 +536,13 @@ internal fun rememberMomentReviewSlots(
                         }
                     }
                 }
+                if (videoFile == null && previewBitmap == null && !previewFailed) {
+                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
+                        Text("Đang xử lý ảnh…", color = Color.White, fontSize = 13.sp)
+                    }
+                }
                 if (videoFile == null && previewFailed) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black, RoundedCornerShape(16.dp)).padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -551,7 +587,7 @@ internal fun rememberMomentReviewSlots(
                 IconButton(onClick = onCancel, enabled = !isPosting && !saving, modifier = Modifier.size(56.dp)) {
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
-                val canSend = recipientsReady && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+                val canSend = recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
                 Box(Modifier.size(98.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
                     .clickable(enabled = canSend) {
@@ -564,7 +600,7 @@ internal fun rememberMomentReviewSlots(
                             com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, selectedGroupId)
                     },
                     contentAlignment = Alignment.Center) {
-                    if (isPosting && videoFile != null) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
+                    if (isPosting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
                     else ReviewActionIcon(ReviewIcon.SEND, "Gửi", if (canSend || isPosting) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
                 }
                 IconButton(onClick = { sheet = true }, enabled = !isPosting, modifier = Modifier.size(56.dp)) {

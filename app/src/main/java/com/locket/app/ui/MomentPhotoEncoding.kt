@@ -119,7 +119,7 @@ private suspend fun encodeAdaptive(
             // Lossless is useful for smaller frames; larger noisy photos are
             // unlikely to fit and would waste an expensive encoding pass.
             if (!videoThumbnail && target <= 2048 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                if (onStats != null) attempts++
+                attempts++
                 encodeWithinLimit(frame, Bitmap.CompressFormat.WEBP_LOSSLESS, 80)?.let {
                     onStats?.invoke(PhotoEncodingStats("WebP Lossless", null, attempts, SystemClock.elapsedRealtime() - started))
                     return it
@@ -128,6 +128,7 @@ private suspend fun encodeAdaptive(
             if (videoThumbnail) {
                 for (quality in intArrayOf(85, 75, 65)) {
                     currentCoroutineContext().ensureActive()
+                    attempts++
                     encodeWithinLimit(frame, format, quality)?.let { return it }
                 }
             } else {
@@ -135,7 +136,7 @@ private suspend fun encodeAdaptive(
                 var selectedQuality: Int? = null
                 findPhotoQuality(onSelected = { selectedQuality = it }) { quality ->
                     context.ensureActive()
-                    if (onStats != null) attempts++
+                    attempts++
                     encodeWithinLimit(frame, format, quality)
                 }?.let {
                     val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)

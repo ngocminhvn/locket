@@ -97,6 +97,7 @@ import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlin.math.abs
 
+@androidx.annotation.OptIn(ExperimentalZeroShutterLag::class)
 @Composable
 fun CameraScreen(
     viewModel: LocketViewModel,
@@ -345,7 +346,7 @@ fun CameraScreen(
                 val rotation = previewView.display?.rotation ?: android.view.Surface.ROTATION_0
                 val viewPort = ViewPort.Builder(Rational(1, 1), rotation).setScaleType(ViewPort.FILL_CENTER).build()
                 previewView.setScreenFlashWindow(activity?.window)
-                fun bind(selector: CameraSelector, extension: Boolean, hdr: Boolean, advanced: Boolean, includeVideo: Boolean): Camera {
+                fun bind(selector: CameraSelector, extension: Boolean, hdr: Boolean, advanced: Boolean, includeVideo: Boolean, zsl: Boolean = false): Camera {
                     unbindOwned()
                     val preview = Preview.Builder().setTargetRotation(rotation).apply {
                         // Do not constrain the live stream to the upload resolution.
@@ -356,7 +357,7 @@ fun CameraScreen(
                     }.build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                     val photo = ImageCapture.Builder()
                         .setTargetRotation(rotation)
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .setCaptureMode(if (zsl) ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG else ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setFlashMode(ImageCapture.FLASH_MODE_OFF)
                         .apply {
                             if (!extension && advanced) setResolutionSelector(cameraPhotoResolutionSelector(requestedHighQuality))
@@ -396,8 +397,18 @@ fun CameraScreen(
                 } else if (requestedHighQuality) {
                     // Prefer a photo-only session so the video stream does not constrain still resolution.
                     // Fall back to default photo sizing if the preferred configuration cannot bind.
-                    try { bind(cameraSelector, false, false, true, false) }
-                    catch (_: Exception) {
+                    val zslSupported = !cameraPreferences.selfieFlash && runCatching {
+                        cameraProvider.getCameraInfo(cameraSelector).isZslSupported()
+                    }.getOrDefault(false)
+                    try {
+                        if (zslSupported) {
+                            try { bind(cameraSelector, false, false, true, false, zsl = true) }
+                            catch (e: Exception) {
+                                android.util.Log.w("LocketCamera", "ZSL bind failed; keeping high-resolution still capture", e)
+                                bind(cameraSelector, false, false, true, false)
+                            }
+                        } else bind(cameraSelector, false, false, true, false)
+                    } catch (_: Exception) {
                         try { bind(cameraSelector, false, false, false, false) }
                         catch (_: Exception) { bind(cameraSelector, false, false, false, true) }
                     }
@@ -609,7 +620,9 @@ fun CameraScreen(
         val zoomAtCapture = boundCamera?.cameraInfo?.zoomState?.value?.zoomRatio
         val captureMode = when {
             extensionActive -> "CameraX Extension (${cameraPreferences.extension})"
-            requestedHighQuality -> "CameraX ImageCapture · Chất lượng cao"
+            requestedHighQuality -> if (capture.captureMode == ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG && capture.flashMode == ImageCapture.FLASH_MODE_OFF)
+                "CameraX ImageCapture · Chất lượng cao · ZSL yêu cầu"
+            else "CameraX ImageCapture · Chất lượng cao"
             else -> "CameraX ImageCapture"
         }
         fun details(mode: String): String = buildString {
@@ -956,8 +969,8 @@ fun CameraScreen(
         DisposableEffect(prepared) {
             onDispose { if (!transferred[0]) prepared?.cancel() }
         }
-        // Show the captured frame immediately, then replace its painter with the
-        // decoded upload payload. The source stays available for original export.
+        // Show only the decoded upload payload. Keep the source for original export.
+        // A display-sized decode avoids retaining a second full-resolution bitmap.
         var uploadPreview by remember(prepared) { mutableStateOf<Bitmap?>(null) }
         var captureToPreviewMs by remember(prepared) { mutableStateOf<Long?>(null) }
         var previewFailed by remember(prepared) { mutableStateOf(false) }
@@ -970,7 +983,14 @@ fun CameraScreen(
                 preparedBytesReady = true
                 // A pass-through original was already decoded from these exact bytes.
                 uploadPreview = if (bytes === original) bitmap else withContext(Dispatchers.Default) {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val displaySide = minOf(context.resources.displayMetrics.widthPixels,
+                        context.resources.displayMetrics.heightPixels).coerceAtLeast(1)
+                    var sample = 1
+                    while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= displaySide) sample *= 2
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                         ?: error("Không giải mã được ảnh chuẩn bị gửi")
                 }
                 if (captureToPreviewMs == null) {
@@ -997,7 +1017,7 @@ fun CameraScreen(
         val ownStreak = cameraStreak
         rememberMomentReviewSlots(
             bitmap = bitmap,
-            previewBitmap = uploadPreview ?: bitmap,
+            previewBitmap = if (isPhoto) uploadPreview else bitmap,
             previewFailed = previewFailed,
             onRetryPreview = {
                 previewFailed = false
@@ -1021,11 +1041,11 @@ fun CameraScreen(
             streak = ownStreak,
             isPosting = persistingUpload,
             onCancel = {
-                clearCapture(uploadPreview ?: bitmap)
+                clearCapture(if (isPhoto) uploadPreview else bitmap)
                 viewModel.setReplyToFriend(null)
             },
             onSend = { caption, recipients, overlaysJson, selfOnly, expectedOwner, groupId ->
-                if (!persistingUpload && !previewFailed) {
+                if (!persistingUpload && !previewFailed && (!isPhoto || uploadPreview != null)) {
                     persistingUpload = true
                     val video = capturedVideo
                     scope.launch {
