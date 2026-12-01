@@ -106,7 +106,8 @@ fun CameraScreen(
     sharedFooterHeight: Dp? = null,
     onReviewVisibleChange: (Boolean) -> Unit = {},
     chromeProgress: () -> Float = { 1f },
-    chromeOffsetPx: () -> Float = { 0f }
+    chromeOffsetPx: () -> Float = { 0f },
+    pauseCamera: Boolean = false
 ) {
     val currentChromeProgress by rememberUpdatedState(chromeProgress)
     val chromeReady by remember { derivedStateOf { currentChromeProgress() >= 0.999f } }
@@ -159,6 +160,7 @@ fun CameraScreen(
     }
     var rollcallOpen by remember(currentUser.uid) { mutableStateOf(false) }
     if (rollcallOpen) RollcallBrowseDialog(viewModel, currentUser.uid, friends) { rollcallOpen = false }
+    val cameraPaused = pauseCamera || rollcallOpen
     val isSyncing by viewModel.isSyncing.collectAsState()
     val (streakDay, streakZone) = rememberHistoryDate()
     val ownHistoryHasMore by viewModel.serverOwnHistoryHasMore.collectAsState()
@@ -275,7 +277,7 @@ fun CameraScreen(
     val requestedVideoHdr = videoSession && cameraPreferences.videoHdr
     DisposableEffect(hasCameraPermission, cameraSelector, lifecycleOwner, previewView, requestedExtension,
         requestedVideoHdr, cameraPreferences.stabilization,
-        cameraPreferences.selfieFlash, cameraPreferences.mirror, activity) {
+        cameraPreferences.selfieFlash, cameraPreferences.mirror, activity, cameraPaused) {
         var active = true
         var provider: ProcessCameraProvider? = null
         val openingStarted = SystemClock.elapsedRealtime()
@@ -285,6 +287,11 @@ fun CameraScreen(
                 firstStreamLogged = true
                 android.util.Log.d("LocketCamera", "preview streaming after ${SystemClock.elapsedRealtime() - openingStarted}ms")
             }
+        }
+        // Opening Rollcall disposes the previous camera binding, but keeps the
+        // screen and its lens selection alive. Restore the zoom on dismissal.
+        if (cameraPaused && resumeZoom == null && boundCamera != null) {
+            resumeZoom = cameraZoomRatio
         }
         boundCamera = null
         pinchingCamera = false
@@ -305,7 +312,7 @@ fun CameraScreen(
         cameraError = null
         extensionActive = false
         boundVideoSession = false
-        val job = if (hasCameraPermission) scope.launch {
+        val job = if (hasCameraPermission && !cameraPaused) scope.launch {
             try {
                 val cameraProvider = withContext(Dispatchers.IO) { ProcessCameraProvider.getInstance(context.applicationContext).get() }
                 android.util.Log.d("LocketCamera", "provider ready after ${SystemClock.elapsedRealtime() - openingStarted}ms")
@@ -968,7 +975,7 @@ fun CameraScreen(
             } else LocketTopBar(
                 title = friendsLabel,
                 avatarUrl = currentUser.profilePictureUrl,
-                onSpeakerClick = { if (currentUser.uid.isNotBlank()) rollcallOpen = true },
+                onSpeakerClick = { if (canSwipe && currentUser.uid.isNotBlank()) rollcallOpen = true },
                 onTitleClick = onOpenFriends,
                 onAvatarClick = onOpenProfile
             )

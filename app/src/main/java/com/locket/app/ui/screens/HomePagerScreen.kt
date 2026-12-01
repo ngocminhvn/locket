@@ -69,7 +69,8 @@ fun HomePagerScreen(
     tabTransitionProgress: () -> Float = { 1f },
     onVerticalChromeProgress: (Float) -> Unit = {},
     onSettledMoment: (String) -> Unit = {},
-    initialMomentId: String? = null
+    initialMomentId: String? = null,
+    pauseCamera: Boolean = false
 ) {
     val allMoments by viewModel.moments.collectAsState()
     val selectedFriend by viewModel.selectedFriend.collectAsState()
@@ -362,6 +363,7 @@ fun HomePagerScreen(
                 sharedHeaderHeight = headerHeight,
                 sharedFooterHeight = cameraFooterHeight,
                 onReviewVisibleChange = { cameraReviewVisible = it },
+                pauseCamera = pauseCamera || rollcallOpen,
                 chromeProgress = { cameraControlProgress },
                 chromeOffsetPx = { if (cameraControlProgress > 0f) feedProgress * pagerState.layoutInfo.pageSize else 0f }
             )
@@ -470,7 +472,10 @@ fun HomePagerScreen(
                     else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                 showDropdownArrow = !cameraChrome,
                 avatarUrl = currentUser.profilePictureUrl,
-                onSpeakerClick = { if (currentUser.uid.isNotBlank()) rollcallOpen = true },
+                onSpeakerClick = {
+                    if (cameraSelected && cameraSwipeEnabled && !cameraReviewVisible &&
+                        !pagerState.isScrollInProgress && currentUser.uid.isNotBlank()) rollcallOpen = true
+                },
                 onTitleClick = { if (cameraChrome) onOpenFriends() else setFriendFilter(!showFriendFilter) },
                 dropdownExpanded = showFriendFilter,
                 adaptiveBackground = !cameraChrome,

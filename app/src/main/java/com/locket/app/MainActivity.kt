@@ -416,6 +416,18 @@ class MainActivity : ComponentActivity() {
                                 homeFilterOpen = false
                                 currentScreen = "feed"
                             }
+                            fun returnToCameraFromGrid() {
+                                widgetTargetId = null
+                                selectedGridIndex = 0
+                                homeFilterOpen = false
+                                homeNavFeed = false
+                                homeNavVisible = true
+                                homeVerticalProgress = 1f
+                                homeTabSwipeEnabled = true
+                                viewModel.setReplyToFriend(null)
+                                viewModel.selectFriend(null)
+                                currentScreen = "camera"
+                            }
                             fun openPhotoGrid() {
                                 homeFilterOpen = false
                                 currentScreen = "grid"
@@ -432,10 +444,15 @@ class MainActivity : ComponentActivity() {
                                             showDropdownArrow = feedChrome,
                                             onLeadingBack = if (feedChrome) { {
                                                 if (!pager.isScrollInProgress && (isGrid || homeVerticalProgress >= 0.999f)) {
-                                                    if (isGrid) returnToViewedMoment() else openPhotoGrid()
+                                                    if (isGrid) returnToCameraFromGrid() else openPhotoGrid()
                                                 }
                                             } } else null,
-                                            onSpeakerClick = { if (!pager.isScrollInProgress && profile.uid.isNotBlank()) rollcallOpen = true },
+                                            onSpeakerClick = {
+                                                if (homeSettled && !feedChrome && homeChromeReady && homeNavVisible &&
+                                                    homeTabSwipeEnabled && !pager.isScrollInProgress && profile.uid.isNotBlank()) {
+                                                    rollcallOpen = true
+                                                }
+                                            },
                                             onTitleClick = { if (!pager.isScrollInProgress) {
                                                 if (isGrid || homeVerticalProgress >= 0.999f) {
                                                     if (feedChrome) homeFilterOpen = !homeFilterOpen else showFriendsScreen = true
@@ -576,6 +593,7 @@ class MainActivity : ComponentActivity() {
                                                     homeNavFeed = feed
                                                 },
                                                 cameraRequest = homeCameraRequest,
+                                                pauseCamera = rollcallOpen,
                                                 shareRequest = homeShareRequest,
                                                 sharedProfileAvatar = true,
                                                 sharedFriendFilterOpen = homeFilterOpen,
