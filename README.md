@@ -66,3 +66,7 @@ The project's own source code, to the extent the project has the rights to licen
 Earlier versions released under Apache-2.0 remain available under their original license; previously granted rights are not revoked. Applicable earlier material remains subject to its original Apache-2.0 terms. Third-party dependencies, fonts, and other assets retain their respective licenses.
 
 This is an unofficial client; no rights to Locket's trademarks, proprietary assets, or services are granted by this license.
+
+## Topics
+
+[`locket`](https://github.com/topics/locket) · [`locket-camera`](https://github.com/topics/locket-camera) · [`locket-widget`](https://github.com/topics/locket-widget) · [`android`](https://github.com/topics/android) · [`kotlin`](https://github.com/topics/kotlin) · [`rust`](https://github.com/topics/rust) · [`jetpack-compose`](https://github.com/topics/jetpack-compose) · [`camerax`](https://github.com/topics/camerax) · [`firebase`](https://github.com/topics/firebase) · [`firestore`](https://github.com/topics/firestore) · [`material3`](https://github.com/topics/material3) · [`android-app`](https://github.com/topics/android-app) · [`unofficial-client`](https://github.com/topics/unofficial-client) · [`open-source`](https://github.com/topics/open-source) · [`gpl-3`](https://github.com/topics/gpl-3)
