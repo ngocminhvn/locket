@@ -343,7 +343,9 @@ fun HomePagerScreen(
     ) { page ->
         if (page == 0) {
             // Pager can compose camera as an offscreen page. Don't bind
-            // CameraX until the user is at (or approaching) camera.
+            // CameraX until the camera page is visible or approaching.
+            val cameraOnScreen = pagerState.currentPage == 0 || pagerState.targetPage == 0 ||
+                (pagerState.settledPage == 0 && pagerState.isScrollInProgress)
             if (pagerState.currentPage <= 1 || pagerState.targetPage == 0 || !cameraSwipeEnabled) CameraScreen(
                 viewModel = viewModel,
                 onNavigate = { destination ->
@@ -363,7 +365,7 @@ fun HomePagerScreen(
                 sharedHeaderHeight = headerHeight,
                 sharedFooterHeight = cameraFooterHeight,
                 onReviewVisibleChange = { cameraReviewVisible = it },
-                pauseCamera = pauseCamera || rollcallOpen,
+                pauseCamera = pauseCamera || rollcallOpen || !cameraOnScreen,
                 chromeProgress = { cameraControlProgress },
                 chromeOffsetPx = { if (cameraControlProgress > 0f) feedProgress * pagerState.layoutInfo.pageSize else 0f }
             )
