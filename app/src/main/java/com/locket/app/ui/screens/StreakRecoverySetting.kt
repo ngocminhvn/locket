@@ -39,19 +39,24 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val user by viewModel.currentUser.collectAsState()
-    val moments by viewModel.moments.collectAsState()
-    val loading by viewModel.ownHistoryLoading.collectAsState()
-    val hasMore by viewModel.ownHistoryHasMore.collectAsState()
-    val covered by viewModel.ownHistoryCoveredThrough.collectAsState()
-    val historyError by viewModel.ownHistoryError.collectAsState()
     val restored by viewModel.restoredStreakDate.collectAsState()
-    val candidate = remember(user.uid, moments, loading, hasMore, covered, restored) {
-        viewModel.recoveryCandidate(user.uid, moments)
-    }
-    val boundary = java.time.LocalDate.now().minusDays(2).atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
-    val historyReady = !hasMore || (covered?.let { it <= boundary } == true)
-    LaunchedEffect(user.uid, loading, hasMore, covered, historyError) {
-        if (user.uid.isNotBlank() && !loading && hasMore && !historyReady && historyError == null) viewModel.loadOwnHistory(verifyRecent = true)
+    var candidate by remember(user.uid) { mutableStateOf<Int?>(null) }
+    var loading by remember(user.uid) { mutableStateOf(true) }
+    var streakError by remember(user.uid) { mutableStateOf(false) }
+    var refreshAttempt by remember(user.uid) { mutableIntStateOf(0) }
+    LaunchedEffect(user.uid, restored, refreshAttempt) {
+        val owner = user.uid
+        candidate = null
+        streakError = false
+        loading = true
+        if (owner.isNotBlank()) {
+            val result = viewModel.fetchRecoveryCandidate(owner)
+            if (viewModel.currentUser.value.uid == owner) {
+                candidate = result.getOrNull()
+                streakError = result.isFailure
+                loading = false
+            }
+        } else loading = false
     }
     var selectedDate by remember(user.uid) { mutableStateOf<Int?>(null) }
     var photo by remember(user.uid) { mutableStateOf<RecoveryPhoto?>(null) }
@@ -101,12 +106,12 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
         subtitle = when {
             busy -> "Đang đọc ảnh..."
             candidate != null -> formatRecoveryDate(candidate)
-            loading || (!historyReady && historyError == null) -> "Đang kiểm tra..."
-            historyError != null -> "Không tải được lịch sử"
+            loading -> "Đang kiểm tra chuỗi..."
+            streakError -> "Không kiểm tra được chuỗi · Thử lại"
             else -> "Không có chuỗi cần khôi phục"
         },
         trailing = { Icon(Icons.Default.ChevronRight, null, tint = LocketTextDim) },
-        enabled = !busy && selectedDate == null && (candidate != null || historyError != null),
+        enabled = !busy && !loading && selectedDate == null && (candidate != null || streakError),
         onClick = {
             if (candidate != null) {
                 selectedDate = candidate
@@ -118,7 +123,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
                     com.locket.app.ui.components.reportFailure(e.message ?: "Không mở được thư viện ảnh")
                 }
             }
-            else if (historyError != null) viewModel.loadOwnHistory(verifyRecent = true)
+            else if (streakError) refreshAttempt++
         }
     )
     selectedDate?.let { date ->
@@ -132,7 +137,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
                 owner = user.uid,
                 avatarUrl = user.profilePictureUrl,
                 avatarName = user.displayName.ifBlank { user.username },
-                onClose = { selectedDate = null; photo = null }
+                onClose = { selectedDate = null; photo = null; refreshAttempt++ }
             )
         }
     }
