@@ -224,7 +224,7 @@ fun LocketProfileAvatar(avatarUrl: String, onClick: () -> Unit, modifier: Modifi
     val user = app?.sessionManager?.currentUser
     Box(modifier.size(46.dp).clip(CircleShape).background(LocketAvatarBg)
         .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        AvatarAsyncImage(avatarUrl, "Hồ sơ", Modifier.fillMaxSize(), name = user?.let { it.displayName.ifBlank { it.username } }.orEmpty())
+        AvatarAsyncImage(avatarUrl, "Hồ sơ", Modifier.fillMaxSize(), name = user?.let { it.displayName.ifBlank { it.username } }.orEmpty(), uid = user?.uid.orEmpty())
     }
 }
 
@@ -485,7 +485,7 @@ fun FriendFilterSheet(
                                 .background(LocketAvatarBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username })
+                            AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid)
                         }
 
                         Spacer(modifier = Modifier.width(16.dp))

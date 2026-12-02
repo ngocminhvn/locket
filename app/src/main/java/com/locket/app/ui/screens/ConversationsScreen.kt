@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.locket.app.storage.AvatarImages
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.GroupAvatar
 import java.time.Instant
@@ -100,13 +101,6 @@ fun ConversationsScreen(
 
             // Conversation List
             val conversationListState = rememberLazyListState()
-            val avatarPx = with(LocalDensity.current) { 59.dp.roundToPx().coerceAtLeast(1) }
-            LaunchedEffect(conversationListState, conversations, avatarPx) {
-                snapshotFlow { conversationListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
-                    .collectLatest { last ->
-                        if (last != null) viewModel.prefetchVisibleAvatars(conversations.drop(last).take(4).map { it.friend.avatarUrl }, avatarPx)
-                    }
-            }
             val friendsByUid = remember(friends) { friends.associateBy { it.uid } }
             val unifiedEntries = remember(conversations, groupRows, friendsByUid, currentUser.uid) {
                 val directEntries = conversations.map { conv ->
@@ -151,6 +145,16 @@ fun ConversationsScreen(
                 )
             }
 
+            val avatarPx = with(LocalDensity.current) { AvatarImages.bucketPx(49f, density) }
+            LaunchedEffect(conversationListState, unifiedEntries, avatarPx) {
+                snapshotFlow { conversationListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+                    .collectLatest { last ->
+                        if (last != null) viewModel.prefetchVisibleAvatars(
+                            unifiedEntries.drop(last + 1).take(4)
+                                .mapNotNull { (it as? ConversationListEntry.Direct)?.conv?.friend }, avatarPx
+                        )
+                    }
+            }
             LazyColumn(
                 state = conversationListState,
                 modifier = Modifier
@@ -229,7 +233,7 @@ fun ConversationsScreen(
                                         .background(LocketAvatarBg),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username })
+                                    AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username }, uid = conv.friend.uid)
                                 }
 
                                 Spacer(modifier = Modifier.width(14.dp))

@@ -90,7 +90,7 @@ private fun FilterFriendRow(friend: Friend?, selected: Boolean, onClick: () -> U
                 val own = app?.sessionManager?.currentUser?.takeIf { it.uid == friend.uid }
                 val name = own?.let { it.displayName.ifBlank { it.username } }
                     ?: friend.displayName.ifBlank { friend.username }
-                AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = name)
+                AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = name, uid = friend.uid)
             } else Icon(Icons.Default.People, null, tint = Color.LightGray, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))

@@ -167,7 +167,7 @@ fun ProfileScreen(
                             .padding(7.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username })
+                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid, displayDp = 102f)
                     }
 
                     if (goldBadgeActive) Box(
@@ -268,7 +268,7 @@ fun ProfileScreen(
                             .padding(4.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username })
+                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -561,7 +561,7 @@ private fun BlockedUsersBottomSheet(
                                     .background(LocketAvatarBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                AvatarAsyncImage(blocked.avatarUrl, null, Modifier.fillMaxSize(), name = blocked.displayName.ifBlank { blocked.username })
+                                AvatarAsyncImage(blocked.avatarUrl, null, Modifier.fillMaxSize(), name = blocked.displayName.ifBlank { blocked.username }, uid = blocked.uid)
                             }
 
                             Spacer(modifier = Modifier.width(12.dp))

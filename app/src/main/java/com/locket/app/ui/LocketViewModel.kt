@@ -7,8 +7,9 @@ import com.google.gson.JsonObject
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.imageLoader
-import coil.request.ImageRequest
 import com.locket.app.LocketApplication
+import com.locket.app.storage.AvatarImages
+import com.locket.app.storage.AvatarProfiles
 import com.locket.app.api.LocketApiClient
 import com.locket.app.model.UploadCaption
 import com.locket.app.model.BlockedUser
@@ -480,12 +481,11 @@ class LocketViewModel(
         thumbnailJobs.toList().forEach { it.cancel() }
     }
 
-    private suspend fun preloadImage(url: String, size: Int, urgent: Boolean = false, photo: Boolean = true): Boolean {
-        if (url.isBlank() || (photo && url in deletedMediaUrls)) return false
+    private suspend fun preloadImage(url: String, size: Int, urgent: Boolean = false): Boolean {
+        if (url.isBlank() || url in deletedMediaUrls) return false
         val app = LocketApplication.instance
         suspend fun fetch(): Boolean {
-            val request = if (photo) photoRequest(app, url, size).build()
-            else ImageRequest.Builder(app).data(url).size(size).crossfade(false).build()
+            val request = photoRequest(app, url, size).build()
             return app.imageLoader.execute(request) is coil.request.SuccessResult
         }
         return try {
@@ -498,15 +498,26 @@ class LocketViewModel(
     }
 
     /** Warm only the next few avatars; the scrolling caller owns cancellation. */
-    internal suspend fun prefetchVisibleAvatars(urls: List<String>, sizePx: Int) {
-        val owner = sessionManager.currentUser.uid
-        if (!foreground || !activeAccount(owner)) return
-        for (url in urls.distinct().filter { it.isNotBlank() && it != sessionManager.currentUser.profilePictureUrl }.take(4)) {
-            if (!foreground || !activeAccount(owner)) return
-            val key = "avatar:$sizePx:$url"
-            if (!prefetchedThumbnails.add(key)) continue
-            try { preloadImage(url, sizePx.coerceAtLeast(1), photo = false) }
-            finally { prefetchedThumbnails.remove(key) }
+    internal suspend fun prefetchVisibleAvatars(friends: List<Friend>, sizePx: Int) {
+        val app = LocketApplication.instance
+        val profiles = app.avatarProfiles
+        val account = profiles.account() ?: return
+        val seen = mutableSetOf<String>()
+        for (friend in friends.take(4)) {
+            if (!foreground || !activeAccount(account.uid) || !profiles.isActive(account)) return
+            if (friend.uid == account.uid) continue
+            val source = profiles.source(account, friend.uid, friend.avatarUrl)
+            if (source.url.isBlank() || !seen.add(source.url)) continue
+            prefetchSlots.acquire()
+            try {
+                app.imageLoader.execute(AvatarImages.request(app, account, friend.uid, source, sizePx))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed warm-up must not stop the scrolling collector.
+            } finally {
+                prefetchSlots.release()
+            }
         }
     }
 
@@ -553,6 +564,8 @@ class LocketViewModel(
     private suspend fun knownMomentNames(incoming: List<Moment>): List<Moment> {
         val friends = _friends.value
         val own = _currentUser.value
+        val profiles = LocketApplication.instance.avatarProfiles
+        val avatarAccount = profiles.account()
         return withContext(Dispatchers.Default) {
             val byOwner = if (incoming.size > 1) friends.associateBy { it.uid } else null
             val byId = momentIndex.value
@@ -564,11 +577,13 @@ class LocketViewModel(
                     friend != null && friend.displayName != friend.uid -> friend.displayName
                     else -> m.userName.takeUnless { it == m.userUid }.orEmpty()
                 }.ifBlank { prior?.userName.orEmpty() }.ifBlank { m.userUid }
+                val fallback = friend?.avatarUrl.orEmpty().ifBlank { m.userAvatarUrl }
+                    .ifBlank { prior?.userAvatarUrl.orEmpty() }
                 val avatar = when {
                     m.userUid == own.uid -> own.profilePictureUrl
-                    friend != null -> friend.avatarUrl
-                    else -> m.userAvatarUrl
-                }.ifBlank { prior?.userAvatarUrl.orEmpty() }
+                    avatarAccount != null -> profiles.source(avatarAccount, m.userUid, fallback).url
+                    else -> fallback
+                }
                 if (m.userName == name && m.userAvatarUrl == avatar) m else m.copy(userName = name, userAvatarUrl = avatar).decodedFrom(m)
             }
         }
@@ -578,14 +593,18 @@ class LocketViewModel(
         val missing = records.filter { it.userName.isBlank() || it.userName == it.userUid }.map { it.userUid }.distinct()
         if (missing.isEmpty()) return
         viewModelScope.launch {
+            val profiles = LocketApplication.instance.avatarProfiles
+            val avatarAccount = profiles.account()?.takeIf { it.uid == account } ?: return@launch
             val names = apiClient.resolveUserNames(missing)
-            if (!activeAccount(account) || names.isEmpty()) return@launch
+            if (!activeAccount(account) || !profiles.isActive(avatarAccount) || names.isEmpty()) return@launch
             momentWriteLock.withLock {
                 if (!activeAccount(account)) return@withLock
                 val updated = _moments.value.map { m ->
                     val name = names[m.userUid]
-                    if (name != null && (m.userName.isBlank() || m.userName == m.userUid))
-                        m.copy(userName = name.first, userAvatarUrl = name.second.ifBlank { m.userAvatarUrl }).decodedFrom(m) else m
+                    if (name != null && (m.userName.isBlank() || m.userName == m.userUid)) {
+                        val avatar = profiles.source(avatarAccount, m.userUid, name.second.ifBlank { m.userAvatarUrl }).url
+                        m.copy(userName = name.first, userAvatarUrl = avatar).decodedFrom(m)
+                    } else m
                 }
                 if (updated != _moments.value) {
                     persistMoments(account, updated)
@@ -1141,10 +1160,21 @@ class LocketViewModel(
         }
     }
 
-    private suspend fun publishFriends(account: String, friends: List<Friend>) {
+    private suspend fun publishFriends(account: String, records: List<Friend>) {
         if (!activeAccount(account)) return
+        val app = LocketApplication.instance
+        val avatarAccount = app.avatarProfiles.account()?.takeIf { it.uid == account } ?: return
+        val friends = records.map { friend ->
+            val url = app.avatarProfiles.source(avatarAccount, friend.uid, friend.avatarUrl).url
+            if (url == friend.avatarUrl) friend else friend.copy(avatarUrl = url)
+        }
         apiClient.seedUserNames(friends)
-        if (friends != _friends.value) {
+        val previous = _friends.value
+        val previousAvatars = previous.associate { it.uid to it.avatarUrl }
+        val avatarChanged = friends.any {
+            previousAvatars.containsKey(it.uid) && previousAvatars[it.uid] != it.avatarUrl
+        }
+        if (friends != previous) {
             cache.saveFriends(friends)
             if (!activeAccount(account)) return
             _friends.value = friends
@@ -1156,11 +1186,20 @@ class LocketViewModel(
                 persistMoments(account, updated)
             }
         }
+        if (avatarChanged && activeAccount(account)) LocketWidgetUpdater.updateAll(app, avatarNetwork = foreground)
     }
 
-    private suspend fun refreshFriendsNow(account: String) = friendsSyncLock.withLock {
-        if (!activeAccount(account) || friendsLive) return@withLock
-        apiClient.fetchFriends(account, _friends.value).onSuccess { publishFriends(account, it) }
+    private suspend fun refreshFriendsNow(account: String, refreshAvatars: Boolean = false) = friendsSyncLock.withLock {
+        if (!activeAccount(account)) return@withLock
+        if (friendsLive) {
+            if (refreshAvatars) {
+                val friends = _friends.value
+                val resolved = apiClient.refreshFriendAvatars(friends.map { it.uid })
+                publishFriends(account, friends.map { friend ->
+                    resolved[friend.uid]?.let { friend.copy(avatarUrl = it.second) } ?: friend
+                })
+            }
+        } else apiClient.fetchFriends(account, _friends.value).onSuccess { publishFriends(account, it) }
     }
 
     private fun startSocialListeners() {
@@ -1180,8 +1219,8 @@ class LocketViewModel(
                             val existing = _friends.value.associateBy { it.uid }
                             val updated = if (delta.ready) linkedMapOf<String, Friend>() else LinkedHashMap(existing)
                             delta.deletedIds.forEach { updated.remove(it) }
-                            val missing = apiClient.staleUserNames(delta.upserts)
-                            val names = if (missing.isEmpty()) emptyMap() else apiClient.resolveUserNames(missing)
+                            // This target contains relationship documents, not users/{uid} profiles.
+                            val names = apiClient.refreshFriendAvatars(delta.upserts, force = !delta.ready)
                             delta.upserts.forEach { uid ->
                                 updated[uid] = names[uid]?.let { name ->
                                     existing[uid]?.copy(displayName = name.first, avatarUrl = name.second)
@@ -2209,7 +2248,7 @@ class LocketViewModel(
     fun refreshFriendsScreen() {
         val account = sessionManager.currentUser.uid
         if (!activeAccount(account)) return
-        viewModelScope.launch { refreshFriendsNow(account) }
+        viewModelScope.launch { refreshFriendsNow(account, refreshAvatars = true) }
         refreshIncomingFriendRequests()
         refreshFriendRecommendations()
     }
@@ -2497,10 +2536,24 @@ class LocketViewModel(
     suspend fun changeGeneralPhone(phone: String, code: String) = apiClient.verifyEditedPhone(phone, code)
     suspend fun changeGeneralBirthday(month: Int, day: Int) = apiClient.changeBirthday(month, day)
 
-    /** Doc lai profile tu server (fetchUserV2) roi cap nhat UI + session. */
+    private var ownAvatarJob: Job? = null
+    private var ownAvatarJobSource: Pair<AvatarProfiles.Account, String>? = null
+
     private fun refreshOwnAvatar(user: User, force: Boolean = false) {
-        viewModelScope.launch {
-            if (activeAccount(user.uid)) LocketApplication.instance.ownAvatarStore.refresh(user.uid, user.profilePictureUrl, force)
+        val app = LocketApplication.instance
+        val account = app.avatarProfiles.account()?.takeIf { it.uid == user.uid } ?: return
+        val source = account to user.profilePictureUrl
+        if (!force && ownAvatarJob?.isActive == true && ownAvatarJobSource == source) return
+        ownAvatarJob?.cancel()
+        ownAvatarJobSource = source
+        ownAvatarJob = viewModelScope.launch {
+            val previous = app.ownAvatarStore.snapshot.value
+            app.ownAvatarStore.refresh(user.uid, user.profilePictureUrl, force, generation = account.generation)
+            val current = app.ownAvatarStore.snapshot.value
+            if (activeAccount(user.uid) && app.avatarProfiles.isActive(account) &&
+                (previous?.file != current?.file || previous?.requestedUrl != current?.requestedUrl)) {
+                LocketWidgetUpdater.updateAll(app)
+            }
         }
     }
 
@@ -2825,7 +2878,9 @@ class LocketViewModel(
         _historyError.value = null
         _historyLoading.value = false
         com.locket.app.push.FriendRequestPushJob.cancel(LocketApplication.instance)
+        ownAvatarJob?.cancel(); ownAvatarJob = null; ownAvatarJobSource = null
         sessionManager.logout()
+        LocketApplication.instance.avatarProfiles.onLogout()
         LocketApplication.instance.clearMessageNotifications()
         LocketApplication.instance.ownAvatarStore.hide(oldOwner)
         viewModelScope.launch { LocketApplication.instance.ownAvatarStore.clear(oldOwner) }

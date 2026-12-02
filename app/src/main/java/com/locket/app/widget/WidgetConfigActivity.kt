@@ -131,7 +131,7 @@ private fun WidgetFriendRow(friend: Friend?, onClick: () -> Unit) {
             .background(if (friend == null) LocketYellow else LocketAvatarBg),
             contentAlignment = Alignment.Center) {
             if (friend != null) {
-                com.locket.app.ui.components.AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username })
+                com.locket.app.ui.components.AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid)
             } else {
                 Icon(Icons.Default.People, null, tint = LocketOnYellow, modifier = Modifier.size(24.dp))
             }

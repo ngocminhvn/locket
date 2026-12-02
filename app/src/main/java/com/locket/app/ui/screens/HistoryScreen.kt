@@ -106,7 +106,7 @@ fun HistoryScreen(
             }
             friends.distinctBy { it.uid }.forEach { friend ->
                 decodeBirthday(sharedBirthdays[friend.uid])?.let {
-                    add(CalendarBirthday(friend.displayName.ifBlank { friend.username }, friend.avatarUrl, it))
+                    add(CalendarBirthday(friend.displayName.ifBlank { friend.username }, friend.avatarUrl, it, uid = friend.uid))
                 }
             }
         }.groupBy { it.date.monthValue }
@@ -699,7 +699,7 @@ private fun MonthCardDynamic(
 }
 
 private data class CalendarBirthday(
-    val name: String, val avatar: String, val date: java.time.MonthDay, val own: Boolean = false
+    val name: String, val avatar: String, val date: java.time.MonthDay, val own: Boolean = false, val uid: String = ""
 )
 
 private val birthdayBadgeShape = androidx.compose.foundation.shape.GenericShape { size, _ ->
@@ -725,7 +725,7 @@ private fun CalendarBirthdayBadge(people: List<CalendarBirthday>, compact: Boole
             if (first.own) Text("🎂", fontSize = if (compact) 12.sp else 20.sp)
             else com.locket.app.ui.components.AvatarAsyncImage(
                 first.avatar, "Sinh nhật của ${first.name}",
-                Modifier.fillMaxSize().padding(2.dp).clip(birthdayBadgeShape), name = first.name
+                Modifier.fillMaxSize().padding(2.dp).clip(birthdayBadgeShape), name = first.name, uid = first.uid
             )
         }
         if (people.size > 1) Text("+${people.size - 1}", color = Color(0xFF251E16), fontSize = 9.sp,
@@ -738,7 +738,7 @@ private fun CalendarBirthdayBadge(people: List<CalendarBirthday>, compact: Boole
                     leadingIcon = {
                         if (!person.own) com.locket.app.ui.components.AvatarAsyncImage(
                             person.avatar, null, Modifier.size(28.dp).clip(CircleShape),
-                            name = person.name
+                            name = person.name, uid = person.uid
                         ) else Text("🎂")
                     },
                     onClick = { expanded = false }

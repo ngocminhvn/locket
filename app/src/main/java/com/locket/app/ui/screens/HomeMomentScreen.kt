@@ -282,7 +282,7 @@ fun HomeMomentScreen(
                             .background(LocketAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(), name = if (currentMoment.userUid == currentUser.uid) currentUser.displayName.ifBlank { currentUser.username } else currentMoment.userName)
+                        AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(), name = if (currentMoment.userUid == currentUser.uid) currentUser.displayName.ifBlank { currentUser.username } else currentMoment.userName, uid = currentMoment.userUid)
                     }
 
                     Text(
@@ -571,7 +571,7 @@ private fun MomentReplyDialog(
                     modifier = Modifier.padding(bottom = 14.dp)) {
                     Box(Modifier.size(34.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center) {
-                        AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(), name = moment.userName)
+                        AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(), name = moment.userName, uid = moment.userUid)
                     }
                     Column {
                         Text("Replying to", color = Color.White.copy(alpha = 0.60f),
@@ -720,6 +720,6 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
 @Composable
 private fun ViewerAvatar(viewer: Friend, size: Dp) {
     Box(Modifier.size(size).clip(CircleShape).background(LocketAvatarBg), contentAlignment = Alignment.Center) {
-        AvatarAsyncImage(viewer.avatarUrl, null, Modifier.fillMaxSize(), name = viewer.displayName.ifBlank { viewer.username })
+        AvatarAsyncImage(viewer.avatarUrl, null, Modifier.fillMaxSize(), name = viewer.displayName.ifBlank { viewer.username }, uid = viewer.uid)
     }
 }

@@ -94,21 +94,20 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("show_view_count", true)
         set(value) = prefs.edit().putBoolean("show_view_count", value).apply()
 
+    @Volatile private var decodedUser: Pair<String, User>? = null
+
     var currentUser: User
         get() {
-            val json = prefs.getString("current_user", null)
-            return if (json != null) {
-                try {
-                    gson.fromJson(json, User::class.java)
-                } catch (e: Exception) {
-                    defaultUser()
-                }
-            } else {
-                defaultUser()
-            }
+            val json = prefs.getString("current_user", null) ?: return defaultUser()
+            decodedUser?.takeIf { it.first == json }?.let { return it.second }
+            val user = runCatching { gson.fromJson(json, User::class.java) }.getOrNull() ?: defaultUser()
+            decodedUser = json to user
+            return user
         }
         set(value) {
-            prefs.edit().putString("current_user", gson.toJson(value)).apply()
+            val json = gson.toJson(value)
+            prefs.edit().putString("current_user", json).apply()
+            decodedUser = json to value
         }
 
     val isLoggedIn: Boolean
@@ -118,9 +117,14 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("room_cache_clear_pending", false)
         set(value) = prefs.edit().putBoolean("room_cache_clear_pending", value).apply()
 
+    internal var avatarGeneration = 0L
+        private set
+
     @Synchronized
     fun logout() {
+        avatarGeneration++
         prefs.edit().clear().putBoolean("room_cache_clear_pending", true).apply()
+        decodedUser = null
     }
 
     private fun defaultUser(): User {

@@ -2,7 +2,12 @@ package com.locket.app.storage
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -51,34 +56,76 @@ internal class OwnAvatarStore(private val context: Context, private val session:
 
     private fun ownerKey(owner: String) = MessageDigest.getInstance("SHA-256")
         .digest(owner.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-    private fun active(owner: String, url: String) =
-        session.isLoggedIn && session.currentUser.uid == owner && session.currentUser.profilePictureUrl == url
+    private fun active(owner: String, url: String, generation: Long) = synchronized(session) {
+        val user = session.currentUser
+        session.avatarGeneration == generation && session.isLoggedIn && user.uid == owner && user.profilePictureUrl == url
+    }
+
+    private suspend fun readResponse(request: Request, read: (okhttp3.Response) -> Unit) {
+        val finished = CompletableDeferred<Unit>()
+        try {
+            suspendCancellableCoroutine<Unit> { continuation ->
+                val call = client.newCall(request)
+                continuation.invokeOnCancellation { call.cancel() }
+                val callback = object : okhttp3.Callback {
+                    override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                        finished.complete(Unit)
+                        continuation.resumeWith(Result.failure(e))
+                    }
+
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        val result = runCatching { response.use { if (continuation.isActive) read(it) } }
+                        finished.complete(Unit)
+                        continuation.resumeWith(result)
+                    }
+                }
+                try {
+                    call.enqueue(callback)
+                } catch (error: Exception) {
+                    finished.complete(Unit)
+                    continuation.resumeWith(Result.failure(error))
+                }
+            }
+        } finally {
+            // Keep the store lock until a cancelled response has closed its file and socket.
+            withContext(NonCancellable) { finished.await() }
+        }
+    }
 
     /** For QR export and other non-Compose consumers; never resolves a friend's URL. */
     fun cachedFile(url: String): File? = snapshot.value?.takeIf {
         it.owner == session.currentUser.uid && it.requestedUrl == url && session.isLoggedIn
     }?.file?.takeIf { it.isFile }
 
-    suspend fun refresh(owner: String, url: String, force: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun refresh(
+        owner: String, url: String, force: Boolean = false, cacheOnly: Boolean = false,
+        generation: Long = synchronized(session) { session.avatarGeneration }
+    ) = withContext(Dispatchers.IO) {
+        val job = currentCoroutineContext().job
+        fun active() = job.isActive && active(owner, url, generation)
         lock.withLock {
-            if (owner.isBlank() || !active(owner, url)) return@withLock
+            if (owner.isBlank() || !active()) return@withLock
             val key = ownerKey(owner)
             val folder = File(directory, key)
             fun saved(): File? = prefs.getString("$key:file", null)?.let { File(folder, it) }
                 ?.takeIf { it.isFile && it.length() > 0L }
             if (url.isBlank()) {
-                _snapshot.value = Snapshot(owner, url, null, false)
-                folder.deleteRecursively()
-                prefs.edit().remove("$key:file").remove("$key:url").remove("$key:etag")
-                    .remove("$key:modified").remove("$key:verifiedAt").apply()
+                synchronized(session) {
+                    if (!active()) return@withLock
+                    _snapshot.value = Snapshot(owner, url, null, false)
+                    folder.deleteRecursively()
+                    prefs.edit().remove("$key:file").remove("$key:url").remove("$key:etag")
+                        .remove("$key:modified").remove("$key:verifiedAt").apply()
+                    if (lastCheckedOwner == owner) lastCheckedUrl = ""
+                }
                 return@withLock
             }
             var old = saved()
-            _snapshot.value = Snapshot(owner, url, old, old == null)
-            if (!url.startsWith("https://")) {
-                _snapshot.value = Snapshot(owner, url, old, false)
-                return@withLock
+            synchronized(session) {
+                if (!active()) return@withLock
+                _snapshot.value = Snapshot(owner, url, old, old == null && url.startsWith("https://"))
             }
+            if (cacheOnly || !url.startsWith("https://")) return@withLock
             val now = android.os.SystemClock.elapsedRealtime()
             if (!force && old != null && owner == lastCheckedOwner && url == lastCheckedUrl &&
                 now - lastCheckedAt < TimeUnit.MINUTES.toMillis(15)) return@withLock
@@ -93,12 +140,15 @@ internal class OwnAvatarStore(private val context: Context, private val session:
                         prefs.getString("$key:modified", null)?.let { header("If-Modified-Since", it) }
                     }
                 }.build()
-                client.newCall(request).execute().use { response ->
-                    if (!active(owner, url)) return@withLock
+                readResponse(request) { response ->
+                    if (!active()) return@readResponse
                     if (response.code == 304 && old != null) {
-                        prefs.edit().putLong("$key:verifiedAt", System.currentTimeMillis()).apply()
-                        lastCheckedOwner = owner; lastCheckedUrl = url; lastCheckedAt = now
-                        return@withLock
+                        synchronized(session) {
+                            if (!active()) return@readResponse
+                            prefs.edit().putLong("$key:verifiedAt", System.currentTimeMillis()).apply()
+                            lastCheckedOwner = owner; lastCheckedUrl = url; lastCheckedAt = now
+                        }
+                        return@readResponse
                     }
                     check(response.isSuccessful) { "Avatar HTTP ${response.code}" }
                     val body = checkNotNull(response.body)
@@ -122,20 +172,23 @@ internal class OwnAvatarStore(private val context: Context, private val session:
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeFile(next.path, bounds)
                         check(bounds.outWidth > 0 && bounds.outHeight > 0)
-                        if (!active(owner, url)) return@withLock
+                        if (!active()) return@readResponse
                         // Publish an immutable file name only after the entire image was written.
                         val unchanged = old?.let { previous ->
                             previous.length() == next.length() && digest(previous) == digest(next)
                         } ?: false
                         val chosen = if (unchanged) checkNotNull(old) else next
-                        check(prefs.edit().putString("$key:file", chosen.name).putString("$key:url", url)
-                            .putString("$key:etag", response.header("ETag"))
-                            .putString("$key:modified", response.header("Last-Modified"))
-                            .putLong("$key:verifiedAt", System.currentTimeMillis()).commit())
-                        old = chosen
-                        _snapshot.value = Snapshot(owner, url, chosen, false)
-                        folder.listFiles()?.filter { it != chosen }?.forEach { it.delete() }
-                        lastCheckedOwner = owner; lastCheckedUrl = url; lastCheckedAt = now
+                        synchronized(session) {
+                            if (!active()) return@readResponse
+                            check(prefs.edit().putString("$key:file", chosen.name).putString("$key:url", url)
+                                .putString("$key:etag", response.header("ETag"))
+                                .putString("$key:modified", response.header("Last-Modified"))
+                                .putLong("$key:verifiedAt", System.currentTimeMillis()).commit())
+                            old = chosen
+                            _snapshot.value = Snapshot(owner, url, chosen, false)
+                            folder.listFiles()?.filter { it != chosen }?.forEach { it.delete() }
+                            lastCheckedOwner = owner; lastCheckedUrl = url; lastCheckedAt = now
+                        }
                     } finally {
                         if (next != old) next.delete()
                     }
@@ -144,7 +197,9 @@ internal class OwnAvatarStore(private val context: Context, private val session:
             catch (_: Exception) {
                 // Keep the previous genuine image when offline or the response is invalid.
             } finally {
-                if (active(owner, url)) _snapshot.value = Snapshot(owner, url, old, false)
+                synchronized(session) {
+                    if (active()) _snapshot.value = Snapshot(owner, url, old, false)
+                }
             }
         }
     }

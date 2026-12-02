@@ -15,6 +15,8 @@ import coil.request.ImageRequest
 import com.locket.app.MainActivity
 import com.locket.app.R
 import com.locket.app.model.Moment
+import com.locket.app.storage.AvatarImages
+import com.locket.app.storage.AvatarProfiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -115,20 +117,23 @@ object LocketWidgetUpdater {
         return CountState(checkedAt, old?.fullAt ?: now, now, seen)
     }
 
-    fun updateAll(context: Context): kotlinx.coroutines.Job =
-        CoroutineScope(Dispatchers.IO).launch { renderAll(context.applicationContext, false) }
+    fun updateAll(context: Context, avatarNetwork: Boolean = false): kotlinx.coroutines.Job =
+        CoroutineScope(Dispatchers.IO).launch { renderAll(context.applicationContext, false, avatarNetwork = avatarNetwork) }
 
     internal suspend fun refreshAll(context: Context, automatic: Boolean = false): Boolean =
         kotlinx.coroutines.withContext(Dispatchers.IO) { renderAll(context.applicationContext, true, automatic) }
 
-    private suspend fun renderAll(context: Context, network: Boolean, automatic: Boolean = false): Boolean = renderLock.withLock {
+    private suspend fun renderAll(
+        context: Context, network: Boolean, automatic: Boolean = false, avatarNetwork: Boolean = network
+    ): Boolean = renderLock.withLock {
         val app = context.applicationContext as com.locket.app.LocketApplication
         val session = app.sessionManager
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java))
         if (ids.isEmpty()) return@withLock true
-        val owner = session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty()
-        fun active() = owner.isNotBlank() && session.isLoggedIn && session.currentUser.uid == owner && !session.roomCacheClearPending
+        val account = app.avatarProfiles.account()
+        val owner = account?.uid.orEmpty()
+        fun active() = account != null && app.avatarProfiles.isActive(account) && !session.roomCacheClearPending
         val api = if (network && active()) com.locket.app.api.LocketApiClient(
             getToken = { session.idToken.takeIf { active() } },
             getUid = { owner.takeIf { active() } },
@@ -198,7 +203,19 @@ object LocketWidgetUpdater {
                 else -> minOf(minWidth, minHeight)
             }
             val scale = side / 150f
-            val avatarUrl = named?.let { if (it.userUid == owner) session.currentUser.profilePictureUrl.ifBlank { it.userAvatarUrl } else friends[it.userUid]?.avatarUrl.orEmpty().ifBlank { it.userAvatarUrl } }.orEmpty()
+            val avatarSource = if (named != null && account != null) {
+                val fallback = friends[named.userUid]?.avatarUrl ?: named.userAvatarUrl
+                app.avatarProfiles.source(account, named.userUid, fallback)
+            } else AvatarProfiles.Source("")
+            val ownFile = if (account != null && named?.userUid == owner && avatarSource.url.isNotBlank()) {
+                val snapshot = app.ownAvatarStore.snapshot.value
+                if (snapshot == null || snapshot.owner != owner || snapshot.requestedUrl != avatarSource.url ||
+                    snapshot.loading) {
+                    app.ownAvatarStore.refresh(owner, avatarSource.url, cacheOnly = !avatarNetwork,
+                        generation = account.generation)
+                }
+                app.ownAvatarStore.cachedFile(avatarSource.url)
+            } else null
             val countKey = "widget_new_count:$selection"
             val cachedCount = session.readAux(owner, countKey)
                 ?.takeIf { it.substringBefore(':') == checkedAt.toString() }
@@ -239,8 +256,8 @@ object LocketWidgetUpdater {
             // Only skip successful scheduled renders. Explicit UI/configuration updates
             // still render, and missing images are retried on the next refresh.
             val renderKey = "widget_render:$id"
-            val signature = gson.toJson(listOf("v8-widget-target-moment", selection, named?.id, named?.thumbnailUrl, named?.userName,
-                named?.caption, named?.overlaysJson, avatarUrl, newCount, side,
+            val signature = gson.toJson(listOf("v9-widget-avatar", selection, named?.id, named?.thumbnailUrl, named?.userName,
+                named?.caption, named?.overlaysJson, avatarSource.url, ownFile?.name, newCount, side,
                 com.locket.app.ui.screens.AppearancePrefs.frame(context),
                 WidgetFrameRenderer.settings(context),
                 context.resources.displayMetrics.densityDpi, WidgetFrameRenderer.RENDER_VERSION,
@@ -252,8 +269,9 @@ object LocketWidgetUpdater {
                 session.readAux(owner, "widget_friend:$id").orEmpty() == selection &&
                 session.readAux(owner, renderKey) == signature) continue
             // Always bind the manual refresh action, including widgets upgraded from old renders.
-            val (views, complete) = buildViews(context, named, scale, side, avatarUrl, newCount, network, id, owner)
-            if (session.currentUser.uid.takeIf { session.isLoggedIn }.orEmpty() != owner ||
+            val (views, complete) = buildViews(context, named, scale, side, avatarSource, newCount,
+                network, avatarNetwork, id, account)
+            if (app.avatarProfiles.account() != account ||
                 (active() && session.readAux(owner, CHECKED_AT) != checkedAt.toString()) ||
                 session.readAux(owner, "widget_friend:$id").orEmpty() != selection ||
                 id !in manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java))) continue
@@ -274,7 +292,11 @@ object LocketWidgetUpdater {
         success
     }
 
-    private suspend fun buildViews(context: Context, latest: Moment?, scale: Float, width: Int, avatarUrl: String, newCount: Int, network: Boolean, widgetId: Int, owner: String): Pair<RemoteViews, Boolean> {
+    private suspend fun buildViews(
+        context: Context, latest: Moment?, scale: Float, width: Int, avatarSource: AvatarProfiles.Source,
+        newCount: Int, network: Boolean, avatarNetwork: Boolean, widgetId: Int, account: AvatarProfiles.Account?
+    ): Pair<RemoteViews, Boolean> {
+        val owner = account?.uid.orEmpty()
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
         // Keep the photo square inside non-square launcher cells on Android 12+.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -341,13 +363,20 @@ object LocketWidgetUpdater {
         views.setViewVisibility(R.id.widget_image, View.VISIBLE)
         views.setViewVisibility(R.id.widget_empty, View.GONE)
 
-        // Same avatar fallback as Compose, even with no profile URL or a failed download.
-        val realAvatar = loadBitmap(context, avatarUrl, 192, network)
-        val avatar = realAvatar ?: com.locket.app.model.AvatarFallback.bitmap(latest.userName, widget = true)
+        val avatarDp = 32f * scale
+        val density = context.resources.displayMetrics.density
+        val request = if (account != null && avatarSource.url.isNotBlank()) {
+            AvatarImages.request(context, account, latest.userUid, avatarSource,
+                AvatarImages.bucketPx(avatarDp, density), avatarNetwork)
+        } else null
+        val avatarResult = request?.let { context.imageLoader.execute(it) }
+        val realAvatar = AvatarImages.bitmap(avatarResult)
+        val avatar = realAvatar ?: com.locket.app.model.AvatarFallback.bitmap(
+            latest.userName, (avatarDp * density).toInt(), widget = true
+        )
         // A framed photo already has the desired footer spacing. Without the ring,
         // bring the footer closer to the rounded edge without clipping the avatar.
         val inset = (if (frame == 0) 7f else 10f) * scale
-        val avatarDp = 32f * scale
         val gapDp = 6f * scale
         val caption = WidgetCaptionRenderer.render(context, latest,
             (width - 2 * inset - avatarDp - gapDp).coerceAtLeast(1f), scale,
@@ -370,7 +399,9 @@ object LocketWidgetUpdater {
         } else {
             views.setImageViewResource(R.id.widget_image, R.drawable.image_loading_skeleton)
         }
-        return views to (bitmap != null && (avatarUrl.isBlank() || realAvatar != null))
+        val avatarComplete = avatarSource.url.isBlank() ||
+            (realAvatar != null && avatarResult?.request?.data == request?.data)
+        return views to (bitmap != null && avatarComplete)
     }
 
     private fun buildCountBadge(context: Context, count: Int, scale: Float): Bitmap {

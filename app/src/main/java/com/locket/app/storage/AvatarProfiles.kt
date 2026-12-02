@@ -1,0 +1,79 @@
+package com.locket.app.storage
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import org.json.JSONObject
+
+/** Account-scoped profile metadata. Coil owns all cached friend image bytes. */
+internal class AvatarProfiles(private val session: SessionManager) {
+    data class Account(val uid: String, val generation: Long)
+    data class Source(val url: String, val previous: String = "")
+    private data class Entry(val url: String?, val good: String, val checkedAt: Long)
+    private val entries = mutableMapOf<Pair<Account, String>, Entry>()
+    private val revision = MutableStateFlow(0L)
+
+    fun account(): Account? = synchronized(session) {
+        session.currentUser.uid.takeIf { it.isNotBlank() && session.isLoggedIn }
+            ?.let { Account(it, session.avatarGeneration) }
+    }
+
+    fun isActive(account: Account): Boolean = account() == account
+
+    private fun entry(account: Account, uid: String): Entry? =
+        entries[account to uid] ?: session.readAux(account.uid, "avatar:$uid")?.let { raw ->
+            runCatching {
+                val json = JSONObject(raw)
+                Entry(json.optString("url").takeUnless { json.isNull("url") },
+                    json.optString("good"), json.optLong("checkedAt"))
+            }.getOrNull()?.also { entries[account to uid] = it }
+        }
+
+    fun source(account: Account, uid: String, fallback: String): Source = synchronized(session) {
+        if (!isActive(account)) return@synchronized Source("")
+        if (uid == account.uid) return@synchronized Source(session.currentUser.profilePictureUrl)
+        val known = if (uid.isBlank()) null else entry(account, uid)
+        val url = known?.url ?: fallback
+        Source(url, known?.good.orEmpty().takeIf { url.isNotBlank() && it != url }.orEmpty())
+    }
+
+    fun observe(account: Account, uid: String, fallback: String) =
+        revision.map { source(account, uid, fallback) }.distinctUntilChanged()
+
+    fun isFresh(account: Account, uid: String): Boolean = synchronized(session) {
+        isActive(account) && entry(account, uid)?.let {
+            System.currentTimeMillis() - it.checkedAt in 0 until 5 * 60_000L
+        } == true
+    }
+
+    /** A present empty/null field is a deletion. An omitted field is unknown. */
+    fun record(account: Account, uid: String, url: String, startedAt: Long) = synchronized(session) {
+        if (!isActive(account) || uid.isBlank() || uid == account.uid) return@synchronized
+        val old = entry(account, uid)
+        if (old != null && old.checkedAt > startedAt) return@synchronized
+        val good = if (url.isBlank()) "" else old?.good.orEmpty()
+        save(account, uid, Entry(url, good, startedAt))
+        if (old?.url != url || old.good != good) revision.value++
+    }
+
+    fun confirm(account: Account, uid: String, url: String) = synchronized(session) {
+        if (!isActive(account) || uid.isBlank() || uid == account.uid) return@synchronized
+        val old = entry(account, uid)
+        if (old?.good == url || (old?.url != null && old.url != url)) return@synchronized
+        save(account, uid, Entry(old?.url, url, old?.checkedAt ?: 0))
+    }
+
+    fun onLogout() = synchronized(session) {
+        entries.clear()
+        revision.value++
+    }
+
+    private fun save(account: Account, uid: String, entry: Entry) {
+        entries[account to uid] = entry
+        session.writeAux(account.uid, "avatar:$uid", JSONObject().apply {
+            put("url", entry.url ?: JSONObject.NULL)
+            put("good", entry.good)
+            put("checkedAt", entry.checkedAt)
+        }.toString())
+    }
+}

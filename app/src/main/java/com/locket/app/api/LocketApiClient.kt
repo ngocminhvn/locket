@@ -17,6 +17,7 @@ import com.locket.app.model.User
 import com.locket.app.model.parseBirthday
 import com.locket.app.model.decodeBirthday
 import com.locket.app.rust.RustLocketCore
+import com.locket.app.storage.AvatarProfiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.async
@@ -90,6 +91,30 @@ class LocketApiClient(
     private data class CachedName(val value: Pair<String, String>, val expiresAt: Long, val username: String? = null)
     private val nameCache = java.util.concurrent.ConcurrentHashMap<String, CachedName>()
     private val nameResolveLock = kotlinx.coroutines.sync.Mutex()
+    private val avatarProfiles get() = com.locket.app.LocketApplication.instance.avatarProfiles
+
+    private fun profileAvatar(profile: JsonObject?, firestore: Boolean = false): String? {
+        val field = profile?.get("profile_picture_url") ?: return null
+        val value = if (firestore && field.isJsonObject) {
+            val typed = field.asJsonObject
+            if (typed.has("nullValue")) return ""
+            typed.get("stringValue") ?: return null
+        } else field
+        return when {
+            value.isJsonNull -> ""
+            value.isJsonPrimitive && value.asJsonPrimitive.isString -> value.asString
+            else -> null
+        }
+    }
+
+    private fun observeAvatar(
+        account: AvatarProfiles.Account?, uid: String, profile: JsonObject, startedAt: Long,
+        firestore: Boolean = false
+    ) {
+        if (account == null) return
+        val url = profileAvatar(profile, firestore) ?: return
+        avatarProfiles.record(account, uid, url, startedAt)
+    }
     private fun nameKey(uid: String) = "${getUid().orEmpty()}:$uid"
     private fun nameNow() = System.currentTimeMillis()
     private fun storedName(uid: String): CachedName? {
@@ -123,7 +148,6 @@ class LocketApiClient(
         }
     }
     fun clearUserNameCache() = nameCache.clear()
-    fun staleUserNames(uids: List<String>): List<String> = uids.distinct().filter { cachedName(it)?.expiresAt?.let { expiry -> expiry > nameNow() } != true }
     private fun cachedUserNames(uids: List<String>): Map<String, Pair<String, String>> =
         uids.distinct().mapNotNull { uid -> cachedName(uid)?.value?.let { uid to it } }.toMap()
 
@@ -338,6 +362,10 @@ class LocketApiClient(
         if (token.isNullOrBlank()) {
             return@withContext Result.failure(Exception("Chưa đăng nhập"))
         }
+        val avatarAccount = avatarProfiles.account()?.takeIf { it.uid == getUid() }
+        val previousOwnAvatar = if (avatarAccount?.uid == userUid)
+            avatarProfiles.source(avatarAccount, userUid, "").url else ""
+        val startedAt = nameNow()
 
         try {
             // First try callable fetchUserV2
@@ -355,11 +383,12 @@ class LocketApiClient(
                 val firstName = optString(u, "first_name")
                 val lastName = optString(u, "last_name")
                 val displayName = "$firstName $lastName".trim().ifBlank { firstName }
+                observeAvatar(avatarAccount, userUid, u, startedAt)
                 val user = User(
                     uid = userUid,
                     username = optString(u, "username"),
                     displayName = displayName,
-                    profilePictureUrl = optString(u, "profile_picture_url"),
+                    profilePictureUrl = profileAvatar(u) ?: previousOwnAvatar,
                     badge = optString(u, "badge").ifBlank { "gold" },
                     birthdayMdd = parseBirthday(u, requireShared = false)
                 )
@@ -378,6 +407,7 @@ class LocketApiClient(
             if (response.isSuccessful) {
                 val doc = gson.fromJson(response.body?.string(), JsonObject::class.java)
                 val fields = doc.getAsJsonObject("fields")
+                if (fields != null) observeAvatar(avatarAccount, userUid, fields, startedAt, firestore = true)
                 val firstName = extractString(fields, "first_name")
                 val lastName = extractString(fields, "last_name")
                 val displayName = "$firstName $lastName".trim().ifBlank { firstName }
@@ -386,7 +416,7 @@ class LocketApiClient(
                     username = extractString(fields, "username"),
                     displayName = displayName,
                     email = extractString(fields, "email"),
-                    profilePictureUrl = extractString(fields, "profile_picture_url"),
+                    profilePictureUrl = profileAvatar(fields, firestore = true) ?: previousOwnAvatar,
                     badge = extractString(fields, "badge").ifBlank { "gold" }
                 )
                 Result.success(user)
@@ -860,12 +890,15 @@ class LocketApiClient(
                 return@withContext Result.success(emptyList())
             }
 
+            val avatarAccount = avatarProfiles.account()?.takeIf { it.uid == userUid }
             val cachedByUid = cached.associateBy { it.uid }
+            val freshNames = friendUids.toSet().filterTo(mutableSetOf()) { uid ->
+                val name = cachedByUid[uid]?.displayName
+                !name.isNullOrBlank() && name != uid &&
+                    cachedName(uid)?.expiresAt?.let { expiry -> expiry > nameNow() } == true
+            }
             val reusable = friendUids.mapNotNull { uid ->
-                cachedByUid[uid]?.takeIf {
-                    it.displayName.isNotBlank() && it.displayName != uid &&
-                        cachedName(uid)?.expiresAt?.let { expiry -> expiry > nameNow() } == true
-                }
+                cachedByUid[uid]?.takeIf { uid in freshNames && avatarAccount?.let { avatarProfiles.isFresh(it, uid) } == true }
             }
             val friendsList = reusable.toMutableList()
             val reusedIds = reusable.map { it.uid }.toSet()
@@ -879,6 +912,7 @@ class LocketApiClient(
                         add("user_uids", gson.toJsonTree(batch))
                     })
                 }
+                val startedAt = nameNow()
                 val usersResp = callEndpoint("fetchUsers", payload)
                 val dataElem = usersResp?.get("data")
                 val batchArr = when {
@@ -887,7 +921,14 @@ class LocketApiClient(
                     dataElem?.isJsonObject == true && dataElem.asJsonObject.has("data") -> dataElem.asJsonObject.getAsJsonArray("data")
                     else -> null
                 }
-                if (batchArr != null) allUsers.addAll(batchArr)
+                batchArr?.forEach { element ->
+                    val profile = element.asJsonObject
+                    val uid = optString(profile, "uid")
+                    if (uid in batch) {
+                        observeAvatar(avatarAccount, uid, profile, startedAt)
+                        allUsers.add(element)
+                    }
+                }
             }
             val dataArr: JsonArray? = if (allUsers.isNotEmpty()) {
                 JsonArray().apply { allUsers.forEach { add(it) } }
@@ -900,7 +941,7 @@ class LocketApiClient(
                     val fFirst = if (u.has("first_name") && !u.get("first_name").isJsonNull) u.get("first_name").asString.trim() else ""
                     val fLast = if (u.has("last_name") && !u.get("last_name").isJsonNull) u.get("last_name").asString.trim() else ""
                     val uName = if (u.has("username") && !u.get("username").isJsonNull) u.get("username").asString.trim() else ""
-                    val avatar = if (u.has("profile_picture_url") && !u.get("profile_picture_url").isJsonNull) u.get("profile_picture_url").asString else ""
+                    val avatar = profileAvatar(u).orEmpty()
 
                     val fDisplayName = when {
                         fFirst.isNotEmpty() && fLast.isNotEmpty() -> "$fFirst $fLast"
@@ -926,20 +967,23 @@ class LocketApiClient(
 
             // 2. For any friend not returned by fetchUsers, fetch document users/{uid} individually
             val missingUids = friendUids.filter { uid -> friendsList.none { it.uid == uid } }
-            if (getUid() == userUid) seedUserNames(friendsList.filterNot { it.uid in reusedIds }, fresh = true)
+            if (getUid() == userUid) seedUserNames(friendsList.filterNot { it.uid in freshNames }, fresh = true)
             val fallback = kotlinx.coroutines.coroutineScope {
                 missingUids.chunked(4).flatMap { batch ->
                     batch.map { uid -> async { uid to fetchUserProfileFromDoc(uid) } }.map { it.await() }
                 }
             }
-            if (getUid() == userUid) seedUserNames(fallback.mapNotNull { it.second }, fresh = true)
+            if (getUid() == userUid) seedUserNames(fallback.mapNotNull { it.second }.filterNot { it.uid in freshNames }, fresh = true)
             friendsList.addAll(fallback.map { (uid, friend) -> friend ?: cachedByUid[uid] ?: Friend(uid, uid, uid) })
             Result.success(friendsList.map { friend ->
                 val previous = cachedByUid[friend.uid]
-                if (previous != null && (friend.displayName.isBlank() || friend.displayName == friend.uid))
-                    friend.copy(displayName = previous.displayName, username = previous.username,
-                        avatarUrl = previous.avatarUrl.ifBlank { friend.avatarUrl })
+                val named = if (previous != null &&
+                    (friend.uid in freshNames || friend.displayName.isBlank() || friend.displayName == friend.uid))
+                    friend.copy(displayName = previous.displayName, username = previous.username)
                 else friend
+                named.copy(avatarUrl = avatarAccount?.let {
+                    avatarProfiles.source(it, friend.uid, named.avatarUrl.ifBlank { previous?.avatarUrl.orEmpty() }).url
+                } ?: named.avatarUrl)
             })
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) {
@@ -955,16 +999,25 @@ class LocketApiClient(
     suspend fun resolveUserNames(uids: List<String>): Map<String, Pair<String, String>> =
         resolveUserNames(uids, needsUsername = false)
 
-    private suspend fun resolveUserNames(uids: List<String>, needsUsername: Boolean): Map<String, Pair<String, String>> = withContext(Dispatchers.IO) {
+    internal suspend fun refreshFriendAvatars(uids: List<String>, force: Boolean = false): Map<String, Pair<String, String>> =
+        resolveUserNames(uids, needsUsername = false, refreshAvatars = true, forceAvatars = force)
+
+    private suspend fun resolveUserNames(
+        uids: List<String>, needsUsername: Boolean, refreshAvatars: Boolean = false, forceAvatars: Boolean = false
+    ): Map<String, Pair<String, String>> = withContext(Dispatchers.IO) {
         val distinct = uids.filter { it.isNotBlank() }.distinct()
         if (distinct.isEmpty()) return@withContext emptyMap()
         nameResolveLock.withLock {
         val account = getUid()
+        val avatarAccount = avatarProfiles.account()?.takeIf { it.uid == account }
         val result = cachedUserNames(distinct).toMutableMap()
         fun needsProfile(uid: String): Boolean = cachedName(uid)?.let {
             it.expiresAt <= nameNow() || (needsUsername && it.username == null)
         } ?: true
-        val missing = distinct.filter(::needsProfile)
+        val missing = distinct.filter { uid ->
+            needsProfile(uid) || refreshAvatars && avatarAccount != null &&
+                (forceAvatars || !avatarProfiles.isFresh(avatarAccount, uid))
+        }
         // fetchUsers chi nhan toi da 20 uid/call (21+ server tra "Malformed request", da verify live)
         // -> chia nho moi batch 10 uid cho an toan.
         for (batch in missing.chunked(20)) {
@@ -974,6 +1027,7 @@ class LocketApiClient(
                         add("user_uids", gson.toJsonTree(batch))
                     })
                 }
+                val startedAt = nameNow()
                 val resp = callEndpoint("fetchUsers", payload)
                 val dataElem = resp?.get("data")
                 val dataArr = when {
@@ -986,10 +1040,11 @@ class LocketApiClient(
                     for (uElem in dataArr) {
                         val u = uElem.asJsonObject
                         val uid = u.get("uid")?.asString ?: continue
+                        if (uid !in batch) continue
+                        observeAvatar(avatarAccount, uid, u, startedAt)
                         val first = u.get("first_name")?.takeIf { !it.isJsonNull }?.asString?.trim() ?: ""
                         val last = u.get("last_name")?.takeIf { !it.isJsonNull }?.asString?.trim() ?: ""
                         val username = u.get("username")?.takeIf { !it.isJsonNull }?.asString?.trim() ?: ""
-                        val avatar = u.get("profile_picture_url")?.takeIf { !it.isJsonNull }?.asString ?: ""
                         val displayName = when {
                             first.isNotEmpty() && last.isNotEmpty() -> "$first $last"
                             first.isNotEmpty() -> first
@@ -998,8 +1053,9 @@ class LocketApiClient(
                             else -> uid
                         }
                         if (getUid() != account) return@withLock emptyMap<String, Pair<String, String>>()
-                        if (displayName != uid) {
-                            val pair = displayName to avatar
+                        if (displayName != uid && needsProfile(uid)) {
+                            val fallbackAvatar = profileAvatar(u) ?: result[uid]?.second.orEmpty()
+                            val pair = displayName to (avatarAccount?.let { avatarProfiles.source(it, uid, fallbackAvatar).url } ?: fallbackAvatar)
                             result[uid] = pair
                             cacheName(uid, pair, account, username)
                         }
@@ -1010,15 +1066,21 @@ class LocketApiClient(
                 // Keep known cached names if refresh fails.
             }
         }
-        val unresolved = missing.filter(::needsProfile)
+        val unresolved = missing.filter { uid ->
+            needsProfile(uid) || refreshAvatars && avatarAccount != null && !avatarProfiles.isFresh(avatarAccount, uid)
+        }
         val fallback = kotlinx.coroutines.coroutineScope {
             unresolved.chunked(4).flatMap { batch -> batch.map { uid -> async { fetchUserProfileFromDoc(uid) } }.mapNotNull { it.await() } }
         }
         if (getUid() != account) return@withLock emptyMap<String, Pair<String, String>>()
-        fallback.filter { it.displayName != it.uid && it.displayName.isNotBlank() }.forEach { friend ->
+        fallback.filter { needsProfile(it.uid) && it.displayName != it.uid && it.displayName.isNotBlank() }.forEach { friend ->
             val pair = friend.displayName to friend.avatarUrl
             result[friend.uid] = pair
             cacheName(friend.uid, pair, account, friend.username)
+        }
+        if (avatarAccount != null) {
+            if (!avatarProfiles.isActive(avatarAccount)) return@withLock emptyMap<String, Pair<String, String>>()
+            result.replaceAll { uid, pair -> pair.first to avatarProfiles.source(avatarAccount, uid, pair.second).url }
         }
         result
         }
@@ -1035,8 +1097,10 @@ class LocketApiClient(
      */
     private suspend fun fetchUserProfileFromDoc(uid: String): Friend? {
         if (uid.isBlank()) return null
+        val account = avatarProfiles.account()?.takeIf { it.uid == getUid() }
         val token = getToken()
         if (token.isNullOrBlank()) return null
+        val startedAt = nameNow()
         return try {
             val url = "$FIRESTORE_BASE_URL/users/$uid"
             val req = Request.Builder()
@@ -1048,10 +1112,11 @@ class LocketApiClient(
             if (!resp.isSuccessful) return null
             val doc = gson.fromJson(resp.body?.string(), JsonObject::class.java)
             val fields = doc.getAsJsonObject("fields") ?: return null
+            observeAvatar(account, uid, fields, startedAt, firestore = true)
             val first = extractString(fields, "first_name").trim()
             val last = extractString(fields, "last_name").trim()
             val username = extractString(fields, "username").trim()
-            val avatar = extractString(fields, "profile_picture_url")
+            val avatar = profileAvatar(fields, firestore = true).orEmpty()
             val displayName = when {
                 first.isNotEmpty() && last.isNotEmpty() -> "$first $last"
                 first.isNotEmpty() -> first
@@ -1066,7 +1131,9 @@ class LocketApiClient(
                 displayName = displayName.ifBlank { username.ifBlank { uid } },
                 avatarUrl = avatar
             )
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
             null
         }
     }

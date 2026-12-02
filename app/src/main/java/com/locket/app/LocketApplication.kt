@@ -18,6 +18,9 @@ class LocketApplication : Application(), ImageLoaderFactory {
     internal lateinit var ownAvatarStore: com.locket.app.storage.OwnAvatarStore
         private set
 
+    internal lateinit var avatarProfiles: com.locket.app.storage.AvatarProfiles
+        private set
+
     lateinit var database: LocketDatabase
         private set
 
@@ -34,6 +37,7 @@ class LocketApplication : Application(), ImageLoaderFactory {
             android.app.NotificationChannel("high-priority", "Thông báo Locket", android.app.NotificationManager.IMPORTANCE_HIGH)
         )
         sessionManager = SessionManager(this)
+        avatarProfiles = com.locket.app.storage.AvatarProfiles(sessionManager)
         ownAvatarStore = com.locket.app.storage.OwnAvatarStore(this, sessionManager)
         database = Room.databaseBuilder(this, LocketDatabase::class.java, "locket_cache.db")
             // DB moi lap lan dau (version 1); xoa + tao lai neu schema doi
@@ -78,6 +82,7 @@ class LocketApplication : Application(), ImageLoaderFactory {
      */
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
+            .components { add(com.locket.app.storage.AvatarImages.SingleFlight(avatarProfiles)) }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("coil"))

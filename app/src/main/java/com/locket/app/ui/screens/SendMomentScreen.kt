@@ -635,7 +635,7 @@ internal fun rememberMomentReviewSlots(
                     }
                 }
                 if (!streakRecovery && selfUid.isNotBlank()) item(key = "self-recipient") {
-                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth, avatarName = selfAvatarName) {
+                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth, avatarName = selfAvatarName, uid = selfUid) {
                         sendAll = false
                         selfOnly = true
                         selectedGroupId = null
@@ -656,7 +656,7 @@ internal fun rememberMomentReviewSlots(
                 }
                 items(if (streakRecovery) emptyList() else recipientFriends, key = { it.uid }) { friend ->
                     RecipientAvatar(friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } },
-                        friend.avatarUrl, !sendAll && !selfOnly && friend.uid in selected, false, !isPosting, itemWidth) {
+                        friend.avatarUrl, !sendAll && !selfOnly && friend.uid in selected, false, !isPosting, itemWidth, uid = friend.uid) {
                         if (sendAll || selfOnly || selectedGroupId != null) {
                             sendAll = false
                             selfOnly = false
@@ -905,7 +905,7 @@ private fun ReviewRatingSelector(rating: Float, enabled: Boolean, onRatingChange
 @Composable
 private fun RecipientAvatar(
     name: String, avatar: String, selected: Boolean, all: Boolean, enabled: Boolean,
-    itemWidth: androidx.compose.ui.unit.Dp, avatarName: String = name,
+    itemWidth: androidx.compose.ui.unit.Dp, avatarName: String = name, uid: String = "",
     groupContent: (@Composable () -> Unit)? = null, onClick: () -> Unit
 ) {
     val shortName = if (all || groupContent != null) name else name.trim().substringBefore(' ')
@@ -920,7 +920,7 @@ private fun RecipientAvatar(
                 .padding(if (selected) 4.dp else 3.dp)
                 .clip(CircleShape).background(Color.White.copy(alpha = if (selected) 0.25f else 0.12f)), contentAlignment = Alignment.Center) {
                 if (groupContent != null) groupContent()
-                else if (!all) AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = avatarName)
+                else if (!all) AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = avatarName, uid = uid)
                 else Icon(Icons.Default.People, null, tint = Color.White,
                     modifier = Modifier.size(if (selected) 18.dp else 16.dp))
             }

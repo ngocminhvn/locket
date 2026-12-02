@@ -28,7 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.layout.ContentScale
+import com.locket.app.storage.AvatarImages
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.LocketBackButton
 import com.locket.app.model.Friend
@@ -102,7 +102,7 @@ fun FriendsScreen(
         }
     }
     val friendsListState = rememberLazyListState()
-    val avatarPx = with(LocalDensity.current) { 48.dp.roundToPx().coerceAtLeast(1) }
+    val avatarPx = with(LocalDensity.current) { AvatarImages.bucketPx(48f, density) }
     val friendIndexes = remember(filteredFriends) {
         filteredFriends.mapIndexed { index, friend -> "friend:${friend.uid}" to index }.toMap()
     }
@@ -111,7 +111,7 @@ fun FriendsScreen(
             friendsListState.layoutInfo.visibleItemsInfo.mapNotNull { friendIndexes[it.key as? String] }.lastOrNull()
         }.collectLatest { last ->
             if (last != null) viewModel.prefetchVisibleAvatars(
-                filteredFriends.drop(last + 1).take(4).map { it.avatarUrl }, avatarPx
+                filteredFriends.drop(last + 1).take(4), avatarPx
             )
         }
     }
@@ -204,7 +204,7 @@ fun FriendsScreen(
                                     .background(LocketAvatarBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                AvatarAsyncImage(sUser.profilePictureUrl, null, Modifier.fillMaxSize(), name = sUser.displayName.ifBlank { sUser.username })
+                                AvatarAsyncImage(sUser.profilePictureUrl, null, Modifier.fillMaxSize(), name = sUser.displayName.ifBlank { sUser.username }, uid = sUser.uid)
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -369,7 +369,7 @@ fun FriendsScreen(
                                 .background(LocketAvatarBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), name = request.displayName.ifBlank { request.username })
+                            AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), name = request.displayName.ifBlank { request.username }, uid = request.uid)
                         }
 
                         Spacer(modifier = Modifier.width(14.dp))
@@ -452,8 +452,10 @@ fun FriendsScreen(
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center) {
-                        if (request.avatarUrl.isBlank()) Icon(Icons.Default.Person, null, tint = Color.White)
-                        else AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(),
+                            name = request.displayName.ifBlank { request.username }, uid = request.uid) {
+                            Icon(Icons.Default.Person, null, tint = Color.White)
+                        }
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(request.displayName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -512,7 +514,7 @@ fun FriendsScreen(
                                 .border(2.dp, LocketYellow, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            AvatarAsyncImage(rec.avatarUrl, null, Modifier.fillMaxSize(), name = rec.displayName.ifBlank { rec.username })
+                            AvatarAsyncImage(rec.avatarUrl, null, Modifier.fillMaxSize(), name = rec.displayName.ifBlank { rec.username }, uid = rec.uid)
                         }
 
                         Spacer(modifier = Modifier.width(14.dp))
@@ -613,7 +615,7 @@ fun FriendsScreen(
                                 .border(2.dp, LocketYellow, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username })
+                            AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid)
                         }
                         Box(
                             modifier = Modifier

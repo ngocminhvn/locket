@@ -617,7 +617,7 @@ internal fun GroupsBrowseDialog(
                                                 model = senderFriend?.avatarUrl.orEmpty(),
                                                 contentDescription = null,
                                                 modifier = Modifier.fillMaxSize(),
-                                                name = senderName
+                                                name = senderName, uid = senderUid.orEmpty()
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(8.dp))
@@ -916,6 +916,7 @@ internal fun GroupsBrowseDialog(
                     GroupInfoMemberRow(
                         name = name(uid),
                         avatarUrl = memberAvatar,
+                        uid = uid,
                         onMoreClick = { memberMenuUid = uid }
                     )
                 }
@@ -1257,7 +1258,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                             val uid = post.string("user").orEmpty()
                             val friend = names[uid]
                             val name = if (uid == owner) "Bạn" else friend?.displayName?.ifBlank { friend.username }.orEmpty().ifBlank { "Bạn bè" }
-                            RollcallFloatingCard(post, name, friend?.avatarUrl.orEmpty())
+                            RollcallFloatingCard(post, name, friend?.avatarUrl.orEmpty(), uid)
                         }
                     }
                 }
@@ -1267,7 +1268,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
 }
 
 @Composable
-private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: String) {
+private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: String, uid: String) {
     val photos = remember(post) {
         post.rows("items").mapNotNull { item ->
             sequenceOf("main_url", "mainUrl", "thumbnail_url", "thumbnailUrl")
@@ -1321,7 +1322,7 @@ private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: Stri
             modifier = Modifier.padding(12.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(LocketAvatarBg)) {
-                AvatarAsyncImage(avatarUrl, null, Modifier.fillMaxSize(), name = name)
+                AvatarAsyncImage(avatarUrl, null, Modifier.fillMaxSize(), name = name, uid = uid)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {

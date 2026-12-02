@@ -1,9 +1,9 @@
 package com.locket.app.ui.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.nativeCanvas
 import com.locket.app.model.AvatarFallback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -22,6 +24,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.locket.app.storage.AvatarImages
+import com.locket.app.storage.AvatarProfiles
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import com.locket.app.LocketApplication
@@ -94,22 +101,59 @@ internal fun SkeletonAsyncImage(
     )
 }
 
-/** Keep the real image and existing cache policy; show initials underneath until available. */
+/** The caller keeps its existing layout and chooses the large bucket for avatars above 64 dp. */
 @Composable
 internal fun AvatarAsyncImage(
     model: String,
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    name: String = contentDescription.orEmpty()
+    name: String = contentDescription.orEmpty(),
+    uid: String,
+    displayDp: Float = 64f,
+    emptyAvatar: (@Composable () -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val app = context.applicationContext as LocketApplication
+    val profiles = app.avatarProfiles
+    val account = profiles.account()
+    val source = if (account != null) key(account, uid, model) {
+        val updates = remember(account, uid, model) { profiles.observe(account, uid, model) }
+        val current by updates.collectAsState(remember(account, uid, model) { profiles.source(account, uid, model) })
+        current
+    } else AvatarProfiles.Source("")
+    if (source.url.isBlank() && emptyAvatar != null) {
+        Box(modifier, contentAlignment = Alignment.Center) { emptyAvatar() }
+        return
+    }
+    val ownSnapshot = if (uid.isNotBlank() && uid == account?.uid) {
+        val current by app.ownAvatarStore.snapshot.collectAsState()
+        current
+    } else null
+    val sizePx = AvatarImages.bucketPx(displayDp, LocalDensity.current.density)
+    val request = remember(context, account, uid, source, ownSnapshot, sizePx) {
+        account?.takeIf { source.url.isNotBlank() }?.let {
+            AvatarImages.request(context, it, uid, source, sizePx)
+        }
+    }
     val initials = remember(name) { AvatarFallback.initials(name) }
-    val fallback = remember(initials) { AvatarFallback.bitmap(name, 128).asImageBitmap() }
-    Box(modifier) {
-        Image(fallback, contentDescription, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        if (model.isNotBlank()) {
-            SkeletonAsyncImage(model, contentDescription, Modifier.fillMaxSize(),
-                contentScale = contentScale, showSkeleton = false)
+    val fallback = remember(initials) { AvatarFallback.Drawing(initials) }
+    Box(modifier.semantics {
+        if (contentDescription != null) this.contentDescription = contentDescription
+    }.drawBehind {
+        val side = minOf(size.width, size.height)
+        if (side > 0f) {
+            val canvas = drawContext.canvas.nativeCanvas
+            val save = canvas.save()
+            canvas.translate((size.width - side) / 2f, (size.height - side) / 2f)
+            fallback.draw(canvas, side)
+            canvas.restoreToCount(save)
+        }
+    }) {
+        if (request != null) {
+            key(account, uid, source.url) {
+                AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = contentScale)
+            }
         }
     }
 }

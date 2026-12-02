@@ -90,7 +90,7 @@ internal fun GroupAvatar(
                                 .size(side * 0.62f)
                                 .align(Alignment.Center)
                                 .clip(CircleShape),
-                            name = displayName
+                            name = displayName, uid = uid, displayDp = (side * 0.62f).value
                         )
                     }
                     else -> {
@@ -109,7 +109,7 @@ internal fun GroupAvatar(
                                 .padding(start = inset, top = inset)
                                 .size(subSize)
                                 .clip(CircleShape),
-                            name = firstName
+                            name = firstName, uid = displayUids[0], displayDp = subSize.value
                         )
                         AvatarAsyncImage(
                             model = secondFriend?.avatarUrl.orEmpty(),
@@ -120,7 +120,7 @@ internal fun GroupAvatar(
                                 .size(subSize)
                                 .border(1.5.dp, containerColor, CircleShape)
                                 .clip(CircleShape),
-                            name = secondName
+                            name = secondName, uid = displayUids[1], displayDp = subSize.value
                         )
                     }
                 }
@@ -206,6 +206,7 @@ internal fun LocketSearchField(
 internal fun GroupMemberGridItem(
     name: String,
     avatarUrl: String,
+    uid: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -234,7 +235,7 @@ internal fun GroupMemberGridItem(
                 model = avatarUrl,
                 contentDescription = null,
                 modifier = avatarModifier,
-                name = name
+                name = name, uid = uid, displayDp = 88f
             )
             if (selected && !ringOnly) {
                 Box(
@@ -371,6 +372,7 @@ internal fun GroupMemberPickerSheet(
                             GroupMemberGridItem(
                                 name = displayName,
                                 avatarUrl = friend.avatarUrl,
+                                uid = friend.uid,
                                 selected = friend.uid in selectedUids,
                                 onClick = { onToggleFriend(friend) },
                                 ringOnly = composeChatStyle
@@ -416,6 +418,7 @@ internal fun GroupMemberPickerSheet(
 internal fun GroupInfoMemberRow(
     name: String,
     avatarUrl: String,
+    uid: String,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -438,7 +441,7 @@ internal fun GroupInfoMemberRow(
                 model = avatarUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                name = name
+                name = name, uid = uid
             )
         }
         Text(
