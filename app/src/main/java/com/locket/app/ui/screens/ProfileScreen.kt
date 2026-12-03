@@ -163,7 +163,7 @@ fun ProfileScreen(
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize().clip(CircleShape)
-                            .background(LocketBlack).border(3.dp, if (goldBadgeActive) LocketYellow else Color.Transparent, CircleShape)
+                            .background(LocketBlack).border(3.dp, if (goldBadgeActive) LocketYellow else LocketAvatarBg, CircleShape)
                             .padding(7.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
