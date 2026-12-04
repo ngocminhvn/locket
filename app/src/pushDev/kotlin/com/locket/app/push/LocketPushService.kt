@@ -24,8 +24,14 @@ class LocketPushService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val app = application as LocketApplication
         val session = app.sessionManager
-        if (!session.isLoggedIn || session.currentUser.uid.isBlank()) return
-        if (PushBridge.loggingOut) return
+        if (!session.isLoggedIn || session.currentUser.uid.isBlank()) {
+            Log.i(PushBridge.TAG, "FCM ignored: no active session")
+            return
+        }
+        if (PushBridge.loggingOut) {
+            Log.i(PushBridge.TAG, "FCM ignored: logout in progress")
+            return
+        }
         val data = message.data
         val type = data["type"]
         val route = PushRoute.parse(type, data["conversationId"], data["moment"], data["groupId"])

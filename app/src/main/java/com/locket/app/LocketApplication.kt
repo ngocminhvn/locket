@@ -124,12 +124,21 @@ class LocketApplication : Application(), ImageLoaderFactory {
         text: String?,
         openConversation: Boolean = true
     ) {
-        if (conversationId.isBlank() || !sessionManager.isLoggedIn) return
+        if (conversationId.isBlank() || !sessionManager.isLoggedIn) {
+            android.util.Log.i("LocketPush", "Chat notification skipped: no active session")
+            return
+        }
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            android.util.Log.i("LocketPush", "Chat notification skipped: POST_NOTIFICATIONS denied")
+            return
+        }
         val manager = getSystemService(android.app.NotificationManager::class.java) ?: return
-        if (!manager.areNotificationsEnabled()) return
+        if (!manager.areNotificationsEnabled()) {
+            android.util.Log.i("LocketPush", "Chat notification skipped: notifications disabled")
+            return
+        }
         val launch = android.content.Intent(this, MainActivity::class.java)
             .putExtra("open_chat", true)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -153,8 +162,10 @@ class LocketApplication : Application(), ImageLoaderFactory {
             .build()
         try {
             manager.notify("chat:" + conversationId, 1, notification)
+            android.util.Log.i("LocketPush", "Chat notification posted")
         } catch (_: SecurityException) {
             // Permission may have been revoked since the check.
+            android.util.Log.w("LocketPush", "Chat notification blocked by permission")
         }
     }
 
