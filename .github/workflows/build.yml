@@ -42,30 +42,20 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Configure FCM (Release and Dev)
-        env:
-          LOCKET_FCM_CONFIG: ${{ secrets.LOCKET_FCM_CONFIG }}
-          LOCKET_NATIVE_FCM_CONFIG: ${{ secrets.LOCKET_NATIVE_FCM_CONFIG }}
+      - name: Validate committed FCM configuration
         run: |
-          if [[ "$LOCKET_FCM_DIAGNOSTIC" == true && -n "$LOCKET_NATIVE_FCM_CONFIG" ]]; then
-            umask 077
-            printf '%s' "$LOCKET_NATIVE_FCM_CONFIG" > app/google-services.json
-            python3 -c 'import json; d=json.load(open("app/google-services.json")); assert d["project_info"]["project_id"] == "locket-4252a" and str(d["project_info"]["project_number"]) == "641029076083", "Expected authorized Locket project"; assert any(c["client_info"]["android_client_info"]["package_name"] == "com.locket.app" for c in d["client"]), "Expected an authorized configuration for com.locket.app"'
-            echo "Native-project diagnostic configuration supplied."
-          elif [[ -n "$LOCKET_FCM_CONFIG" ]]; then
-            if [[ "$LOCKET_FCM_DIAGNOSTIC" == true ]]; then
-              echo "::warning::Native-project config unavailable; diagnostic will use the existing private-project baseline."
-            fi
-            umask 077
-            printf '%s' "$LOCKET_FCM_CONFIG" > app/google-services.json
-            python3 -c 'import json; d=json.load(open("app/google-services.json")); assert any(c["client_info"]["android_client_info"]["package_name"] == "com.locket.app" for c in d["client"]), "Firebase config has no com.locket.app client"'
-            echo "Firebase configuration supplied for $LOCKET_CHANNEL."
-          elif [[ "$LOCKET_CHANNEL" == release && "${{ inputs.verify_only }}" != true ]]; then
-            echo "::error::Release FCM requires the LOCKET_FCM_CONFIG repository secret."
-            exit 1
-          else
-            echo "FCM disabled: no Firebase configuration supplied."
-          fi
+          set -euo pipefail
+          test -s app/google-services.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open("app/google-services.json"))
+          info = d["project_info"]
+          assert info["project_id"] == "locket-4252a", info.get("project_id")
+          assert str(info["project_number"]) == "641029076083", info.get("project_number")
+          assert any(c["client_info"]["android_client_info"]["package_name"] == "com.locket.Locket"
+                     for c in d["client"]), "Firebase config has no com.locket.Locket client"
+          print("Committed locket-4252a configuration for com.locket.Locket validated.")
+          PY
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -123,10 +113,14 @@ jobs:
           grep -Fx 'assets/dexopt/baseline.prof' <<< "$entries"
           echo "Unpublished release APK size: $(stat -c %s "$apk") bytes" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build, sign, verify and package APK
+      - name: Build, patch signature, sign, verify and package APK
         if: ${{ !inputs.verify_only }}
         env:
           LOCKET_DEBUG_KEYSTORE_B64: ${{ secrets.LOCKET_DEBUG_KEYSTORE_B64 }}
+          # Optional original signed APK for SignatureKiller's native hook. Without
+          # it the target APK is embedded and only the Java certificate is spoofed,
+          # which is what Firebase Installations reads.
+          LOCKET_ORIGIN_APK_URL: ${{ secrets.LOCKET_ORIGIN_APK_URL }}
           # Public certificate digest from successful build 43 (run 46097105930).
           # Keep this pin even after deleting historical GitHub Releases.
           EXPECTED_CERT_SHA256: c25ce38e6273954f28a705843e6630cb67b70e39ba48e406a1ba9eca299c55e6
@@ -147,6 +141,9 @@ jobs:
             exit 1
           fi
 
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          export PATH="$tools:$PATH"
+
           echo "::group::Compile and sign (R8)"
           gradle assembleRelease --stacktrace --no-daemon \
             -Pandroid.injected.signing.store.file="$key" \
@@ -155,34 +152,71 @@ jobs:
             -Pandroid.injected.signing.key.password=android
           echo "::endgroup::"
 
-          echo "::group::Verify APK"
-          apk="app/build/outputs/apk/release/app-release.apk"
-          tools="$ANDROID_HOME/build-tools/36.0.0"
+          signed="app/build/outputs/apk/release/app-release.apk"
+          echo "::group::Verify Gradle-signed APK"
           test -s app/build/outputs/mapping/release/mapping.txt
-          "$tools/apksigner" verify --verbose --print-certs "$apk"
-          actual="$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n1)"
+          "$tools/apksigner" verify --verbose --print-certs "$signed"
+          actual="$("$tools/apksigner" verify --print-certs "$signed" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n1)"
           if [[ "${actual,,}" != "$EXPECTED_CERT_SHA256" ]]; then
             echo "::error::APK signing certificate mismatch."
             exit 1
           fi
-          unzip -l "$apk" | grep -F 'assets/dexopt/baseline.prof'
-          entries="$(unzip -Z1 "$apk")"
+          unzip -l "$signed" | grep -F 'assets/dexopt/baseline.prof'
+          entries="$(unzip -Z1 "$signed")"
           for abi in arm64-v8a armeabi-v7a x86_64 x86; do
             grep -Fx "lib/$abi/liblocket_core.so" <<< "$entries"
           done
-          "$tools/zipalign" -c -P 16 -v 4 "$apk"
-          export LOCKET_CERT_SHA256="$actual"
-          echo "LOCKET_CERT_SHA256=$actual" >> "$GITHUB_ENV"
+          "$tools/zipalign" -c -P 16 -v 4 "$signed"
           echo "::endgroup::"
 
-          rm -f "$key"
-          umask 022
           suffix=dev
           [[ "$LOCKET_CHANNEL" != release ]] || suffix=R
           version="1.0.${GITHUB_RUN_NUMBER}${suffix}"
           mkdir -p output
-          cp "$apk" "output/Locket-$version.apk"
-          xz -T0 -6 -c "output/Locket-$version.apk" > "output/Locket-$version.apk.xz"
+          patched="output/Locket-$version.apk"
+
+          echo "::group::Patch signature with SignatureKiller"
+          origin_args=()
+          if [[ -n "${LOCKET_ORIGIN_APK_URL:-}" ]]; then
+            curl -fsSL "$LOCKET_ORIGIN_APK_URL" -o "$RUNNER_TEMP/origin.apk"
+            origin_args=(--origin "$RUNNER_TEMP/origin.apk")
+          fi
+          python3 tools/sigkiller/sigkiller.py "$signed" \
+            "${origin_args[@]}" \
+            --cert tools/sigkiller/origin-cert.pem \
+            --package com.locket.Locket \
+            --apktool tools/sigkiller/apktool.jar \
+            --zipalign "$tools/zipalign" \
+            --apksigner "$tools/apksigner" \
+            --keystore "$key" --alias androiddebugkey \
+            --ks-pass android --key-pass android \
+            --workdir "$RUNNER_TEMP/sigkiller" \
+            -o "$patched"
+          echo "::endgroup::"
+
+          echo "::group::Verify patched APK"
+          "$tools/apksigner" verify --verbose --print-certs "$patched"
+          patched_cert="$("$tools/apksigner" verify --print-certs "$patched" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n1)"
+          if [[ "${patched_cert,,}" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "::error::Patched APK signing certificate mismatch."
+            exit 1
+          fi
+          "$tools/aapt2" dump badging "$patched" | grep -q "package: name='com.locket.Locket'"
+          unzip -l "$patched" | grep -F 'assets/dexopt/baseline.prof'
+          unzip -l "$patched" | grep -F 'assets/SignatureKiller/origin.apk'
+          entries="$(unzip -Z1 "$patched")"
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            grep -Fx "lib/$abi/liblocket_core.so" <<< "$entries"
+            grep -Fx "lib/$abi/libSignatureKiller.so" <<< "$entries"
+          done
+          "$tools/zipalign" -c -P 16 -v 4 "$patched"
+          echo "::endgroup::"
+
+          export LOCKET_CERT_SHA256="$patched_cert"
+          echo "LOCKET_CERT_SHA256=$patched_cert" >> "$GITHUB_ENV"
+          rm -f "$key"
+          umask 022
+          xz -T0 -6 -c "$patched" > "$patched.xz"
           if [[ "$LOCKET_FCM_DIAGNOSTIC" != true ]]; then
             python3 scripts/prepare-pages-update.py
           fi

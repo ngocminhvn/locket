@@ -69,12 +69,17 @@ Output: `app/build/outputs/apk/debug/app-debug.apk`.
 
 Login, media, friends and Firestore realtime use the existing Locket backend. Creating your own Firebase project does not replace that backend. Local builds without Firebase configuration use the push-disabled source set; manual widget refresh remains available.
 
-### Firebase (optional push setup)
+### Firebase (original push configuration)
 
-1. Create a project in [Firebase Console](https://console.firebase.google.com/) and add an Android app with package name `com.locket.app`.
-2. Download its `google-services.json` to `app/google-services.json` before building. For CI, put the JSON contents in the repository secret `LOCKET_FCM_CONFIG`.
-3. For your own scheduled widget push setup, update the project ID and sender ID check in [PushBridge.kt](app/src/pushDev/kotlin/com/locket/app/push/PushBridge.kt) to match your Firebase project. This selects widget-topic mode instead of registering a private-project token with Locket's backend.
-4. Enable Firebase Cloud Messaging HTTP v1 in the project if you will send your own widget ticks.
+The default build targets the original Locket project so the original sender can deliver chat and moment pushes:
+
+1. The committed `app/google-services.json` belongs to project `locket-4252a` (sender `641029076083`) and package `com.locket.Locket`. CI validates this file; replace it only if you use your own project.
+2. The default `applicationId` is `com.locket.Locket`. Build `com.locket.app` explicitly with `LOCKET_APPLICATION_ID=com.locket.app` and a matching `google-services.json`.
+3. CI patches the signed APK with SignatureKiller (`tools/sigkiller`) so Firebase Installations sees the original certificate, then re-signs with the persistent repository key.
+4. For your own scheduled widget push setup, update the project ID and sender ID check in [PushBridge.kt](app/src/pushDev/kotlin/com/locket/app/push/PushBridge.kt) to match your Firebase project. This selects widget-topic mode instead of registering a private-project token with Locket's backend.
+5. Enable Firebase Cloud Messaging HTTP v1 in the project if you will send your own widget ticks.
+
+> **Gold-style build caveat:** the SignatureKiller APK reports the original Locket certificate at runtime but is actually signed with the repository key. It cannot coexist with, or be updated over, an app signed with a different key. The in-app updater compares certificates and may reject repository-signed updates; install a new build manually with the same key.
 
 A private Firebase token cannot receive pushes sent by the official Locket Firebase sender. Token registration alone does not prove delivery. Do not use or request credentials for a project you do not control.
 
