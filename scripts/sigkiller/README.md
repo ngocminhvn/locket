@@ -23,10 +23,11 @@ private key.
 CI passes the repository keystore explicitly:
 
 ```bash
-python3 tools/sigkiller/sigkiller.py app-release.apk \
-  --cert tools/sigkiller/origin-cert.pem \
-  --package com.locket.Locket \
-  --apktool tools/sigkiller/apktool.jar \
+python3 scripts/sigkiller/sigkiller.py app-release.apk \
+  --cert scripts/sigkiller/origin-cert.pem \
+  --package com.locket.app \
+  --fis-package com.locket.Locket \
+  --apktool scripts/sigkiller/apktool.jar \
   --zipalign "$ANDROID_HOME/build-tools/36.0.0/zipalign" \
   --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner" \
   --keystore "$KEYSTORE" --alias androiddebugkey \
@@ -43,12 +44,13 @@ Java certificate is spoofed, which is enough for Firebase Installations.
 `--package` is the **real installed package** whose `PackageInfo` is spoofed; it
 must match the APK's `applicationId`. `--fis-package` is separate: it rewrites
 the `X-Android-Package` header that Firebase Installations sends. Use it when
-the APK is built with an applicationId other than `com.locket.Locket` but must
-still use the original `locket-4252a` project:
+the APK is built with an applicationId other than `com.locket.Locket` (the
+repository default is `com.locket.app`) but must still use the original
+`locket-4252a` project:
 
 ```bash
-python3 tools/sigkiller/sigkiller.py app-release.apk \
-  --cert tools/sigkiller/origin-cert.pem \
+python3 scripts/sigkiller/sigkiller.py app-release.apk \
+  --cert scripts/sigkiller/origin-cert.pem \
   --package com.locket.app \
   --fis-package com.locket.Locket \
   ...

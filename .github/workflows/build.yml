@@ -52,9 +52,11 @@ jobs:
           info = d["project_info"]
           assert info["project_id"] == "locket-4252a", info.get("project_id")
           assert str(info["project_number"]) == "641029076083", info.get("project_number")
+          assert any(c["client_info"]["android_client_info"]["package_name"] == "com.locket.app"
+                     for c in d["client"]), "Firebase config has no com.locket.app client"
           assert any(c["client_info"]["android_client_info"]["package_name"] == "com.locket.Locket"
                      for c in d["client"]), "Firebase config has no com.locket.Locket client"
-          print("Committed locket-4252a configuration validated.")
+          print("Committed locket-4252a configuration for com.locket.app and com.locket.Locket validated.")
           PY
 
       - name: Set up JDK 17
@@ -187,12 +189,12 @@ jobs:
             exit 1
           fi
           echo "Building package: $app_package (FIS header package: com.locket.Locket)"
-          python3 tools/sigkiller/sigkiller.py "$signed" \
+          python3 scripts/sigkiller/sigkiller.py "$signed" \
             "${origin_args[@]}" \
-            --cert tools/sigkiller/origin-cert.pem \
+            --cert scripts/sigkiller/origin-cert.pem \
             --package "$app_package" \
             --fis-package com.locket.Locket \
-            --apktool tools/sigkiller/apktool.jar \
+            --apktool scripts/sigkiller/apktool.jar \
             --zipalign "$tools/zipalign" \
             --apksigner "$tools/apksigner" \
             --keystore "$key" --alias androiddebugkey \
