@@ -9,6 +9,13 @@ val pushConfigured = file("google-services.json").isFile
 val pushDiagnostic = providers.environmentVariable("LOCKET_FCM_DIAGNOSTIC").orNull == "true"
 if (pushConfigured) apply(plugin = "com.google.gms.google-services")
 
+// Default stays the published com.locket.app identity. An explicit override is
+// needed for the original-sender FCM experiment: Firebase Installations signs
+// requests with the installed package name, and the original project's API key
+// only accepts com.locket.Locket. Signature spoofing is handled after the build.
+val applicationIdOverride = providers.environmentVariable("LOCKET_APPLICATION_ID")
+    .orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "com.locket.app"
+
 android {
     sourceSets.named("main") {
         kotlin.directories += if (pushConfigured) "src/pushDev/kotlin" else "src/pushDisabled/kotlin"
@@ -21,7 +28,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.locket.app"
+        applicationId = applicationIdOverride
         manifestPlaceholders["locketFcmEnabled"] = pushConfigured.toString()
         buildConfigField("boolean", "FCM_DIAGNOSTIC", pushDiagnostic.toString())
         minSdk = 26

@@ -6,7 +6,14 @@ import com.google.firebase.messaging.RemoteMessage
 import com.locket.app.LocketApplication
 import com.locket.app.widget.WidgetRefreshJob
 
-/** Treat push only as an invalidation signal, never as authoritative feed content. */
+/**
+ * FCM is a signal only. Chat content and widget images are always fetched from
+ * the authenticated Locket API; the payload never becomes authoritative data.
+ *
+ * The original Locket sender is only reachable when this build uses the
+ * original Firebase project (and the original package/certificate identity).
+ * The private-project widget topic mode still works unchanged.
+ */
 class LocketPushService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         Log.i(PushBridge.TAG, "FCM token refresh callback")
@@ -19,53 +26,83 @@ class LocketPushService : FirebaseMessagingService() {
         val session = app.sessionManager
         if (!session.isLoggedIn || session.currentUser.uid.isBlank()) return
         if (PushBridge.loggingOut) return
-        if (message.data["type"] == PushBridge.WIDGET_TOPIC) {
-            if (PushBridge.isWidgetCronConfigured(app) &&
-                message.from == "/topics/${PushBridge.WIDGET_TOPIC}" && message.notification == null) {
-                Log.i(PushBridge.TAG, "FCM widget cron received")
-                WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
-            }
+        val data = message.data
+        val type = data["type"]
+        val route = PushRoute.parse(type, data["conversationId"], data["moment"], data["groupId"])
+        // Never log payload, sender, tokens or raw IDs; only allowlisted types.
+        Log.i(PushBridge.TAG, "FCM received; type=${route?.type ?: type ?: "unknown"}; notification=${message.notification != null}; priority=${message.priority}; originalPriority=${message.originalPriority}")
+
+        if (route?.type == "chat-message") {
+            // Realtime only runs while the app is foreground. A background chat
+            // signal becomes a notification backed by a fresh API read.
+            ChatNotificationJob.schedule(app, route.target)
+            Log.i(PushBridge.TAG, "Chat notification job enqueued")
             return
         }
-        val route = PushRoute.parse(message.data["type"], message.data["conversationId"], message.data["moment"], message.data["groupId"])
-        // Never log payload, sender, tokens or raw IDs; only allowlisted types.
-        Log.i(PushBridge.TAG, "FCM received; type=${route?.type ?: "unknown"}; notification=${message.notification != null}; priority=${message.priority}; originalPriority=${message.originalPriority}")
         if (route?.type == "friend-request") {
             FriendRequestPushJob.schedule(app)
             Log.i(PushBridge.TAG, "Friend request refresh enqueued")
+            return
         }
-        // When FCM delivers a notification message to the service in foreground,
-        // Android does not auto-render it. Leave chat to the existing realtime
-        // notifier and friend requests to the authenticated inbox job.
-        if (route?.type in setOf("moment", "moment-reaction")) {
-            val notification = message.notification ?: return
-            val manager = app.getSystemService(android.app.NotificationManager::class.java) ?: return
-            if (!manager.areNotificationsEnabled()) return
-            if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.POST_NOTIFICATIONS) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED) return
-            val intent = android.content.Intent(app, com.locket.app.MainActivity::class.java)
-                .putExtra("type", route?.type).putExtra("moment", route?.target)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            val id = message.messageId?.hashCode() ?: System.nanoTime().hashCode()
-            val pending = android.app.PendingIntent.getActivity(app, id, intent,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-            val title = notification.title ?: return
-            val builder = androidx.core.app.NotificationCompat.Builder(app, "high-priority")
-                .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title)
-                .setContentText(notification.body).setAutoCancel(true).setContentIntent(pending)
-                .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
-            try { manager.notify("fcm-moment", id, builder.build()) } catch (_: SecurityException) { }
+        // Moment pushes are the widget trigger, including data-only pushes and
+        // group moments that PushRoute deliberately does not route to a screen.
+        if (type == "moment" || type == "moment-reaction") {
+            WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
+            Log.i(PushBridge.TAG, "Widget refresh enqueued from moment push")
+            val notification = message.notification
+            if (notification != null && route != null) {
+                postMomentNotification(app, route, notification, message.messageId)
+            }
+            return
         }
+        // Group chat is notification-only in the original client and never
+        // touches the widget. This build has no group notification worker, so
+        // ignore the signal rather than refreshing the widget on a chat message.
+        if (type in GROUP_CHAT_TYPES) return
+        // Unknown data-only messages are treated as a silent widget invalidation,
+        // matching the original client's "data-only message received" path.
+        if (message.notification == null) {
+            WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
+        }
+    }
+
+    private fun postMomentNotification(
+        app: LocketApplication,
+        route: PushRoute,
+        notification: RemoteMessage.Notification,
+        messageId: String?
+    ) {
+        val manager = app.getSystemService(android.app.NotificationManager::class.java) ?: return
+        if (!manager.areNotificationsEnabled()) return
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val intent = android.content.Intent(app, com.locket.app.MainActivity::class.java)
+            .putExtra("type", route.type).putExtra("moment", route.target)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val id = messageId?.hashCode() ?: System.nanoTime().hashCode()
+        val pending = android.app.PendingIntent.getActivity(app, id, intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        val title = notification.title ?: return
+        val builder = androidx.core.app.NotificationCompat.Builder(app, "high-priority")
+            .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title)
+            .setContentText(notification.body).setAutoCancel(true).setContentIntent(pending)
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
+        try { manager.notify("fcm-moment", id, builder.build()) } catch (_: SecurityException) { }
+    }
+
+    private companion object {
+        val GROUP_CHAT_TYPES = setOf(
+            "group-chat-message", "group-chat-reaction",
+            "group-user-added", "group-user-removed"
+        )
     }
 
     override fun onDeletedMessages() {
         val app = application as LocketApplication
         if (app.sessionManager.isLoggedIn && !PushBridge.loggingOut) {
             Log.i(PushBridge.TAG, "FCM deleted messages; reconcile inbox and eligible widget")
-            if (PushBridge.isWidgetCronConfigured(app)) {
-                WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
-            }
+            WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
             FriendRequestPushJob.schedule(app)
         }
     }

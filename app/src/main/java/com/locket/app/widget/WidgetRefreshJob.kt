@@ -11,9 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import android.os.PersistableBundle
-import android.os.PowerManager
 import com.locket.app.LocketApplication
-import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,10 +33,6 @@ class WidgetRefreshJob : JobService() {
             return false
         }
         if (automatic) {
-            if (!isScreenInteractive(app)) {
-                android.util.Log.i("LocketWidget", "FCM refresh skipped: screen off at execution")
-                return false
-            }
             val now = System.currentTimeMillis()
             val previous = session.readAux(owner, LAST_AUTO_ATTEMPT)?.toLongOrNull() ?: 0L
             if (now - previous in 0L until AUTO_MIN_GAP_MS) return false
@@ -168,10 +162,10 @@ class WidgetRefreshJob : JobService() {
             }
         }
         private const val LAST_AUTO_ATTEMPT = "widget_last_fcm_attempt"
-        private const val AUTO_MIN_GAP_MS = 5 * 60 * 1000L
+        // Real moment pushes are the trigger now; keep a short guard against
+        // bursts without reintroducing the old five-minute screen-off delay.
+        private const val AUTO_MIN_GAP_MS = 30 * 1000L
 
-        private fun isScreenInteractive(context: Context): Boolean =
-            context.getSystemService(PowerManager::class.java)?.isInteractive == true
 
         @Synchronized
         fun schedule(context: Context, immediate: Boolean = false, automatic: Boolean = false) {
@@ -201,10 +195,6 @@ class WidgetRefreshJob : JobService() {
             // Never stack another job behind an already scheduled or running refresh.
             if (scheduler.getPendingJob(IMMEDIATE) != null) return
             if (automatic) {
-                if (!isScreenInteractive(context)) {
-                    android.util.Log.i("LocketWidget", "FCM refresh deferred: screen off")
-                    return
-                }
                 val previous = session.readAux(session.currentUser.uid, LAST_AUTO_ATTEMPT)?.toLongOrNull() ?: 0L
                 if (System.currentTimeMillis() - previous in 0L until AUTO_MIN_GAP_MS) return
             }
@@ -215,13 +205,7 @@ class WidgetRefreshJob : JobService() {
                     putString(OWNER, owner)
                     putBoolean(CATCH_UP, catchUp)
                 })
-            if (automatic) {
-                // Screen-on catch-up uses the user's own wake time rather than a common cron tick.
-                // No deadline: never bypass background network constraints.
-                if (!catchUp) builder.setMinimumLatency(Random.nextLong(0L, 60_001L))
-            } else {
-                builder.setOverrideDeadline(15_000L)
-            }
+            if (!automatic) builder.setOverrideDeadline(15_000L)
             val result = scheduler.schedule(builder.build())
             if (result == JobScheduler.RESULT_SUCCESS) {
                 if (!automatic) LocketWidgetUpdater.setRefreshLoading(context, true)

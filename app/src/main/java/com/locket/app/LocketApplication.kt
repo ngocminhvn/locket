@@ -102,7 +102,7 @@ class LocketApplication : Application(), ImageLoaderFactory {
         })
     }
 
-    fun notifyNewMessage(conversation: com.locket.app.model.Conversation) {
+    fun notifyNewMessage(conversation: com.locket.app.model.Conversation, openConversation: Boolean = false) {
         if (!sessionManager.isLoggedIn) return
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
@@ -112,7 +112,13 @@ class LocketApplication : Application(), ImageLoaderFactory {
         val launch = android.content.Intent(this, MainActivity::class.java)
             .putExtra("open_chat", true)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pending = android.app.PendingIntent.getActivity(this, 0, launch,
+        if (openConversation && conversation.id.isNotBlank()) {
+            launch.putExtra("type", "chat-message").putExtra("conversationId", conversation.id)
+        }
+        // Per-conversation request code keeps each notification's deep link
+        // intact instead of letting FLAG_UPDATE_CURRENT overwrite them all.
+        val requestCode = if (openConversation) conversation.id.hashCode() else 0
+        val pending = android.app.PendingIntent.getActivity(this, requestCode, launch,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         val name = conversation.friend.displayName.takeIf { it.isNotBlank() && it != conversation.friend.uid }
         val notification = androidx.core.app.NotificationCompat.Builder(this, MESSAGE_CHANNEL)
