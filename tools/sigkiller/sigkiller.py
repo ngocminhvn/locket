@@ -283,6 +283,97 @@ def patch_killer_smali(path: Path, package: str, cert_b64: str) -> None:
     write_text(path, text[:start] + block + text[end:])
 
 
+def patch_fis_package(decoded: Path, fis_package: str) -> int:
+    """Rewrite Firebase Installations' X-Android-Package header.
+
+    FIS builds its request headers from ``Context.getPackageName()``. When the
+    APK is installed under a different applicationId, the original Firebase
+    project rejects the request (403). This replaces just that header value
+    with a fixed package while leaving the certificate header untouched, so
+    SignatureKiller's PackageInfo spoof still supplies the original cert.
+
+    The match is deliberately narrow: a ``const-string ... "X-Android-Package"``
+    followed by ``Context.getPackageName()`` whose result feeds
+    ``URLConnection.addRequestProperty``. The same class also calls
+    ``getPackageName()`` for the certificate fingerprint and log messages;
+    those must keep using the real installed package.
+    """
+    header_re = re.compile(r'^(\s*)const-string\s+[vp]\d+,\s*"X-Android-Package"\s*$')
+    invoke_re = re.compile(
+        r'^\s*invoke-virtual \{[vp]\d+\}, '
+        r'Landroid/content/Context;->getPackageName\(\)Ljava/lang/String;\s*$')
+    move_re = re.compile(r'^\s*move-result-object\s+([vp]\d+)\s*$')
+    add_re = re.compile(
+        r'^\s*invoke-virtual \{([^}]*)\}, '
+        r'Ljava/net/URLConnection;->addRequestProperty\(Ljava/lang/String;Ljava/lang/String;\)V\s*$')
+
+    total = 0
+    for smali_dir in smali_dirs(decoded):
+        for path in smali_dir.rglob("*.smali"):
+            text = read_text(path)
+            if '"X-Android-Package"' not in text:
+                continue
+            lines = text.splitlines(keepends=True)
+            changed = False
+            i = 0
+            while i < len(lines):
+                if not header_re.match(lines[i]):
+                    i += 1
+                    continue
+
+                # Find the getPackageName() call that builds this header.
+                invoke_idx = None
+                for j in range(i + 1, min(len(lines), i + 40)):
+                    if invoke_re.match(lines[j]):
+                        invoke_idx = j
+                        break
+                    if lines[j].lstrip().startswith(".method"):
+                        break
+                if invoke_idx is None:
+                    i += 1
+                    continue
+
+                # move-result-object must be the next instruction.
+                k = invoke_idx + 1
+                while k < len(lines) and (not lines[k].strip() or
+                                          lines[k].lstrip().startswith(".line")):
+                    k += 1
+                move_m = move_re.match(lines[k]) if k < len(lines) else None
+                if not move_m:
+                    i += 1
+                    continue
+                result_reg = move_m.group(1)
+
+                # The result must be used by addRequestProperty, not e.g. a log.
+                feeds_header = False
+                for m in range(k + 1, min(len(lines), k + 8)):
+                    add_m = add_re.match(lines[m])
+                    if add_m:
+                        feeds_header = result_reg in {
+                            reg.strip() for reg in add_m.group(1).split(",")}
+                        break
+                    if lines[m].lstrip().startswith(".method"):
+                        break
+                if not feeds_header:
+                    i += 1
+                    continue
+
+                indent = lines[invoke_idx][:len(lines[invoke_idx]) -
+                                           len(lines[invoke_idx].lstrip())]
+                lines[invoke_idx] = (
+                    f'{indent}const-string {result_reg}, '
+                    f'"{smali_escape(fis_package)}"\n')
+                del lines[k]
+                changed = True
+                total += 1
+                i = invoke_idx + 1
+
+            if changed:
+                write_text(path, "".join(lines))
+                print(f"FIS: patched {path.relative_to(decoded)}")
+    return total
+
+
 def manifest_info(manifest: Path) -> tuple[str, str, str | None]:
     text = read_text(manifest)
     pkg_m = re.search(r'<manifest\b[^>]*\bpackage="([^"]+)"', text)
@@ -388,6 +479,9 @@ def main() -> int:
     ap.add_argument("--origin", help="signed APK whose signature should be spoofed (default: target)")
     ap.add_argument("--cert", help="certificate as base64 DER/PEM, or a PEM/DER file (default: from --origin)")
     ap.add_argument("--package", help="package name to fake (default: target package)")
+    ap.add_argument("--fis-package",
+                    help="fixed package for Firebase Installations' X-Android-Package "
+                         "header (default: leave Context.getPackageName())")
     ap.add_argument("-o", "--out", help="output APK (default: <target>-sigkilled.apk)")
     ap.add_argument("--apktool", help="apktool.jar or apktool executable")
     ap.add_argument("--zipalign", help="zipalign path")
@@ -470,7 +564,15 @@ def main() -> int:
             path, cls = patch_application_class(decoded, app_name, package)
             print(f"application: {cls} now extends {KILLER_CLASS} ({path.relative_to(decoded)})")
 
-        # 3) native libs + original signed APK
+        # 3) optional FIS package-header override for non-original applicationIds
+        if args.fis_package:
+            n = patch_fis_package(decoded, args.fis_package)
+            if n == 0:
+                die("--fis-package was requested but no FIS X-Android-Package "
+                    "header was found; the Firebase SDK layout may have changed")
+            print(f"FIS: rewrote {n} X-Android-Package header(s) to {args.fis_package}")
+
+        # 4) native libs + original signed APK
         inject_native_libs(decoded)
         inject_origin(decoded, origin)
 

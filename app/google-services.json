@@ -33,6 +33,35 @@
           ]
         }
       }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:641029076083:android:eac8183b796b856d4fa606",
+        "android_client_info": {
+          "package_name": "com.locket.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "641029076083-sv4haqkcp76eiomoab43kbm9orhhbng2.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB5dTd-xiLD5dEfWq5OpptnQtnMpE0W0u8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "641029076083-sv4haqkcp76eiomoab43kbm9orhhbng2.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
     }
   ],
   "configuration_version": "1"

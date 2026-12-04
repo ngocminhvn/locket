@@ -73,11 +73,12 @@ Login, media, friends and Firestore realtime use the existing Locket backend. Cr
 
 The default build targets the original Locket project so the original sender can deliver chat and moment pushes:
 
-1. The committed `app/google-services.json` belongs to project `locket-4252a` (sender `641029076083`) and package `com.locket.Locket`. CI validates this file; replace it only if you use your own project.
-2. The default `applicationId` is `com.locket.Locket`. Build `com.locket.app` explicitly with `LOCKET_APPLICATION_ID=com.locket.app` and a matching `google-services.json`.
-3. CI patches the signed APK with SignatureKiller (`tools/sigkiller`) so Firebase Installations sees the original certificate, then re-signs with the persistent repository key.
-4. For your own scheduled widget push setup, update the project ID and sender ID check in [PushBridge.kt](app/src/pushDev/kotlin/com/locket/app/push/PushBridge.kt) to match your Firebase project. This selects widget-topic mode instead of registering a private-project token with Locket's backend.
-5. Enable Firebase Cloud Messaging HTTP v1 in the project if you will send your own widget ticks.
+1. The committed `app/google-services.json` belongs to project `locket-4252a` (sender `641029076083`) and contains client entries for `com.locket.Locket` and `com.locket.app`. CI validates this file; replace it only if you use your own project.
+2. The default `applicationId` is `com.locket.Locket`. Because the config already has a `com.locket.app` entry, `LOCKET_APPLICATION_ID=com.locket.app ./gradlew assembleRelease` also works.
+3. FIS signs requests with the installed package name, so the original project rejects a renamed package even with the right certificate. When `--fis-package com.locket.Locket` is passed, SignatureKiller rewrites only the FIS `X-Android-Package` header; the certificate header keeps the spoofed original cert. This is what lets a different `applicationId` keep receiving pushes from the original sender.
+4. CI patches the signed APK with SignatureKiller (`tools/sigkiller`) so Firebase Installations sees the original certificate, then re-signs with the persistent repository key.
+5. For your own scheduled widget push setup, update the project ID and sender ID check in [PushBridge.kt](app/src/pushDev/kotlin/com/locket/app/push/PushBridge.kt) to match your Firebase project. This selects widget-topic mode instead of registering a private-project token with Locket's backend.
+6. Enable Firebase Cloud Messaging HTTP v1 in the project if you will send your own widget ticks.
 
 > **Gold-style build caveat:** the SignatureKiller APK reports the original Locket certificate at runtime but is actually signed with the repository key. It cannot coexist with, or be updated over, an app signed with a different key. The in-app updater compares certificates and may reject repository-signed updates; install a new build manually with the same key.
 
@@ -118,7 +119,7 @@ In your fork, enable Actions and add secrets under **Settings → Secrets and va
 | `LOCKET_DEBUG_KEYSTORE_B64` | Base64 of your persistent APK signing keystore; required for signed CI builds |
 | `LOCKET_ORIGIN_APK_URL` | Optional URL of the original signed Locket APK; lets SignatureKiller embed it for the native hook. Without it, CI embeds the repository-signed APK and spoofs only the Java certificate. |
 
-The workflow validates the committed `app/google-services.json` (`locket-4252a` / `com.locket.Locket`), builds and signs the APK with the repository key, patches it with SignatureKiller, then re-signs and verifies the result. CI output and a local `Locket-goldpush-...apk` are not byte-identical: CI uses the persistent repository key and, by default, does not embed the original 61 MB APK. Both report the original Locket certificate at runtime, which is what FIS/FCM needs. Set `LOCKET_ORIGIN_APK_URL` if you want CI to embed the original APK too.
+The workflow validates the committed `app/google-services.json` (`locket-4252a`), builds and signs the APK with the repository key, patches it with SignatureKiller, then re-signs and verifies the result. It derives `--package` from the built APK and passes `--fis-package com.locket.Locket`, so both the default identity and `LOCKET_APPLICATION_ID=com.locket.app` keep FCM. CI output and a local `Locket-goldpush-...apk` are not byte-identical: CI uses the persistent repository key and, by default, does not embed the original 61 MB APK. Both report the original Locket certificate at runtime, which is what FIS/FCM needs. Set `LOCKET_ORIGIN_APK_URL` if you want CI to embed the original APK too.
 
 The workflow expects the alias `androiddebugkey` and the configured keystore/key password. For independent distribution, use your own signing key and update the workflow's expected certificate digest, the SignatureKiller re-signing key and any publisher certificate pins to match. Do not use the upstream private key or remove signature verification. Independently signed APKs cannot update the upstream APK in place.
 

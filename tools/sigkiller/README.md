@@ -37,3 +37,25 @@ python3 tools/sigkiller/sigkiller.py app-release.apk \
 Pass `--origin <original.apk>` only if you have the original signed APK and want
 the native hook to serve it. Without it, the target APK is embedded and only the
 Java certificate is spoofed, which is enough for Firebase Installations.
+
+### Changing the applicationId
+
+`--package` is the **real installed package** whose `PackageInfo` is spoofed; it
+must match the APK's `applicationId`. `--fis-package` is separate: it rewrites
+the `X-Android-Package` header that Firebase Installations sends. Use it when
+the APK is built with an applicationId other than `com.locket.Locket` but must
+still use the original `locket-4252a` project:
+
+```bash
+python3 tools/sigkiller/sigkiller.py app-release.apk \
+  --cert tools/sigkiller/origin-cert.pem \
+  --package com.locket.app \
+  --fis-package com.locket.Locket \
+  ...
+```
+
+Without `--fis-package`, FIS sends the installed package name and the original
+project returns 403 even with the correct certificate. The patch is a narrow
+smali rewrite of the `X-Android-Package` header; the certificate header still
+comes from the real (spoofed) `PackageInfo`. If the Firebase SDK layout changes,
+the script fails instead of silently shipping a build that cannot register.

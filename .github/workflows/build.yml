@@ -54,7 +54,7 @@ jobs:
           assert str(info["project_number"]) == "641029076083", info.get("project_number")
           assert any(c["client_info"]["android_client_info"]["package_name"] == "com.locket.Locket"
                      for c in d["client"]), "Firebase config has no com.locket.Locket client"
-          print("Committed locket-4252a configuration for com.locket.Locket validated.")
+          print("Committed locket-4252a configuration validated.")
           PY
 
       - name: Set up JDK 17
@@ -181,10 +181,17 @@ jobs:
             curl -fsSL "$LOCKET_ORIGIN_APK_URL" -o "$RUNNER_TEMP/origin.apk"
             origin_args=(--origin "$RUNNER_TEMP/origin.apk")
           fi
+          app_package="$("$tools/aapt2" dump badging "$signed" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n1)"
+          if [[ -z "$app_package" ]]; then
+            echo "::error::Could not read the APK package name."
+            exit 1
+          fi
+          echo "Building package: $app_package (FIS header package: com.locket.Locket)"
           python3 tools/sigkiller/sigkiller.py "$signed" \
             "${origin_args[@]}" \
             --cert tools/sigkiller/origin-cert.pem \
-            --package com.locket.Locket \
+            --package "$app_package" \
+            --fis-package com.locket.Locket \
             --apktool tools/sigkiller/apktool.jar \
             --zipalign "$tools/zipalign" \
             --apksigner "$tools/apksigner" \
@@ -201,7 +208,7 @@ jobs:
             echo "::error::Patched APK signing certificate mismatch."
             exit 1
           fi
-          "$tools/aapt2" dump badging "$patched" | grep -q "package: name='com.locket.Locket'"
+          "$tools/aapt2" dump badging "$patched" | grep -qF "package: name='$app_package'"
           unzip -l "$patched" | grep -F 'assets/dexopt/baseline.prof'
           unzip -l "$patched" | grep -F 'assets/SignatureKiller/origin.apk'
           entries="$(unzip -Z1 "$patched")"
