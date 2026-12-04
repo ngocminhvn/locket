@@ -2692,11 +2692,17 @@ class LocketApiClient(
                 node.isJsonArray -> node.asJsonArray.size() > 0
                 else -> true
             }
-            val status = root.get("status")?.takeUnless { it.isJsonNull }
-                ?.let { runCatching { it.asInt }.getOrNull() }
-            check(!meaningfulError(root.get("error")) &&
-                !meaningfulError(root.get("errors")) &&
-                (status == null || status in 200..299)) { "Registration rejected" }
+            fun validate(obj: JsonObject) {
+                val status = obj.get("status")?.takeUnless { it.isJsonNull }
+                    ?.let { runCatching { it.asInt }.getOrNull() }
+                check(!meaningfulError(obj.get("error")) &&
+                    !meaningfulError(obj.get("errors")) &&
+                    (status == null || status in 200..299)) { "Registration rejected" }
+            }
+            // Simple callables answer {"result": true}; Locket's wrapped
+            // responses carry {status, errors} inside the callable result.
+            validate(root)
+            root.get("result")?.takeIf { it.isJsonObject }?.let { validate(it.asJsonObject) }
             check(getUid() == owner) { "Session changed during registration" }
             Result.success(Unit)
         } catch (e: kotlinx.coroutines.CancellationException) {

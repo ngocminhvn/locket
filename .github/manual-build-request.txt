@@ -1,1 +1,1 @@
-Build Dev: immediate FCM token registration, provisional chat alert, ACK fix (after 127dev)
+Build Dev: foreground FCM registration + provisional chat alert + nested ACK validation (after 128dev)
