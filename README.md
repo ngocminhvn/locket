@@ -33,7 +33,7 @@ An independent native Android client for the existing Locket service. Sign in wi
 | Release | `1.0.<build>R` | Tap the app version |
 | Dev | `1.0.<build>dev` | Long-press the app version |
 
-Automatic update checks are Release-only. Dev and Release use the same signing certificate. If you installed a build that checks the former /locket/ Pages URL, download and install a current signed APK over it once to migrate the updater.
+Automatic update checks are Release-only. Dev and Release use the same repository signing certificate. Gold-style APKs report the original Locket certificate at runtime but are actually signed with the repository key, so the updater's certificate comparison may reject repository-signed updates; install new gold-style builds manually with the same key. If you installed a build that checks the former /locket/ Pages URL, download and install a current signed APK over it once to migrate the updater.
 
 ## Features
 
@@ -107,7 +107,7 @@ FCM message body:
 }
 ```
 
-The app subscribes only with an active account and at least one widget, in the configured private-project mode. Automatic refresh checks screen state; manual refresh is independent. Android may delay FCM delivery under Doze or OEM restrictions. This scheduler does not relay official Locket chat or moment notifications.
+The app subscribes only with an active account and at least one widget, in the configured private-project mode. Automatic refresh checks screen state; manual refresh is independent. Android may delay FCM delivery under Doze or OEM restrictions. This private scheduler is separate from the default `com.locket.Locket` build, which receives official Locket chat and moment pushes from the original sender.
 
 ### GitHub Actions and distribution
 
@@ -115,10 +115,12 @@ In your fork, enable Actions and add secrets under **Settings → Secrets and va
 
 | Secret | Purpose |
 | --- | --- |
-| `LOCKET_FCM_CONFIG` | Raw Firebase Android JSON; required by the Release publishing workflow, optional for Dev |
 | `LOCKET_DEBUG_KEYSTORE_B64` | Base64 of your persistent APK signing keystore; required for signed CI builds |
+| `LOCKET_ORIGIN_APK_URL` | Optional URL of the original signed Locket APK; lets SignatureKiller embed it for the native hook. Without it, CI embeds the repository-signed APK and spoofs only the Java certificate. |
 
-The workflow expects the alias `androiddebugkey` and the configured keystore/key password. For independent distribution, use your own signing key and update the workflow's expected certificate digest and any publisher certificate pins to match. Do not use the upstream private key or remove signature verification. Independently signed APKs cannot update the upstream APK in place.
+The workflow validates the committed `app/google-services.json` (`locket-4252a` / `com.locket.Locket`), builds and signs the APK with the repository key, patches it with SignatureKiller, then re-signs and verifies the result. CI output and a local `Locket-goldpush-...apk` are not byte-identical: CI uses the persistent repository key and, by default, does not embed the original 61 MB APK. Both report the original Locket certificate at runtime, which is what FIS/FCM needs. Set `LOCKET_ORIGIN_APK_URL` if you want CI to embed the original APK too.
+
+The workflow expects the alias `androiddebugkey` and the configured keystore/key password. For independent distribution, use your own signing key and update the workflow's expected certificate digest, the SignatureKiller re-signing key and any publisher certificate pins to match. Do not use the upstream private key or remove signature verification. Independently signed APKs cannot update the upstream APK in place.
 
 To host your own updates, enable **Settings → Pages → GitHub Actions** and replace the upstream repository/Pages URLs in [ModCenterSettings.kt](app/src/main/java/com/locket/app/ui/screens/ModCenterSettings.kt), [stage-pages-update.py](scripts/stage-pages-update.py), any other publisher references and README links with your own URLs.
 

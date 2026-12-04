@@ -51,7 +51,7 @@ Source of truth for dependency versions: `app/build.gradle.kts`, root Gradle fil
 | Local storage | Room / SQLite, account-scoped preferences, disk and memory image cache |
 | Native core | Rust/JNI, bounded LKT1 wire format |
 | Push | Firebase messaging via configured build source set; push-disabled fallback |
-| Distribution | Manual GitHub Actions, signed R8 APK and GitHub Pages |
+| Distribution | Manual GitHub Actions, R8 APK signed with the repository key and patched by SignatureKiller, GitHub Pages |
 
 Main paths (relative to `app/src/main/java/com/locket/app/`):
 
@@ -182,13 +182,18 @@ For device-dependent fixes, verify the affected path on a real device when avail
 - Dev: `release=false`, `verify_only=false`; version `1.0.<run>dev`.
 - Release: `release=true`, `verify_only=false`; version `1.0.<run>R`.
 - Do not create GitHub Releases, git tags, automatic triggers or alternate distribution channels without instruction.
-- Published APKs use `com.locket.app`, the established persistent signing certificate, monotonic version codes and R8 for both channels. Never change or bypass the signing certificate pin, integrity checks or package validation.
+- Published APKs default to `com.locket.Locket` so the original Locket sender can issue FCM tokens. The APK is signed with the established persistent repository certificate (`c25ce...`) and then patched by `tools/sigkiller` so Firebase Installations reads the original Locket certificate (`187A27D3...`) at runtime. Keep the signing-certificate pin, package check and integrity checks in CI; SignatureKiller is an intentional, owner-approved exception for the original-sender build.
+- Build the legacy `com.locket.app` identity explicitly with `LOCKET_APPLICATION_ID=com.locket.app` and a matching `google-services.json`. Do not mix a `com.locket.app` config with the `com.locket.Locket` default.
+- The committed `app/google-services.json` belongs to `locket-4252a` and package `com.locket.Locket`. It contains a public Firebase API key, not a secret. CI validates it and does not overwrite it from `LOCKET_FCM_CONFIG`.
+- CI patches the signed APK with `tools/sigkiller/sigkiller.py --cert tools/sigkiller/origin-cert.pem` and re-signs with the repository key. By default it embeds the repository-signed APK and spoofs the Java certificate (the layer Firebase Installations reads). Set the `LOCKET_ORIGIN_APK_URL` secret to embed the original signed APK for the native hook as well.
+- Local and CI gold-style APKs are not interchangeable: local builds use the bundled debug key, CI uses the persistent repository key, and the version names differ. Uninstall before switching between them.
+- The in-app updater compares the runtime certificate (original, spoofed) with the update APK certificate (repository key), so it may reject repository-signed updates. Install new gold-style builds manually with the same key.
 - Publication uses GitHub Pages at `https://ngocminhvn.github.io/locket-app/`, with independent Dev and Release entries in `update.json` and corresponding APK/XZ files. Retain the unaffected channel when publishing.
 - In Mod Center, tap the version for Release, long-press for Dev. The silent check runs once on entering the authenticated main UI and checks Release only. No automatic Dev fallback, repeated background check or automatic download.
 - Keep manifest/schema, file names, hashes, sizes, channel/version validation, certificate checks and APK installer behavior consistent across publisher and updater.
 - A successful compile or workflow is not proof of publication. Verify the publish/deploy step and actual manifest channel before reporting a new update as available.
-- The owner approved the migration from locket to locket-app. Builds using the old Pages URL may require one manual in-place update; no legacy mirror is planned. Preserve the signing key, application ID and existing release snapshots. Do not rename or relocate again without owner approval.
-- Never commit APKs, keystores, credentials, generated native libraries, mapping outputs, caches or build outputs.
+- The owner approved the migration from locket to locket-app and, separately, the `com.locket.Locket` original-sender build. Builds using the old Pages URL may require one manual in-place update; no legacy mirror is planned. Preserve the persistent repository signing key and existing release snapshots. The application ID is now intentionally `com.locket.Locket`; do not change it back without owner approval.
+- Never commit APKs, keystores, credentials, generated native libraries, mapping outputs, caches or build outputs. The vendored `tools/sigkiller` tree is an intentional source dependency and contains no signing keystore; CI passes `LOCKET_DEBUG_KEYSTORE_B64`. `app/google-services.json` is a committed public Firebase configuration, not a credential.
 
 ## 11. Reporting and completion
 
