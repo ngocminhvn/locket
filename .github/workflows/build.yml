@@ -15,6 +15,13 @@ on:
         description: 'Release (R) — unchecked builds Dev'
         type: boolean
         default: false
+      application_id:
+        description: 'Application ID — use com.locket.Locket to test the original package identity'
+        type: choice
+        options:
+          - com.locket.app
+          - com.locket.Locket
+        default: com.locket.app
 
 permissions:
   contents: read
@@ -38,6 +45,7 @@ jobs:
     env:
       LOCKET_FCM_DIAGNOSTIC: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[fcm diagnostic]') && !contains(github.event.head_commit.message, '[release build]') }}
       LOCKET_CHANNEL: ${{ ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release build]'))) && 'release' || 'dev' }}
+      LOCKET_APPLICATION_ID: ${{ inputs.application_id || 'com.locket.app' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4

@@ -98,9 +98,20 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         val prefs = getSharedPreferences("notification_permissions", MODE_PRIVATE)
-        if (prefs.getBoolean("requested", false)) return
-        prefs.edit().putBoolean("requested", true).apply()
-        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (!prefs.getBoolean("requested", false)) {
+            prefs.edit().putBoolean("requested", true).apply()
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        // Already asked and still denied: background pushes can never be shown.
+        // Open the app notification settings once so the user can re-enable them
+        // instead of silently losing every closed-app notification.
+        if (prefs.getBoolean("settings_opened", false)) return
+        prefs.edit().putBoolean("settings_opened", true).apply()
+        runCatching {
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+        }.onFailure { Log.w("LocketPush", "Notification settings unavailable") }
     }
 
     // Start only provider initialization, not a hardware camera session.

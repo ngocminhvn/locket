@@ -81,17 +81,55 @@ class ChatNotificationJob : JobService() {
         )
         if (!api.ensureFreshToken()) return !active()
         val conversations = api.fetchConversations(owner).getOrNull() ?: return !active()
-        val conversation = conversations.firstOrNull { it.id == conversationId } ?: return true
-        val lastMessageAt = conversation.lastMessageAtMs ?: return true
+        val conversation = conversations.firstOrNull { it.id == conversationId }
+        if (conversation == null) {
+            // The list may still be stale; keep the provisional alert instead of
+            // deleting a notification the user may not have seen yet.
+            android.util.Log.i(TAG, "Chat push deferred: conversation not in list")
+            return true
+        }
+        val lastMessageAt = conversation.lastMessageAtMs
+        if (lastMessageAt == null) {
+            android.util.Log.i(TAG, "Chat push deferred: conversation has no timestamp")
+            return true
+        }
         val key = "$SEEN_PREFIX$conversationId"
         val previous = session.readAux(owner, key)?.toLongOrNull() ?: 0L
-        // Only a newer unread update is worth an alert. Own sends and re-reads
-        // never reach this branch.
-        if (conversation.unreadCount <= 0 || lastMessageAt <= previous) return true
+        if (lastMessageAt <= previous) {
+            // A duplicate signal for an already-notified message. Leave any
+            // existing notification untouched rather than cancelling it.
+            android.util.Log.i(TAG, "Chat push skipped: already notified")
+            return true
+        }
+
+        // is_read is the primary signal, but some server writes leave it true
+        // even when a new incoming message exists. In that case inspect the
+        // latest message sender instead of dropping the notification.
+        var incoming = conversation.unreadCount > 0
+        if (!incoming) {
+            when (latestMessageIsIncoming(api, conversationId, owner)) {
+                true -> incoming = true
+                false -> {
+                    app.cancelChatMessage(conversationId)
+                    android.util.Log.i(TAG, "Chat push skipped: latest message is own")
+                    return true
+                }
+                null -> {
+                    // Keep the provisional alert. The API read was inconclusive,
+                    // so a second notification would risk a duplicate.
+                    android.util.Log.i(TAG, "Chat push deferred: latest message unknown")
+                    return true
+                }
+            }
+        }
         if (!active()) return true
-        if (!isAppVisible(app)) {
+        if (!isAppInForeground(app)) {
             app.notifyNewMessage(conversation, openConversation = true)
             android.util.Log.i(TAG, "Chat notification posted from background push")
+        } else {
+            // The foreground realtime notifier owns the alert; remove the
+            // provisional notification posted by the FCM service.
+            app.cancelChatMessage(conversationId)
         }
         // Record even while visible: the realtime notifier owns that case, and
         // the same message must not alert again after the app is backgrounded.
@@ -99,10 +137,15 @@ class ChatNotificationJob : JobService() {
         return true
     }
 
-    private fun isAppVisible(context: Context): Boolean {
-        val manager = context.getSystemService(ActivityManager::class.java) ?: return false
-        val process = manager.runningAppProcesses?.firstOrNull { it.pid == Process.myPid() } ?: return false
-        return process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    private suspend fun latestMessageIsIncoming(
+        api: LocketApiClient,
+        conversationId: String,
+        owner: String
+    ): Boolean? {
+        val page = api.fetchChatMessages(conversationId, pageSize = 1).getOrNull() ?: return null
+        val latest = page.messages.lastOrNull() ?: return null
+        if (latest.senderUid.isBlank()) return null
+        return latest.senderUid != owner
     }
 
     companion object {
@@ -118,10 +161,16 @@ class ChatNotificationJob : JobService() {
             val owner = app.sessionManager.currentUser.uid
             if (!app.sessionManager.isLoggedIn || owner.isBlank()) return
             val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
-            val info = JobInfo.Builder(JOB_ID, ComponentName(context, ChatNotificationJob::class.java))
+            val builder = JobInfo.Builder(JOB_ID, ComponentName(context, ChatNotificationJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
-                .build()
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                builder.setExpedited(true)
+            } else {
+                @Suppress("DEPRECATION")
+                builder.setPriority(JobInfo.PRIORITY_HIGH)
+            }
+            val info = builder.build()
             val result = scheduler.enqueue(info, JobWorkItem(Intent()
                 .putExtra(EXTRA_OWNER, owner)
                 .putExtra(EXTRA_CONVERSATION, conversationId)))
@@ -130,4 +179,11 @@ class ChatNotificationJob : JobService() {
             }
         }
     }
+}
+
+/** True when this process owns a foreground or visible activity. */
+internal fun isAppInForeground(context: Context): Boolean {
+    val manager = context.getSystemService(ActivityManager::class.java) ?: return false
+    val process = manager.runningAppProcesses?.firstOrNull { it.pid == Process.myPid() } ?: return false
+    return process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
 }

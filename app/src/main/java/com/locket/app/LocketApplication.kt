@@ -103,7 +103,28 @@ class LocketApplication : Application(), ImageLoaderFactory {
     }
 
     fun notifyNewMessage(conversation: com.locket.app.model.Conversation, openConversation: Boolean = false) {
-        if (!sessionManager.isLoggedIn) return
+        val name = conversation.friend.displayName.takeIf { it.isNotBlank() && it != conversation.friend.uid }
+        notifyChatMessage(
+            conversation.id,
+            name ?: "Locket",
+            conversation.lastMessage.ifBlank { "Tin nhắn mới" },
+            openConversation
+        )
+    }
+
+    /**
+     * Posts a chat notification keyed by conversation. The FCM service uses
+     * this as a provisional alert as soon as a data-only chat push arrives, so
+     * the user is notified even if the follow-up API read is slow or fails.
+     * The background job replaces it with the fetched conversation content.
+     */
+    fun notifyChatMessage(
+        conversationId: String,
+        title: String?,
+        text: String?,
+        openConversation: Boolean = true
+    ) {
+        if (conversationId.isBlank() || !sessionManager.isLoggedIn) return
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED) return
@@ -112,19 +133,18 @@ class LocketApplication : Application(), ImageLoaderFactory {
         val launch = android.content.Intent(this, MainActivity::class.java)
             .putExtra("open_chat", true)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (openConversation && conversation.id.isNotBlank()) {
-            launch.putExtra("type", "chat-message").putExtra("conversationId", conversation.id)
+        if (openConversation) {
+            launch.putExtra("type", "chat-message").putExtra("conversationId", conversationId)
         }
         // Per-conversation request code keeps each notification's deep link
         // intact instead of letting FLAG_UPDATE_CURRENT overwrite them all.
-        val requestCode = if (openConversation) conversation.id.hashCode() else 0
+        val requestCode = if (openConversation) conversationId.hashCode() else 0
         val pending = android.app.PendingIntent.getActivity(this, requestCode, launch,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-        val name = conversation.friend.displayName.takeIf { it.isNotBlank() && it != conversation.friend.uid }
         val notification = androidx.core.app.NotificationCompat.Builder(this, MESSAGE_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle(name ?: "Locket")
-            .setContentText(conversation.lastMessage.ifBlank { "Tin nhắn mới" })
+            .setContentTitle(title?.takeIf { it.isNotBlank() } ?: "Locket")
+            .setContentText(text?.takeIf { it.isNotBlank() } ?: "Tin nhắn mới")
             .setContentIntent(pending)
             .setCategory(androidx.core.app.NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
@@ -132,10 +152,17 @@ class LocketApplication : Application(), ImageLoaderFactory {
             .setAutoCancel(true)
             .build()
         try {
-            manager.notify("chat:" + conversation.id, 1, notification)
+            manager.notify("chat:" + conversationId, 1, notification)
         } catch (_: SecurityException) {
             // Permission may have been revoked since the check.
         }
+    }
+
+    /** Removes the provisional FCM alert when the API says it is not a new message. */
+    fun cancelChatMessage(conversationId: String) {
+        if (conversationId.isBlank()) return
+        getSystemService(android.app.NotificationManager::class.java)
+            ?.cancel("chat:" + conversationId, 1)
     }
 
     fun clearMessageNotifications() {

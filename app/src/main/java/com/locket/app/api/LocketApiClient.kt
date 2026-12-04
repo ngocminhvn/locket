@@ -2678,19 +2678,26 @@ class LocketApiClient(
             val bytes = checkNotNull(callEndpointBytes("setNotificationToken",
                 payload.toString().toByteArray(Charsets.UTF_8), propagateFailure = true,
                 cancellable = true, expectedUid = owner))
-            var node: com.google.gson.JsonElement? = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
-            var acknowledged = false
-            repeat(4) {
-                val obj = node?.takeIf { it.isJsonObject }?.asJsonObject ?: return@repeat
-                val status = obj.get("status")?.takeUnless { it.isJsonNull }?.let { runCatching { it.asInt }.getOrNull() }
-                val success = obj.get("success")?.takeUnless { it.isJsonNull }?.let { runCatching { it.asBoolean }.getOrNull() }
-                check(obj.get("error")?.let { !it.isJsonNull } != true &&
-                    obj.get("errors")?.let { !it.isJsonNull && (!it.isJsonArray || it.asJsonArray.size() > 0) } != true &&
-                    (status == null || status in 200..299) && success != false) { "Registration rejected" }
-                acknowledged = acknowledged || (status in 200..299) || success == true
-                node = obj.get("result") ?: obj.get("data")
+            // A successful callable may answer with {"result": true}, {"result": null}
+            // or an empty object. The contract only guarantees that failures carry a
+            // non-empty errors array (or a non-2xx status), so do not require an
+            // explicit success flag here.
+            val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
+                ?: error("Empty registration response")
+            fun meaningfulError(node: com.google.gson.JsonElement?): Boolean = when {
+                node == null || node.isJsonNull -> false
+                node.isJsonPrimitive -> node.asJsonPrimitive.let {
+                    (it.isBoolean && !it.asBoolean) || (it.isString && it.asString.isNotBlank())
+                }
+                node.isJsonArray -> node.asJsonArray.size() > 0
+                else -> true
             }
-            check(acknowledged && getUid() == owner) { "Unverified registration acknowledgement" }
+            val status = root.get("status")?.takeUnless { it.isJsonNull }
+                ?.let { runCatching { it.asInt }.getOrNull() }
+            check(!meaningfulError(root.get("error")) &&
+                !meaningfulError(root.get("errors")) &&
+                (status == null || status in 200..299)) { "Registration rejected" }
+            check(getUid() == owner) { "Session changed during registration" }
             Result.success(Unit)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

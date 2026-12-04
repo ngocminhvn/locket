@@ -27,6 +27,31 @@ internal object PushBridge {
     @Volatile internal var loggingOut = false
         private set
     internal val registrationLock = kotlinx.coroutines.sync.Mutex()
+    private val immediateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val immediateRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Register in the foreground as soon as the app is visible. JobScheduler is
+     * only a retry path: on many devices the job is deferred until long after
+     * the user has closed the app, which leaves the server without a token.
+     */
+    fun registerNow(context: Context) {
+        val app = context.applicationContext as LocketApplication
+        if (loggingOut || !app.sessionManager.isLoggedIn ||
+            app.sessionManager.currentUser.uid.isBlank()) return
+        if (messaging(app) == null || !immediateRunning.compareAndSet(false, true)) return
+        immediateScope.launch {
+            try {
+                PushRegistrar.register(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Immediate registration failed code=" + e.javaClass.simpleName)
+            } finally {
+                immediateRunning.set(false)
+            }
+        }
+    }
 
     internal fun messaging(context: Context): FirebaseMessaging? {
         if (FirebaseApp.getApps(context).isEmpty()) return null
@@ -83,6 +108,8 @@ internal object PushBridge {
             Log.i(TAG, "FCM not configured")
             return
         }
+        // The job is a retry path; do the first attempt while the app is visible.
+        registerNow(app)
         val scheduler = app.getSystemService(JobScheduler::class.java) ?: return
         if (scheduler.getPendingJob(JOB_ID) != null) return
         val result = scheduler.schedule(JobInfo.Builder(JOB_ID, ComponentName(app, PushRegistrationJob::class.java))

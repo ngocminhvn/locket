@@ -109,22 +109,32 @@ internal class PushRegistrationJob : JobService() {
     }
 
     private suspend fun register() {
-        val app = application as LocketApplication
+        PushRegistrar.register(application as LocketApplication)
+    }
+}
+
+/**
+ * Shared token registration used by the JobScheduler retry and the immediate
+ * foreground attempt. The server already stores the token when it receives the
+ * callable, so a missing acknowledgement must not be retried forever as if the
+ * token had never been sent.
+ */
+internal object PushRegistrar {
+    suspend fun register(app: LocketApplication) {
         val session = app.sessionManager
         val owner = session.currentUser.uid
         fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner
-        if (!active() || PushBridge.isWidgetCronConfigured(app)) return
+        if (!active() || PushBridge.loggingOut || PushBridge.isWidgetCronConfigured(app)) return
         val messaging = PushBridge.messaging(app) ?: return
+        Log.i(PushBridge.TAG, "Push registration attempt started")
         val token = messaging.token.awaitValue()
         if (!active()) return
-        Log.i(PushBridge.TAG, "FCM token obtained")
         val installation = com.google.firebase.installations.FirebaseInstallations.getInstance().id.awaitValue()
         if (!active() || PushBridge.loggingOut) return
-        Log.i(PushBridge.TAG, "Firebase Installation ID obtained")
         val fingerprint = MessageDigest.getInstance("SHA-256")
             .digest((installation + ":" + token).toByteArray()).joinToString("") { "%02x".format(it) }
         if (session.readAux(owner, PushBridge.ACK) == fingerprint) {
-            Log.i(PushBridge.TAG, "Registration already acknowledged for FID/token")
+            Log.i(PushBridge.TAG, "Push registration already acknowledged for this FID/token")
             return
         }
         val api = LocketApiClient(
@@ -136,24 +146,29 @@ internal class PushRegistrationJob : JobService() {
             replaceTokens = session::replaceTokens
         )
         val result = PushBridge.registrationLock.withLock {
-            if (!active() || PushBridge.loggingOut) return
-            api.registerNotificationToken(owner, token, installation)
+            if (!active() || PushBridge.loggingOut) {
+                Result.failure(IllegalStateException("Session changed"))
+            } else {
+                api.registerNotificationToken(owner, token, installation)
+            }
         }
         if (!active() || PushBridge.loggingOut) return
         if (result.isSuccess) {
             session.writeAux(owner, PushBridge.ACK, fingerprint)
             session.writeAux(owner, PushBridge.REGISTERED_FID, installation)
-            Log.i(PushBridge.TAG, "Server acknowledged token; delivery not yet verified")
+            Log.i(PushBridge.TAG, "Push registration accepted by server")
         } else {
-            Log.w(PushBridge.TAG, "Server rejected token or acknowledgement unverified")
+            // Never log the token, FID, request body or response body.
+            val reason = result.exceptionOrNull()?.javaClass?.simpleName ?: "unknown"
+            Log.w(PushBridge.TAG, "Push registration failed code=$reason")
         }
     }
+}
 
-    private suspend fun <T> Task<T>.awaitValue(): T = suspendCancellableCoroutine { continuation ->
-        addOnCompleteListener { task ->
-            if (!continuation.isActive) return@addOnCompleteListener
-            if (task.isSuccessful) continuation.resume(task.result)
-            else continuation.resumeWithException(task.exception ?: IllegalStateException("FCM task failed"))
-        }
+internal suspend fun <T> Task<T>.awaitValue(): T = suspendCancellableCoroutine { continuation ->
+    addOnCompleteListener { task ->
+        if (!continuation.isActive) return@addOnCompleteListener
+        if (task.isSuccessful) continuation.resume(task.result)
+        else continuation.resumeWithException(task.exception ?: IllegalStateException("FCM task failed"))
     }
 }

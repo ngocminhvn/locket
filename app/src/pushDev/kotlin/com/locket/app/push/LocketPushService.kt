@@ -33,9 +33,20 @@ class LocketPushService : FirebaseMessagingService() {
         Log.i(PushBridge.TAG, "FCM received; type=${route?.type ?: type ?: "unknown"}; notification=${message.notification != null}; priority=${message.priority}; originalPriority=${message.originalPriority}")
 
         if (route?.type == "chat-message") {
+            val conversationId = route.target
+            if (conversationId.isNullOrBlank()) {
+                Log.w(PushBridge.TAG, "Chat push without conversationId")
+                return
+            }
             // Realtime only runs while the app is foreground. A background chat
-            // signal becomes a notification backed by a fresh API read.
-            ChatNotificationJob.schedule(app, route.target)
+            // signal becomes a notification backed by a fresh API read. Post a
+            // provisional alert immediately so a slow or failed API read cannot
+            // swallow the notification; the job replaces it with real content.
+            if (!isAppInForeground(app)) {
+                val notification = message.notification
+                app.notifyChatMessage(conversationId, notification?.title, notification?.body)
+            }
+            ChatNotificationJob.schedule(app, conversationId)
             Log.i(PushBridge.TAG, "Chat notification job enqueued")
             return
         }
