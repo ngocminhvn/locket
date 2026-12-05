@@ -146,8 +146,8 @@ class LocketPushService : FirebaseMessagingService() {
         val id = if (groupId != null) groupId.hashCode() else messageId?.hashCode() ?: System.nanoTime().hashCode()
         val pending = android.app.PendingIntent.getActivity(app, id, intent,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-        val builder = androidx.core.app.NotificationCompat.Builder(app, channel.first)
-            .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title)
+        val builder = NotificationAppearance.apply(app, androidx.core.app.NotificationCompat.Builder(app, channel.first))
+            .setContentTitle(title)
             .setContentText(notification?.body).setAutoCancel(true).setContentIntent(pending)
             .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
         if (groupId != null) {

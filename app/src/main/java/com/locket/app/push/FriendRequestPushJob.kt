@@ -156,8 +156,7 @@ object FriendRequestPushJob {
                 val click = PendingIntent.getActivity(app, 41206, intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 val name = friend.displayName.takeIf { it.isNotBlank() && it != friend.uid }
-                val n = NotificationCompat.Builder(app, CHANNEL)
-                    .setSmallIcon(android.R.drawable.stat_notify_more)
+                val n = NotificationAppearance.apply(app, NotificationCompat.Builder(app, CHANNEL))
                     .setContentTitle("Đã kết bạn")
                     .setContentText(name?.let { "$it đã đồng ý kết bạn" } ?: "Lời mời kết bạn đã được chấp nhận")
                     .setContentIntent(click).setAutoCancel(true)
@@ -184,8 +183,7 @@ object FriendRequestPushJob {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val pending = PendingIntent.getActivity(context, 41205, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val notification = NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_notify_more)
+            val notification = NotificationAppearance.apply(context, NotificationCompat.Builder(context, CHANNEL))
                 .setContentTitle("Lời mời kết bạn")
                 .setContentText(name?.let { "$it đã gửi lời mời kết bạn" } ?: "Bạn có lời mời kết bạn mới")
                 .setContentIntent(pending)

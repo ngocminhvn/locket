@@ -194,7 +194,7 @@ class LocketApplication : Application(), ImageLoaderFactory {
         val pending = android.app.PendingIntent.getActivity(this, requestCode, launch,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         val notification = androidx.core.app.NotificationCompat.Builder(this, MESSAGE_CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .let { com.locket.app.push.NotificationAppearance.apply(this, it) }
             .setContentTitle(title?.takeIf { it.isNotBlank() } ?: "Locket")
             .setContentText(text?.takeIf { it.isNotBlank() } ?: "Tin nhắn mới")
             .setContentIntent(pending)
