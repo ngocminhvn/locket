@@ -231,6 +231,13 @@ class MainActivity : ComponentActivity() {
                     if (!isLoggedIn) {
                         com.locket.app.ui.components.clearReportedFailures()
                         currentScreen = "welcome"
+                        showProfileScreen = false
+                        showFriendsScreen = false
+                        activeChatFriend = null
+                        selectedGridIndex = 0
+                        widgetHomeGeneration = 0
+                        widgetTargetId = null
+                        homeTabSwipeEnabled = true
                         tabStateHolder.removeState("history")
                         tabStateHolder.removeState("chat")
                     } else {
@@ -387,6 +394,18 @@ class MainActivity : ComponentActivity() {
                         .background(LocketBlack)
                 ) {
                     when {
+                        // Authentication takes precedence over any retained overlay or tab.
+                        !isLoggedIn -> {
+                            if (currentScreen == "login") {
+                                LoginScreen(
+                                    viewModel = viewModel,
+                                    onBack = { currentScreen = "welcome" },
+                                    onLoginSuccess = { currentScreen = "camera" }
+                                )
+                            } else {
+                                WelcomeScreen(onNavigateToLogin = { currentScreen = "login" })
+                            }
+                        }
                         widgetRequest != null && isLoggedIn -> {
                             androidx.compose.material3.CircularProgressIndicator(
                                 modifier = Modifier.align(Alignment.Center),

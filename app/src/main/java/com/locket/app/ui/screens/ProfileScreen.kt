@@ -94,7 +94,6 @@ fun ProfileScreen(
     var showAppInfo by remember { mutableStateOf(false) }
     var showBlockedUsers by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
-    var showBirthdayDialog by remember { mutableStateOf(false) }
     var isUploadingAvatar by remember { mutableStateOf(false) }
     var goldBadgeActive by remember { mutableStateOf(AppearancePrefs.badge(context)) }
     var appearanceSheet by remember { mutableStateOf<String?>(null) }
@@ -350,12 +349,6 @@ fun ProfileScreen(
 
             SectionTitle("Tổng quát")
             GeneralProfileSettings(viewModel, user.displayName) { showEditNameDialog = true }
-            SettingsItem(
-                icon = { Text("🎂", fontSize = 20.sp) },
-                title = if (user.birthdayMdd == null) "Thêm sinh nhật" else "Sửa sinh nhật",
-                trailing = { com.locket.app.model.decodeBirthday(user.birthdayMdd)?.let { Text("${it.dayOfMonth}/${it.monthValue}", color = LocketTextDim) } },
-                onClick = { showBirthdayDialog = true }
-            )
             Spacer(modifier = Modifier.height(16.dp))
 
             // Section: Riêng tư & bảo mật
@@ -433,8 +426,6 @@ fun ProfileScreen(
         if (showQrModal) {
             QrShareBottomSheet(user = user, viewModel = viewModel, onDismiss = { showQrModal = false })
         }
-
-        if (showBirthdayDialog) BirthdayEditDialog(user.birthdayMdd, viewModel) { showBirthdayDialog = false }
 
         if (showEditNameDialog) {
             EditNameDialog(

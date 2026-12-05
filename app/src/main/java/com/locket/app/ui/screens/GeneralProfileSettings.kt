@@ -76,8 +76,8 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
     GeneralRow(Icons.Default.Email, "Thay đổi địa chỉ email", shown(details?.email)) { open("email") }
     val birthdayLabel = details?.birthdayMdd?.let {
         runCatching { MonthDay.of(it / 100, it % 100) }.getOrNull()
-    }?.let { "Tháng ${it.monthValue} ${it.dayOfMonth}" }
-    GeneralRow(Icons.Default.Cake, "Edit birthday", shown(birthdayLabel)) { open("birthday") }
+    }?.let { "${it.dayOfMonth}/${it.monthValue}" }
+    GeneralRow(Icons.Default.Cake, "Ngày sinh", shown(birthdayLabel)) { open("birthday") }
     if (readError != null) {
         com.locket.app.ui.components.FailureDetails(readError.orEmpty(), onRetry = if (loading) null else {{ scope.launch { refresh() }; Unit }})
     }
