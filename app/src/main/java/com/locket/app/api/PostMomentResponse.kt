@@ -48,10 +48,16 @@ internal fun momentResponseDiagnostic(endpoint: String, code: Int?, body: String
  * An absent/null status is not a failure; an explicit invalid status, errors,
  * or missing canonical UID remains unconfirmed. Never replay a POST here.
  */
-internal fun parsePostMomentResponse(code: Int, body: String): LocketApiClient.PostResult {
-    fun fail(reason: String) = LocketApiClient.PostResult(false,
-        errorMessage = momentResponseDiagnostic("postMomentV2", code, body, reason))
-    if (code !in 200..299) return fail("HTTP không thành công")
+internal fun parsePostMomentResponse(
+    code: Int,
+    body: String,
+    expectedRestoreDate: Int? = null,
+    previousStreakCount: Int? = null
+): LocketApiClient.PostResult {
+    fun fail(reason: String, rateLimited: Boolean = false) = LocketApiClient.PostResult(false,
+        errorMessage = momentResponseDiagnostic("postMomentV2", code, body, reason),
+        restoreRateLimited = rateLimited)
+    if (code !in 200..299 || (expectedRestoreDate != null && code != 200)) return fail("HTTP không thành công")
     val root = runCatching { JsonParser.parseString(body) }.getOrNull()
         ?.takeIf { it.isJsonObject }?.asJsonObject ?: return fail("JSON phản hồi không hợp lệ")
     fun hasError(value: JsonElement?): Boolean =
@@ -61,6 +67,14 @@ internal fun parsePostMomentResponse(code: Int, body: String): LocketApiClient.P
     val statusValue = result.get("status")?.takeUnless { it.isJsonNull }
     val status = statusValue?.let { runCatching { it.asString.toInt() }.getOrNull() }
     val statusLabel = statusValue?.toString() ?: "không có"
+    if (expectedRestoreDate != null) {
+        val errors = result.get("errors")?.takeIf { it.isJsonArray }?.asJsonArray
+        val messages = errors?.mapNotNull { it.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString }.orEmpty()
+        if (status == 400 && "Streak couldn't be restored" in messages)
+            return fail("Máy chủ từ chối: ngày này không khôi phục được nữa")
+        if (status == 401 && "Too many requests" in messages)
+            return fail("Gửi quá nhanh, chờ vài phút rồi thử lại", rateLimited = true)
+    }
     if (statusValue != null && (status == null || status !in 200..299))
         return fail("result.status: $statusLabel — không thành công")
     if (hasError(root.get("error")) || hasError(root.get("errors")) ||
@@ -78,6 +92,20 @@ internal fun parsePostMomentResponse(code: Int, body: String): LocketApiClient.P
         ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
         ?.asString?.takeIf { it.isNotBlank() }
     val id = uid(item) ?: uid(result)
-        ?: return fail("result.status: $statusLabel — thiếu canonical_uid, chưa xác nhận đã đăng")
-    return LocketApiClient.PostResult(success = true, momentId = id)
+    if (expectedRestoreDate != null) {
+        val containers = listOfNotNull(result, item)
+        fun strictInt(value: JsonElement?): Int? = value?.takeIf {
+            it.isJsonPrimitive && it.asJsonPrimitive.isNumber
+        }?.asString?.toIntOrNull()
+        val dates = containers.mapNotNull { it.get("streak_recovery_yyyymmdd") }
+        if (dates.isEmpty() || dates.any { strictInt(it) != expectedRestoreDate })
+            return fail("Chưa xác nhận được ngày khôi phục; không gửi lại để tránh đăng trùng")
+        val streaks = containers.mapNotNull { it.get("streak") }
+        if (previousStreakCount != null && streaks.any {
+            !it.isJsonObject || strictInt(it.asJsonObject.get("count")) != previousStreakCount + 1
+        }) return fail("Chưa xác nhận được số ngày chuỗi sau khôi phục")
+        return LocketApiClient.PostResult(success = true, momentId = id)
+    }
+    return LocketApiClient.PostResult(success = true, momentId = id
+        ?: return fail("result.status: $statusLabel — thiếu canonical_uid, chưa xác nhận đã đăng"))
 }

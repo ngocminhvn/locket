@@ -182,7 +182,8 @@ class LocketApiClient(
     data class PostResult(
         val success: Boolean,
         val momentId: String? = null,
-        val errorMessage: String? = null
+        val errorMessage: String? = null,
+        val restoreRateLimited: Boolean = false
     )
 
     // ==========================================
@@ -2526,7 +2527,8 @@ class LocketApiClient(
         expectedUid: String,
         restoreStreakForYyyymmdd: Int? = null,
         selfOnly: Boolean = false,
-        groupId: String? = null
+        groupId: String? = null,
+        recoveryPreviousCount: Int? = null
     ): PostResult = withContext(Dispatchers.IO) {
         val owner = getUid()
         val token = getToken()
@@ -2550,7 +2552,7 @@ class LocketApiClient(
                 addProperty("md5", md5)
                 if (!videoUrl.isNullOrBlank()) addProperty("video_url", videoUrl)
                 if (restoreStreakForYyyymmdd != null) {
-                    require(updateStreakForYyyymmdd == null && videoUrl == null)
+                    require(updateStreakForYyyymmdd == null && videoUrl == null && selfOnly && recipients.isEmpty())
                     addProperty("restore_streak_for_yyyymmdd", restoreStreakForYyyymmdd)
                 } else if (!updateStreakForYyyymmdd.isNullOrBlank()) {
                     addProperty("update_streak_for_yyyymmdd", updateStreakForYyyymmdd.toInt())
@@ -2575,7 +2577,7 @@ class LocketApiClient(
                 .build()
 
             awaitHttp(request, nonReplayClient) { it.code to it.body.string() }.let { (code, responseBody) ->
-                parsePostMomentResponse(code, responseBody)
+                parsePostMomentResponse(code, responseBody, restoreStreakForYyyymmdd, recoveryPreviousCount)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

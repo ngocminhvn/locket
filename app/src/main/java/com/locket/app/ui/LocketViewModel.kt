@@ -1694,23 +1694,20 @@ class LocketViewModel(
         }
     }
 
-    private val _restoredStreakDate = MutableStateFlow<Int?>(null)
-    val restoredStreakDate = _restoredStreakDate.asStateFlow()
+    private val _streakRecoveryRevision = MutableStateFlow(0)
+    val streakRecoveryRevision = _streakRecoveryRevision.asStateFlow()
 
-    internal suspend fun fetchRecoveryCandidate(owner: String): Result<Int?> {
+    internal data class RecoveryCandidate(val date: Int, val count: Int)
+
+    internal suspend fun fetchRecoveryCandidate(owner: String): Result<RecoveryCandidate?> {
         if (owner.isBlank() || !activeAccount(owner)) return Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
         val result = apiClient.fetchServerStreak(owner)
         if (!activeAccount(owner)) return Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
         return result.map { streak ->
-            val today = java.time.LocalDate.now()
-            val yesterday = today.minusDays(1)
-            // Only the supported single missed day is offered. A deleted photo
-            // does not change the server streak; old past_streak is not eligible evidence.
-            if (streak.count <= 0 || streak.lastUpdated != yesterday.minusDays(1)) null
-            else {
-                val date = yesterday.year * 10000 + yesterday.monthValue * 100 + yesterday.dayOfMonth
-                date.takeIf { sessionManager.readAux(owner, "restored-streak-date:$it") != "true" }
-            }
+            // Server metadata is authoritative; never hide a candidate using
+            // legacy local success flags or retained moment history.
+            streakRecoveryDate(java.time.LocalDate.now(), streak.count, streak.lastUpdated)
+                ?.let { RecoveryCandidate(it, streak.count) }
         }
     }
 
@@ -1731,12 +1728,12 @@ class LocketViewModel(
         if (owner.isBlank() || !activeAccount(owner) || (expectedOwner != null && expectedOwner != owner)) return@withLock false
         com.locket.app.api.MomentAudience.validate(owner, recipients, selfOnly, groupId)
         require(groupId == null || restoreDate == null) { "Không thể dùng bài nhóm để khôi phục chuỗi" }
-        require(!selfOnly || restoreDate == null) { "Không thể dùng ảnh riêng tư để khôi phục chuỗi" }
+        require(restoreDate == null || (selfOnly && recipients.isEmpty())) { "Khôi phục chuỗi chỉ gửi ảnh riêng tư" }
         restoreUploadsLocked(owner)
         if (!activeAccount(owner) ||
             pendingUploads.size + failedUploads.size + (if (activeUpload != null) 1 else 0) >= 8) return@withLock false
         if (restoreDate != null) {
-            check(videoFile == null && restoreDate == fetchRecoveryCandidate(owner).getOrThrow()) { "Ngày khôi phục không còn phù hợp" }
+            check(videoFile == null && restoreDate == fetchRecoveryCandidate(owner).getOrThrow()?.date) { "Ngày khôi phục không còn phù hợp" }
             check(activeUpload?.restoreDate != restoreDate && pendingUploads.none { it.restoreDate == restoreDate } && failedUploads.values.none { it.restoreDate == restoreDate }) { "Ảnh khôi phục ngày này đã có trong hàng đợi" }
         }
         UploadCaption.validate(caption, overlaysJson)
@@ -1773,6 +1770,20 @@ class LocketViewModel(
             uploadRestoreLock.withLock {
                 val item = failedUploads[id] ?: return@withLock
                 if (!activeAccount(item.owner)) return@withLock
+                // An ambiguous restore may already have posted even if the
+                // streak has not advanced. Never replay it merely on user retry.
+                if (item.restoreDate != null && item.attemptedPost) {
+                    val current = apiClient.fetchServerStreak(item.owner)
+                    if (!activeAccount(item.owner)) return@withLock
+                    _streakRecoveryRevision.update { it + 1 }
+                    val day = java.time.LocalDate.parse(item.restoreDate.toString(), java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                    val last = current.getOrNull()?.lastUpdated
+                    val message = if (last != null && !last.isBefore(day))
+                        "Chuỗi trên máy chủ đã cập nhật; không gửi lại ảnh khôi phục."
+                    else "Chưa xác nhận được lần gửi trước; không gửi lại để tránh đăng trùng."
+                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = message) else it } }
+                    return@withLock
+                }
                 // A retry is explicit. Keep the attemptedPost marker until a
                 // successful server response, so a second interruption is safe.
                 try {
@@ -1847,8 +1858,14 @@ class LocketViewModel(
         com.locket.app.api.MomentAudience.validate(item.owner, item.recipients, item.selfOnly, item.groupId)
         val caption = UploadCaption.validate(item.caption, item.overlaysJson)
         check(activeAccount(item.owner) && apiClient.ensureFreshToken() && activeAccount(item.owner)) { "Phiên đăng nhập không hợp lệ" }
-        item.restoreDate?.let { date ->
-            check(date == fetchRecoveryCandidate(item.owner).getOrThrow()) { "Ngày khôi phục không còn phù hợp" }
+        val recovery = item.restoreDate?.let { date ->
+            // Old queued public restores must not be sent or silently change audience.
+            check(item.selfOnly && item.recipients.isEmpty() && item.groupId == null && !item.hasVideo) {
+                "Yêu cầu khôi phục cũ không hợp lệ; hãy hủy và chọn lại ảnh riêng tư"
+            }
+            checkNotNull(fetchRecoveryCandidate(item.owner).getOrThrow()?.takeIf { it.date == date }) {
+                "Ngày khôi phục không còn phù hợp"
+            }
         }
         val mediaId = item.mediaObjectId ?: newMediaObjectId().also {
             item.mediaObjectId = it
@@ -1888,6 +1905,12 @@ class LocketViewModel(
         val today = todayYyyymmdd()
         val streak = today.takeIf { item.restoreDate == null && sessionManager.streakLastUpdatedYyyymmdd != it }
         check(apiClient.ensureFreshToken() && activeAccount(item.owner)) { "Phiên đăng nhập không hợp lệ" }
+        if (recovery != null) {
+            check(streakRecoveryDate(java.time.LocalDate.now(), recovery.count,
+                java.time.LocalDate.parse(recovery.date.toString(), java.time.format.DateTimeFormatter.BASIC_ISO_DATE).minusDays(1)) == recovery.date) {
+                "Ngày khôi phục không còn phù hợp"
+            }
+        }
         item.attemptedPost = true
         // Write-ahead marker: never blindly retry an ambiguous post after restart.
         withContext(Dispatchers.IO) { uploadStore.save(item) }
@@ -1902,16 +1925,25 @@ class LocketViewModel(
             expectedUid = item.owner,
             restoreStreakForYyyymmdd = item.restoreDate,
             selfOnly = item.selfOnly,
-            groupId = item.groupId
+            groupId = item.groupId,
+            recoveryPreviousCount = recovery?.count
         )
-        check(post.success) { post.errorMessage ?: "Lỗi đăng khoảnh khắc" }
-        if (activeAccount(item.owner)) {
-            if (streak != null) sessionManager.streakLastUpdatedYyyymmdd = streak
-            item.restoreDate?.let { date ->
-                sessionManager.writeAux(item.owner, "restored-streak-date:$date", "true")
-                _restoredStreakDate.value = date
+        if (recovery != null && activeAccount(item.owner)) {
+            // Only an explicit rate-limit rejection permits a manual retry.
+            if (post.restoreRateLimited) {
+                item.attemptedPost = false
+                withContext(Dispatchers.IO) { uploadStore.save(item) }
+            }
+            _streakRecoveryRevision.update { it + 1 }
+            if (!post.success && !post.restoreRateLimited) {
+                // Re-read the authoritative state, but absence of progress is
+                // not evidence that the previous POST did not create a moment.
+                apiClient.fetchServerStreak(item.owner)
+                if (activeAccount(item.owner)) _streakRecoveryRevision.update { it + 1 }
             }
         }
+        check(post.success) { post.errorMessage ?: "Lỗi đăng khoảnh khắc" }
+        if (activeAccount(item.owner) && streak != null) sessionManager.streakLastUpdatedYyyymmdd = streak
     }
 
     private fun clearMomentUploads() {

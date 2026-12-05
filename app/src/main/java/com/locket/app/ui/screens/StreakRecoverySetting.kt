@@ -39,12 +39,12 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val user by viewModel.currentUser.collectAsState()
-    val restored by viewModel.restoredStreakDate.collectAsState()
-    var candidate by remember(user.uid) { mutableStateOf<Int?>(null) }
+    val recoveryRevision by viewModel.streakRecoveryRevision.collectAsState()
+    var candidate by remember(user.uid) { mutableStateOf<LocketViewModel.RecoveryCandidate?>(null) }
     var loading by remember(user.uid) { mutableStateOf(true) }
     var streakError by remember(user.uid) { mutableStateOf(false) }
     var refreshAttempt by remember(user.uid) { mutableIntStateOf(0) }
-    LaunchedEffect(user.uid, restored, refreshAttempt) {
+    LaunchedEffect(user.uid, recoveryRevision, refreshAttempt) {
         val owner = user.uid
         candidate = null
         streakError = false
@@ -100,13 +100,13 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
             }
         }
     }
-    val candidateDate = candidate
+    val candidateDate = candidate?.date
     ProfileSettingsRow(
         icon = { Icon(Icons.Default.LocalFireDepartment, null, tint = Color(0xFFCCCCCC)) },
         title = "Khôi phục chuỗi",
         subtitle = when {
             busy -> "Đang đọc ảnh..."
-            candidateDate != null -> formatRecoveryDate(candidateDate)
+            candidateDate != null -> "Mất ngày ${formatRecoveryDate(candidateDate)} · chuỗi ${candidate?.count ?: 0} ngày"
             loading -> "Đang kiểm tra chuỗi..."
             streakError -> "Không kiểm tra được chuỗi · Thử lại"
             else -> "Không có chuỗi cần khôi phục"
@@ -114,8 +114,8 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
         trailing = { Icon(Icons.Default.ChevronRight, null, tint = LocketTextDim) },
         enabled = !busy && !loading && selectedDate == null && (candidate != null || streakError),
         onClick = {
-            if (candidate != null) {
-                selectedDate = candidate
+            if (candidateDate != null) {
+                selectedDate = candidateDate
                 photo = null
                 try {
                     picker.launch("image/*")
@@ -134,7 +134,8 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
                 viewModel = viewModel,
                 photo = chosen,
                 date = date,
-                eligible = candidate == date,
+                eligible = candidateDate == date,
+                streak = candidate?.count ?: 0,
                 owner = user.uid,
                 avatarUrl = user.profilePictureUrl,
                 avatarName = user.displayName.ifBlank { user.username },
@@ -150,6 +151,7 @@ private fun StreakRecoveryReview(
     photo: RecoveryPhoto,
     date: Int,
     eligible: Boolean,
+    streak: Int,
     owner: String,
     avatarUrl: String,
     avatarName: String,
@@ -178,12 +180,7 @@ private fun StreakRecoveryReview(
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { previewFailed = true }
     }
-    val zone = java.time.ZoneId.systemDefault()
-    val today = java.time.LocalDate.now(zone)
-    val streak by remember(viewModel, owner, today, zone) {
-        viewModel.observeOwnStreak(owner, today, zone)
-    }.collectAsState(0)
-
+ 
     Dialog(
         onDismissRequest = { if (!posting) onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -208,13 +205,13 @@ private fun StreakRecoveryReview(
             streakRecovery = true,
             onCancel = { if (!posting) onClose() },
             onSend = { caption, recipients, overlays, selfOnly, expectedOwner, groupId ->
-                if (!posting && eligible && preview != null && !selfOnly && groupId == null && recipients.isEmpty()) {
+                if (!posting && eligible && preview != null && selfOnly && groupId == null && recipients.isEmpty()) {
                     posting = true
                     failure = null
                     scope.launch {
                         try {
                             check(viewModel.enqueueMoment(photo.bitmap, caption, recipients, null, prepared,
-                                overlaysJson = overlays, restoreDate = date, expectedOwner = expectedOwner,
+                                overlaysJson = overlays, restoreDate = date, selfOnly = true, expectedOwner = expectedOwner,
                                 originalPhoto = photo.original)) { "Hàng đợi đầy hoặc chưa đăng nhập" }
                             transferred[0] = true
                             onClose()
@@ -244,7 +241,7 @@ private fun StreakRecoveryReview(
                     review.controls()
                     Spacer(Modifier.weight(1f))
                     Text("Gửi và khôi phục", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Ảnh sẽ được gửi cho tất cả bạn bè", color = LocketYellow, fontSize = 14.sp,
+                    Text("Ảnh chỉ được gửi riêng cho bạn", color = LocketYellow, fontSize = 14.sp,
                         modifier = Modifier.padding(top = 8.dp))
                     Text("Áp dụng cho ngày hôm qua bị bỏ lỡ.\nKết quả khôi phục do máy chủ xác nhận.",
                         color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,

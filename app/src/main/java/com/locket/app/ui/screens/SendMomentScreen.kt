@@ -133,8 +133,8 @@ internal fun rememberMomentReviewSlots(
     val recipientFriends = remember(friends, replyToFriend, selfUid) {
         (listOfNotNull(replyToFriend) + friends).filter { it.uid.isNotBlank() && it.uid != selfUid }.distinctBy { it.uid }
     }
-    var sendAll by remember(bitmap, selfUid) { mutableStateOf(replyToFriend == null) }
-    var selfOnly by remember(bitmap, selfUid) { mutableStateOf(false) }
+    var sendAll by remember(bitmap, selfUid, streakRecovery) { mutableStateOf(!streakRecovery && replyToFriend == null) }
+    var selfOnly by remember(bitmap, selfUid, streakRecovery) { mutableStateOf(streakRecovery) }
     var selectedGroupId by remember(bitmap, selfUid) { mutableStateOf<String?>(null) }
     val friendsByUid = remember(friends) { friends.associateBy { it.uid } }
     var selected by remember(bitmap, selfUid) { mutableStateOf(listOfNotNull(replyToFriend?.uid).filter { it != selfUid }.toSet()) }
@@ -599,7 +599,7 @@ internal fun rememberMomentReviewSlots(
                             else -> selected.toList()
                         }
                         onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
-                            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), if (streakRecovery) false else selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
+                            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), streakRecovery || selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
                     },
                     contentAlignment = Alignment.Center) {
                     if (isPosting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
@@ -626,7 +626,7 @@ internal fun rememberMomentReviewSlots(
                     modifier = Modifier.fillMaxWidth().padding(start = maxWidth * 0.118f, end = maxWidth * 0.05f),
                     contentPadding = PaddingValues(vertical = 8.dp)
                 ) {
-                item(key = "all-recipients") {
+                if (!streakRecovery) item(key = "all-recipients") {
                     RecipientAvatar("Tất cả", "", sendAll, true, !isPosting, itemWidth) {
                         sendAll = true
                         selfOnly = false
@@ -634,7 +634,7 @@ internal fun rememberMomentReviewSlots(
                         selected = emptySet()
                     }
                 }
-                if (!streakRecovery && selfUid.isNotBlank()) item(key = "self-recipient") {
+                if (selfUid.isNotBlank()) item(key = "self-recipient") {
                     RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth, avatarName = selfAvatarName, uid = selfUid) {
                         sendAll = false
                         selfOnly = true
