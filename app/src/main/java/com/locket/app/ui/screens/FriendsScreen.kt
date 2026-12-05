@@ -41,7 +41,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun FriendsScreen(
     viewModel: LocketViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    sharedInvite: String? = null,
+    onSharedInviteConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -67,20 +69,34 @@ fun FriendsScreen(
     var showQr by remember { mutableStateOf(false) }
     if (showQr) QrShareBottomSheet(currentUser, viewModel, onDismiss = { showQr = false })
 
-    var searchQuery by remember { mutableStateOf("") }
-    var searchedUser by remember { mutableStateOf<User?>(null) }
-    var isSearching by remember { mutableStateOf(false) }
-    var searchError by remember { mutableStateOf<String?>(null) }
+    var searchQuery by remember(currentUser.uid) { mutableStateOf("") }
+    var searchedUser by remember(currentUser.uid) { mutableStateOf<User?>(null) }
+    var isSearching by remember(currentUser.uid) { mutableStateOf(false) }
+    var searchError by remember(currentUser.uid) { mutableStateOf<String?>(null) }
+    var sendError by remember(currentUser.uid) { mutableStateOf<String?>(null) }
+    val sending = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
+    val locallySent = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
     val searchCache = remember(currentUser.uid) { linkedMapOf<String, Pair<Long, User?>>() }
+    LaunchedEffect(sharedInvite, currentUser.uid) {
+        if (!sharedInvite.isNullOrBlank() && currentUser.uid.isNotBlank()) {
+            searchQuery = sharedInvite
+            onSharedInviteConsumed()
+        }
+    }
     LaunchedEffect(searchQuery, currentUser.uid) {
         val query = searchQuery.trim()
         searchedUser = null
         searchError = null
+        sendError = null
         isSearching = false
-        if (query.length < 3) return@LaunchedEffect
+        if (query.isBlank() || currentUser.uid.isBlank()) return@LaunchedEffect
+        if (com.locket.app.api.PublicLocketInvite.parse(query) == null) {
+            return@LaunchedEffect
+        }
         val cached = searchCache[query]
         if (cached != null && android.os.SystemClock.elapsedRealtime() - cached.first < 300_000L) {
             searchedUser = cached.second
+            if (cached.second == null) searchError = "Không tìm thấy username chính xác"
             return@LaunchedEffect
         }
         isSearching = true
@@ -89,9 +105,10 @@ fun FriendsScreen(
             val result = viewModel.apiClient.searchUserByUsername(query)
             if (searchQuery.trim() == query) result.onSuccess { user ->
                 searchedUser = user
+                if (user == null) searchError = "Không tìm thấy username chính xác"
                 searchCache[query] = android.os.SystemClock.elapsedRealtime() to user
                 while (searchCache.size > 50) searchCache.remove(searchCache.keys.first())
-            }.onFailure { searchError = it.message ?: "Không tìm được người dùng" }
+            }.onFailure { if (searchQuery.trim() == query) searchError = it.message ?: "Không tìm được người dùng" }
         } finally { if (searchQuery.trim() == query) isSearching = false }
     }
 
@@ -154,7 +171,7 @@ fun FriendsScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Search Bar ("Tìm hoặc thêm bạn bè" - Calls real Locket getUserByUsername)
+                    // Exact username or explicit public invite link
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -170,7 +187,7 @@ fun FriendsScreen(
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), color = LocketYellow)
                             }
                         },
-                        placeholder = { Text("Tìm hoặc thêm bạn bè", color = LocketTextDim) },
+                        placeholder = { Text("Username hoặc link Locket", color = LocketTextDim) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -186,6 +203,8 @@ fun FriendsScreen(
                         singleLine = true
                     )
 
+                    if (searchQuery.isNotBlank()) Text("Nhập đúng username đầy đủ hoặc dán link Locket.",
+                        color = LocketTextDim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                     searchError?.let { com.locket.app.ui.components.FailureDetails(it, color = LocketRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
                     // Searched User Result Card
                     searchedUser?.let { sUser ->
@@ -211,24 +230,61 @@ fun FriendsScreen(
                                 Text(sUser.displayName, color = Color.White, fontWeight = FontWeight.Bold)
                                 Text("@${sUser.username}", color = LocketTextDim, fontSize = 12.sp)
                             }
+                            val self = sUser.uid == currentUser.uid
+                            val alreadyFriend = friends.any { it.uid == sUser.uid }
+                            val pending = sUser.uid in pendingIds || locallySent[sUser.uid] == true
+                            val incoming = incomingRequests.any { it.uid == sUser.uid }
+                            val busy = sending[sUser.uid] == true
                             Button(
                                 onClick = {
+                                    val queryAtSend = searchQuery.trim()
+                                    sending[sUser.uid] = true
+                                    sendError = null
                                     scope.launch {
-                                        val res = viewModel.sendTrackedFriendRequest(sUser.uid)
-                                        if (res.isSuccess) {
-                                            if (outbox?.stale == true) outboxRefresh++
-                                            Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            com.locket.app.ui.components.reportFailure("Lỗi kết bạn: ${res.exceptionOrNull()?.message}")
-                                        }
+                                        try {
+                                            val res = viewModel.sendTrackedFriendRequest(sUser.uid)
+                                            if (res.getOrNull() == true) {
+                                                locallySent[sUser.uid] = true
+                                                outboxRefresh++
+                                                Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
+                                            } else if (searchQuery.trim() == queryAtSend) {
+                                                val reason = res.exceptionOrNull()?.message.orEmpty()
+                                                sendError = if (reason.contains("401") || reason.contains("Unauthenticated", ignoreCase = true))
+                                                    "Máy chủ yêu cầu xác thực ứng dụng (401). Mở Locket gốc để gửi lời mời."
+                                                else reason.ifBlank { "Chưa xác nhận được lời mời kết bạn" }
+                                            }
+                                        } finally { sending.remove(sUser.uid) }
                                     }
                                 },
-                                enabled = sUser.uid !in pendingIds,
+                                enabled = !self && !alreadyFriend && !pending && !incoming && !busy,
                                 colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Text("Kết bạn", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(when {
+                                    self -> "Bạn"
+                                    alreadyFriend -> "Đã là bạn"
+                                    pending -> "Đang chờ"
+                                    incoming -> "Đã mời bạn"
+                                    busy -> "Đang gửi"
+                                    else -> "Kết bạn"
+                                }, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
+                        }
+                        sendError?.let { reason ->
+                            Text(reason, color = LocketRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                            val officialUrl = com.locket.app.api.PublicLocketInvite.officialUrl(searchQuery)
+                            if (officialUrl != null) TextButton(onClick = {
+                                val uri = android.net.Uri.parse(officialUrl)
+                                val direct = Intent(Intent.ACTION_VIEW, uri).setPackage("com.locket.Locket")
+                                try {
+                                    context.startActivity(direct)
+                                } catch (_: android.content.ActivityNotFoundException) {
+                                    try { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                    catch (_: android.content.ActivityNotFoundException) {
+                                        Toast.makeText(context, "Không có ứng dụng mở link Locket", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }) { Text("Mở trong Locket gốc") }
                         }
                     }
 

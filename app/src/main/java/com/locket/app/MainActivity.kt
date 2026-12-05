@@ -78,6 +78,14 @@ class MainActivity : ComponentActivity() {
         widgetHomeRequest.value = WidgetOpenRequest(++widgetGeneration, owner, target, snapshot)
     }
     private val pushRoute = kotlinx.coroutines.flow.MutableStateFlow<com.locket.app.push.PushRoute?>(null)
+    private val sharedInvite = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    private fun readSharedInvite(intent: android.content.Intent) {
+        if (intent.action != android.content.Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = intent.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString()?.trim()?.take(2048) ?: return
+        if (com.locket.app.api.PublicLocketInvite.parse(text) != null &&
+            (text.contains("locket.cam/") || text.contains("locket.camera/"))) sharedInvite.value = text
+    }
 
     private fun notificationRoute(intent: android.content.Intent) =
         com.locket.app.push.PushRoute.parse(
@@ -88,6 +96,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        readSharedInvite(intent)
         val route = notificationRoute(intent)
         if (route != null) pushRoute.value = route
         else if (intent.getBooleanExtra("open_chat", false)) chatNotificationRequest.value++
@@ -141,6 +150,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) {
+            readSharedInvite(intent)
             pushRoute.value = notificationRoute(intent)
             if (pushRoute.value == null && intent.getBooleanExtra("open_home", false)) enqueueWidgetOpen(intent)
         }
@@ -215,6 +225,16 @@ class MainActivity : ComponentActivity() {
                     } else {
                         prewarmCameraProvider()
                         requestNotificationPermission()
+                    }
+                }
+
+                val inviteToOpen by sharedInvite.collectAsState()
+                LaunchedEffect(inviteToOpen, isLoggedIn) {
+                    if (inviteToOpen != null && isLoggedIn) {
+                        showProfileScreen = false
+                        showFriendsScreen = true
+                        activeChatFriend = null
+                        viewModel.closeChat()
                     }
                 }
 
@@ -371,7 +391,9 @@ class MainActivity : ComponentActivity() {
                         showFriendsScreen -> {
                             FriendsScreen(
                                 viewModel = viewModel,
-                                onBack = { showFriendsScreen = false }
+                                onBack = { showFriendsScreen = false },
+                                sharedInvite = inviteToOpen,
+                                onSharedInviteConsumed = { sharedInvite.value = null }
                             )
                         }
                         currentScreen in listOf("history", "camera", "feed", "grid", "chat") -> {

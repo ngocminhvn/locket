@@ -23,6 +23,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
@@ -1138,34 +1139,45 @@ class LocketApiClient(
         }
     }
 
+    // Public profile pages do not receive account credentials, cookies, or
+    // authentication headers. Do not follow redirects to other endpoints.
+    private val publicInviteClient by lazy {
+        OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false).build()
+    }
+
     suspend fun searchUserByUsername(username: String): Result<User?> = withContext(Dispatchers.IO) {
         try {
-            val payload = JsonObject().apply {
-                add("data", JsonObject().apply {
-                    addProperty("username", username)
-                })
+            val owner = getUid()?.takeIf { it.isNotBlank() } ?: error("Chưa đăng nhập")
+            val target = PublicLocketInvite.parse(username)
+                ?: error("Nhập username đầy đủ hoặc link Locket hợp lệ")
+            val token = target.inviteToken ?: run {
+                val url = PublicLocketInvite.profileUrl(checkNotNull(target.username))
+                val request = Request.Builder().url(url).get().build()
+                val html = awaitHttp(request, publicInviteClient) { response ->
+                    if (response.code == 404) return@awaitHttp null
+                    check(response.isSuccessful) { "Trang Locket trả HTTP ${response.code}" }
+                    val limit = 256L * 1024L
+                    val body = response.body
+                    check(body.contentLength() <= limit && !body.source().request(limit + 1)) {
+                        "Trang Locket quá lớn"
+                    }
+                    body.source().readUtf8()
+                } ?: return@withContext Result.success(null)
+                PublicLocketInvite.extractToken(html)
             }
-            val bytes = callEndpointBytes("getUserByUsername", payload, propagateFailure = true, cancellable = true)
-            val root = bytes?.let { gson.fromJson(it.toString(Charsets.UTF_8), JsonObject::class.java) }
-            val resp = root?.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: root
-            if (resp != null && resp.get("status")?.asInt == 200) {
-                val data = resp.getAsJsonObject("data")
-                val user = User(
-                    uid = data.get("uid")?.asString ?: "",
-                    username = data.get("username")?.asString ?: username,
-                    displayName = data.get("first_name")?.asString ?: username,
-                    profilePictureUrl = data.get("profile_picture_url")?.asString ?: ""
-                )
-                Result.success(user)
-            } else if (resp?.get("status")?.asInt == 404) {
-                Result.success(null)
-            } else {
-                Result.failure(Exception("Không tìm được người dùng: máy chủ chưa trả kết quả hợp lệ"))
+            check(getUid() == owner && ensureFreshToken() && getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            val profile = fetchUserProfile(PublicLocketInvite.uid(token)).getOrThrow()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            check(profile.username.isNotBlank() && (target.username == null ||
+                profile.username.equals(target.username, ignoreCase = true))) {
+                "Hồ sơ không khớp username đã nhập"
             }
+            Result.success(profile)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) {
-            Result.failure(e)
-        }
+        catch (e: Exception) { Result.failure(e) }
     }
 
     suspend fun sendFriendRequest(targetUid: String): Result<Boolean> = withContext(Dispatchers.IO) {
