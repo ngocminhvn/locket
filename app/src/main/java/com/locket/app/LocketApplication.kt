@@ -1,6 +1,10 @@
 package com.locket.app
 
 import android.app.Application
+import android.app.Activity
+import android.content.ComponentCallbacks2
+import android.os.Bundle
+import coil.memory.MemoryCache
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -28,9 +32,37 @@ class LocketApplication : Application(), ImageLoaderFactory {
     lateinit var cache: LocketCache
         private set
 
+    // All activities count, including widget configuration. A background FCM
+    // worker can read the warm RAM cache, but must not repopulate it.
+    private val photoMemoryLock = Any()
+    private var visibleActivities = 0
+    private var photoMemoryCache: MemoryCache? = null
+
+    private val photoLifecycle = object : ActivityLifecycleCallbacks {
+        override fun onActivityStarted(activity: Activity) {
+            synchronized(photoMemoryLock) { visibleActivities++ }
+        }
+        override fun onActivityStopped(activity: Activity) {
+            synchronized(photoMemoryLock) {
+                visibleActivities = (visibleActivities - 1).coerceAtLeast(0)
+                if (visibleActivities == 0 && !activity.isChangingConfigurations) {
+                    // Coil 2.7 trims its strong LRU to half its current size
+                    // at RUNNING_LOW. Weak references and disk cache stay intact.
+                    photoMemoryCache?.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+                }
+            }
+        }
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
+        registerActivityLifecycleCallbacks(photoLifecycle)
         createMessageChannel()
         com.locket.app.push.FriendRequestPushJob.createChannel(this)
         getSystemService(android.app.NotificationManager::class.java)?.createNotificationChannel(
@@ -82,6 +114,17 @@ class LocketApplication : Application(), ImageLoaderFactory {
      */
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
+            .memoryCache {
+                val backing = MemoryCache.Builder(this).build()
+                synchronized(photoMemoryLock) { photoMemoryCache = backing }
+                object : MemoryCache by backing {
+                    override fun set(key: MemoryCache.Key, value: MemoryCache.Value) {
+                        synchronized(photoMemoryLock) {
+                            if (visibleActivities > 0) backing[key] = value
+                        }
+                    }
+                }
+            }
             .components { add(com.locket.app.storage.AvatarImages.SingleFlight(avatarProfiles)) }
             .diskCache {
                 DiskCache.Builder()

@@ -28,6 +28,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -447,8 +450,27 @@ class LocketViewModel(
      * cache nen hien ngay (neu anh da kip tai ve truoc).
      */
     private val thumbnailJobs = mutableSetOf<Job>()
+    private val foregroundPrefetchJobs = mutableSetOf<Job>()
+
+    // Screen-owned collectors survive STOP/START; only their current I/O scope
+    // is cancelled. The next visible scroll window can warm images again.
+    private suspend fun withForegroundPrefetch(block: suspend CoroutineScope.() -> Unit) {
+        if (!foreground) return
+        try {
+            kotlinx.coroutines.coroutineScope {
+                val job = checkNotNull(coroutineContext[Job])
+                foregroundPrefetchJobs.add(job)
+                try { if (foreground) block() }
+                finally { foregroundPrefetchJobs.remove(job) }
+            }
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            if (foreground) throw e
+        }
+    }
 
     fun prefetchThumbnails(urls: List<String>, sizePx: Int = LocketApplication.instance.resources.displayMetrics.widthPixels) {
+        if (!foreground) return
         val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             prefetchThumbnailWindow(urls, sizePx)
         }
@@ -458,12 +480,12 @@ class LocketViewModel(
     }
 
     /** A screen-owned, cancellable window rather than a queue for every scroll position. */
-    internal suspend fun prefetchThumbnailWindow(urls: List<String>, sizePx: Int) {
+    internal suspend fun prefetchThumbnailWindow(urls: List<String>, sizePx: Int) = withForegroundPrefetch {
         val owner = sessionManager.currentUser.uid
         val size = sizePx.coerceAtLeast(1)
         val candidates = urls.distinct().filter { it.isNotBlank() && it != sessionManager.currentUser.profilePictureUrl }
         for (batch in candidates.chunked(3)) {
-            if (!foreground || !activeAccount(owner)) return
+            if (!foreground || !activeAccount(owner)) return@withForegroundPrefetch
             kotlinx.coroutines.coroutineScope {
                 batch.map { url ->
                     async {
@@ -482,9 +504,10 @@ class LocketViewModel(
     }
 
     private suspend fun preloadImage(url: String, size: Int, urgent: Boolean = false): Boolean {
-        if (url.isBlank() || url in deletedMediaUrls) return false
+        if (!foreground || url.isBlank() || url in deletedMediaUrls) return false
         val app = LocketApplication.instance
         suspend fun fetch(): Boolean {
+            if (!foreground) return false
             val request = photoRequest(app, url, size).build()
             return app.imageLoader.execute(request) is coil.request.SuccessResult
         }
@@ -498,18 +521,19 @@ class LocketViewModel(
     }
 
     /** Warm only the next few avatars; the scrolling caller owns cancellation. */
-    internal suspend fun prefetchVisibleAvatars(friends: List<Friend>, sizePx: Int) {
+    internal suspend fun prefetchVisibleAvatars(friends: List<Friend>, sizePx: Int) = withForegroundPrefetch {
         val app = LocketApplication.instance
         val profiles = app.avatarProfiles
-        val account = profiles.account() ?: return
+        val account = profiles.account() ?: return@withForegroundPrefetch
         val seen = mutableSetOf<String>()
         for (friend in friends.take(4)) {
-            if (!foreground || !activeAccount(account.uid) || !profiles.isActive(account)) return
+            if (!foreground || !activeAccount(account.uid) || !profiles.isActive(account)) return@withForegroundPrefetch
             if (friend.uid == account.uid) continue
             val source = profiles.source(account, friend.uid, friend.avatarUrl)
             if (source.url.isBlank() || !seen.add(source.url)) continue
             prefetchSlots.acquire()
             try {
+                if (!foreground || !activeAccount(account.uid)) return@withForegroundPrefetch
                 app.imageLoader.execute(AvatarImages.request(app, account, friend.uid, source, sizePx))
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -531,7 +555,7 @@ class LocketViewModel(
                                 forward: Boolean = true, targetIndex: Int = currentIndex,
                                 sizePx: Int = LocketApplication.instance.resources.displayMetrics.widthPixels) {
         cancelMomentPrefetch()
-        if (moments.isEmpty()) return
+        if (!foreground || moments.isEmpty()) return
         val app = LocketApplication.instance
         val size = sizePx.coerceAtLeast(1)
         val plan = momentPrefetchPlan(moments.size, currentIndex, targetIndex, count, forward)
@@ -552,7 +576,10 @@ class LocketViewModel(
             val videos = (-3..3).filter { it != 0 }.mapNotNull {
                 moments.getOrNull(targetIndex + it)?.videoUrl?.takeIf(String::isNotBlank)
             }.distinct()
-            for (url in videos) if (url !in deletedMediaUrls) MomentVideoCache.prefetch(app, url)
+            for (url in videos) {
+                if (!foreground) return@launch
+                if (url !in deletedMediaUrls) MomentVideoCache.prefetch(app, url)
+            }
         }
     }
 
@@ -1000,6 +1027,7 @@ class LocketViewModel(
             _chatRealtime.value = false
             cancelMomentPrefetch()
             cancelThumbnailJobs()
+            foregroundPrefetchJobs.toList().forEach { it.cancel() }
         }
     }
 
@@ -2864,6 +2892,7 @@ class LocketViewModel(
         apiClient.clearUserNameCache()
         cancelThumbnailJobs()
         cancelMomentPrefetch()
+        foregroundPrefetchJobs.toList().forEach { it.cancel() }
         viewedMomentUids.clear()
         _momentViewCounts.value = emptyMap()
         _momentViewers.value = emptyMap()
