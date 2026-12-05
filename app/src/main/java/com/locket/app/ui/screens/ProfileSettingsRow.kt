@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
@@ -17,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.theme.LocketFontFamily
 import com.locket.app.ui.theme.LocketTextDim
+import com.locket.app.ui.theme.withLocketSpacing
 
 // Explicit metrics: changing only fontSize inherits Material3's body line-height
 // and letter spacing, which leaves too much vertical space for profile subtitles.
@@ -25,10 +25,8 @@ internal fun profileTextStyle(size: TextUnit, line: TextUnit, weight: FontWeight
     fontFamily = LocketFontFamily,
     fontSize = size,
     lineHeight = line,
-    fontWeight = weight,
-    letterSpacing = 0.sp,
-    platformStyle = PlatformTextStyle(includeFontPadding = false)
-)
+    fontWeight = weight
+).withLocketSpacing()
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

@@ -833,8 +833,7 @@ internal fun rememberMomentReviewSlots(
 private fun InlineCaptionEditor(text: String, onTextChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val style = TextStyle(color = Color.White, fontSize = 18.sp, lineHeight = 22.sp,
-        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+    val style = profileTextStyle(18.sp, 22.sp, FontWeight.Bold).copy(color = Color.White, textAlign = TextAlign.Center)
     BasicTextField(
         value = text,
         onValueChange = onTextChange,

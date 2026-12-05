@@ -590,7 +590,7 @@ private fun MomentReplyDialog(
                         onValueChange = onMessageChange,
                         readOnly = sending,
                         modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                        textStyle = TextStyle(color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                        textStyle = profileTextStyle(17.sp, 22.sp, FontWeight.SemiBold).copy(color = Color.White),
                         cursorBrush = SolidColor(Color.White),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                         minLines = 1, maxLines = 4,

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.TextFields
 import com.locket.app.widget.LocketWidgetUpdater
@@ -370,8 +371,8 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
                         ) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(style.label + " · " + style.description, fontFamily = fontFamilyFor(style), fontWeight = FontWeight.Bold)
-                                    Text("Chào bạn! Khoảnh khắc hôm nay", fontFamily = fontFamilyFor(style), color = LocketTextDim, fontSize = 14.sp)
+                                    Text(style.label + " · " + style.description, style = profileTextStyle(16.sp, 21.sp, FontWeight.Bold).copy(fontFamily = fontFamilyFor(style)))
+                                    Text("Chào bạn! Khoảnh khắc hôm nay", style = profileTextStyle(14.sp, 18.sp, FontWeight.Medium).copy(fontFamily = fontFamilyFor(style)), color = LocketTextDim)
                                 }
                                 RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = LocketYellow))
                             }
@@ -402,6 +403,14 @@ internal fun LocketAppInfoDialog(onClose: () -> Unit) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
     }
+    fun share() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, LOCKET_DOWNLOAD_URL)
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Chia sẻ ứng dụng")) }
+            .onFailure { com.locket.app.ui.components.reportFailure("Không mở được chia sẻ") }
+    }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
@@ -410,34 +419,33 @@ internal fun LocketAppInfoDialog(onClose: () -> Unit) {
         ) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Locket App", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    Text("Locket App", modifier = Modifier.weight(1f), style = profileTextStyle(22.sp, 28.sp, FontWeight.Bold))
                     IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Default.Close, "Đóng", tint = LocketTextDim)
                     }
                 }
-                Text("Ứng dụng Android mã nguồn mở để chia sẻ khoảnh khắc với bạn bè qua widget, ảnh, video và tin nhắn. Đây không phải ứng dụng Locket chính thức.")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = { open(LOCKET_DOWNLOAD_URL) },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, LocketYellow.copy(alpha = 0.55f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = LocketYellow)
-                    ) {
-                        Icon(Icons.Default.Download, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Tải xuống", maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = { open(REPO) },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, LocketYellow.copy(alpha = 0.55f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = LocketYellow)
-                    ) {
-                        Icon(Icons.Default.Code, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("GitHub", maxLines = 1)
+                Text("Ứng dụng Android mã nguồn mở để chia sẻ khoảnh khắc với bạn bè qua widget, ảnh, video và tin nhắn. Đây không phải ứng dụng Locket chính thức.", style = profileTextStyle(16.sp, 23.sp, FontWeight.Medium))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val actions = listOf(
+                        Triple(Icons.Default.Download, "Tải xuống", { open(LOCKET_DOWNLOAD_URL) }),
+                        Triple(Icons.Default.Code, "GitHub", { open(REPO) }),
+                        Triple(Icons.Default.Share, "Chia sẻ", { share() })
+                    )
+                    actions.forEach { (icon, label, action) ->
+                        OutlinedButton(
+                            onClick = action,
+                            modifier = Modifier.weight(1f).heightIn(min = 68.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, LocketYellow.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = LocketYellow)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(icon, null, modifier = Modifier.size(20.dp))
+                                Text(label, style = profileTextStyle(12.sp, 16.sp, FontWeight.SemiBold),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                        }
                     }
                 }
             }

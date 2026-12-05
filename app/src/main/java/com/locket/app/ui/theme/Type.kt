@@ -4,6 +4,11 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
@@ -48,24 +53,42 @@ internal val LocalLocketFontStyle = staticCompositionLocalOf { FontStyle.NUNITO 
 internal val LocketFontFamily: FontFamily
     @Composable get() = fontFamilyFor(LocalLocketFontStyle.current)
 
+// Keep each Material role's existing size and leading ratio. Relative leading
+// also follows fontSize overrides instead of retaining the parent role's sp height.
+internal fun TextStyle.withLocketSpacing(): TextStyle = copy(
+    letterSpacing = 0.sp,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.None
+    )
+)
+
+private fun TextStyle.forLocket(family: FontFamily, weight: FontWeight): TextStyle =
+    copy(
+        fontFamily = family,
+        fontWeight = weight,
+        lineHeight = (lineHeight.value / fontSize.value).em
+    ).withLocketSpacing()
+
 private val DefaultTypography = Typography()
 
 internal fun locketTypography(family: FontFamily) = DefaultTypography.run {
     copy(
-        displayLarge = displayLarge.copy(fontFamily = family, fontWeight = FontWeight.Bold),
-        displayMedium = displayMedium.copy(fontFamily = family, fontWeight = FontWeight.Bold),
-        displaySmall = displaySmall.copy(fontFamily = family, fontWeight = FontWeight.Bold),
-        headlineLarge = headlineLarge.copy(fontFamily = family, fontWeight = FontWeight.Bold),
-        headlineMedium = headlineMedium.copy(fontFamily = family, fontWeight = FontWeight.Bold),
-        headlineSmall = headlineSmall.copy(fontFamily = family, fontWeight = FontWeight.Bold),
-        titleLarge = titleLarge.copy(fontFamily = family, fontWeight = FontWeight.Bold),
-        titleMedium = titleMedium.copy(fontFamily = family, fontWeight = FontWeight.SemiBold),
-        titleSmall = titleSmall.copy(fontFamily = family, fontWeight = FontWeight.SemiBold),
-        bodyLarge = bodyLarge.copy(fontFamily = family, fontWeight = FontWeight.Medium),
-        bodyMedium = bodyMedium.copy(fontFamily = family, fontWeight = FontWeight.Medium),
-        bodySmall = bodySmall.copy(fontFamily = family, fontWeight = FontWeight.Medium),
-        labelLarge = labelLarge.copy(fontFamily = family, fontWeight = FontWeight.SemiBold),
-        labelMedium = labelMedium.copy(fontFamily = family, fontWeight = FontWeight.SemiBold),
-        labelSmall = labelSmall.copy(fontFamily = family, fontWeight = FontWeight.SemiBold)
+        displayLarge = displayLarge.forLocket(family, FontWeight.Bold),
+        displayMedium = displayMedium.forLocket(family, FontWeight.Bold),
+        displaySmall = displaySmall.forLocket(family, FontWeight.Bold),
+        headlineLarge = headlineLarge.forLocket(family, FontWeight.Bold),
+        headlineMedium = headlineMedium.forLocket(family, FontWeight.Bold),
+        headlineSmall = headlineSmall.forLocket(family, FontWeight.Bold),
+        titleLarge = titleLarge.forLocket(family, FontWeight.Bold),
+        titleMedium = titleMedium.forLocket(family, FontWeight.SemiBold),
+        titleSmall = titleSmall.forLocket(family, FontWeight.SemiBold),
+        bodyLarge = bodyLarge.forLocket(family, FontWeight.Medium),
+        bodyMedium = bodyMedium.forLocket(family, FontWeight.Medium),
+        bodySmall = bodySmall.forLocket(family, FontWeight.Medium),
+        labelLarge = labelLarge.forLocket(family, FontWeight.SemiBold),
+        labelMedium = labelMedium.forLocket(family, FontWeight.SemiBold),
+        labelSmall = labelSmall.forLocket(family, FontWeight.SemiBold)
     )
 }

@@ -416,16 +416,6 @@ fun ProfileScreen(
                 IconButton(onClick = { showAppInfo = true }) {
                     Icon(Icons.Default.Info, "Giới thiệu ứng dụng", tint = LocketYellow)
                 }
-                IconButton(onClick = {
-                    val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, LOCKET_DOWNLOAD_URL)
-                    }
-                    runCatching { context.startActivity(Intent.createChooser(share, "Chia sẻ ứng dụng")) }
-                        .onFailure { com.locket.app.ui.components.reportFailure("Không mở được chia sẻ") }
-                }) {
-                    Icon(Icons.Default.Share, "Chia sẻ ứng dụng", tint = LocketYellow)
-                }
                 IconButton(onClick = { showQrModal = true }) {
                     Icon(Icons.Default.QrCode, "Mã QR", tint = LocketYellow)
                 }
