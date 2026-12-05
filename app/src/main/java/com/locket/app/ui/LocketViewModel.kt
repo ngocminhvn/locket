@@ -1169,6 +1169,7 @@ class LocketViewModel(
             if (url == friend.avatarUrl) friend else friend.copy(avatarUrl = url)
         }
         apiClient.seedUserNames(friends)
+        com.locket.app.push.FriendRequestPushJob.reconcileAccepted(app, account, friends)
         val previous = _friends.value
         val previousAvatars = previous.associate { it.uid to it.avatarUrl }
         val avatarChanged = friends.any {
@@ -2193,6 +2194,7 @@ class LocketViewModel(
             if (_outgoingRequests.value.requests != requests) {
                 sessionManager.writeAux(account, "outbox", auxGson.toJson(requests))
             }
+            com.locket.app.push.FriendRequestPushJob.rememberOutgoing(LocketApplication.instance, account, requests.map { it.uid })
             _outgoingRequests.value = OutgoingRequests(account, requests, loading = false)
         }
 
@@ -2242,7 +2244,18 @@ class LocketViewModel(
     internal suspend fun cancelOutgoingFriendRequest(account: String, uid: String): Boolean {
         if (!activeAccount(account) || _outgoingRequests.value.account != account ||
             _outgoingRequests.value.stale || _outgoingRequests.value.requests.none { it.uid == uid }) return false
-        return apiClient.cancelOutgoingFriendRequest(account, uid).getOrThrow() == true && activeAccount(account)
+        val cancelled = apiClient.cancelOutgoingFriendRequest(account, uid).getOrThrow() == true && activeAccount(account)
+        if (cancelled) com.locket.app.push.FriendRequestPushJob.forgetOutgoing(LocketApplication.instance, account, uid)
+        return cancelled
+    }
+
+    internal suspend fun sendTrackedFriendRequest(uid: String): Result<Boolean> {
+        val account = sessionManager.currentUser.uid
+        val result = apiClient.sendFriendRequest(uid)
+        if (result.getOrNull() == true && activeAccount(account)) {
+            com.locket.app.push.FriendRequestPushJob.rememberOutgoing(LocketApplication.instance, account, listOf(uid))
+        }
+        return result
     }
 
     fun refreshFriendsScreen() {
@@ -2297,6 +2310,7 @@ class LocketViewModel(
         viewModelScope.launch {
             val res = apiClient.acceptFriendRequest(userUid)
             if (res.isSuccess) {
+                com.locket.app.push.FriendRequestPushJob.forgetOutgoing(LocketApplication.instance, sessionManager.currentUser.uid, userUid)
                 publishInbox(sessionManager.currentUser.uid, _incomingFriendRequests.value.filter { it.uid != userUid })
                 apiClient.fetchFriends(sessionManager.currentUser.uid).onSuccess { liveFriends ->
                     if (liveFriends.isNotEmpty()) {

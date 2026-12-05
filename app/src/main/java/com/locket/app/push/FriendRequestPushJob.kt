@@ -3,12 +3,7 @@ package com.locket.app.push
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.job.JobInfo
-import android.app.job.JobParameters
 import android.app.job.JobScheduler
-import android.app.job.JobService
-import android.app.job.JobWorkItem
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,47 +17,26 @@ import com.locket.app.MainActivity
 import com.locket.app.api.LocketApiClient
 import com.locket.app.model.FriendRequest
 import kotlinx.coroutines.*
+import androidx.work.*
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.locket.app.model.Friend
 
 /** FCM is an invalidation signal; only authenticated inbox records can generate notifications. */
-class FriendRequestPushJob : JobService() {
-    private var running: Job? = null
-
-    override fun onStartJob(params: JobParameters): Boolean {
-        running = CoroutineScope(Dispatchers.Main).launch {
-            var retry = false
-            try {
-                var work = params.dequeueWork()
-                while (work != null) {
-                    if (!refresh(work.intent.getStringExtra("owner"))) {
-                        retry = true
-                        break
-                    }
-                    params.completeWork(work)
-                    work = params.dequeueWork()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                retry = true
-            }
-            jobFinished(params, retry)
-        }
-        return true
-    }
-
-    override fun onStopJob(params: JobParameters): Boolean {
-        running?.cancel()
-        running = null
-        return true
-    }
-
-    override fun onDestroy() {
-        running?.cancel()
-        super.onDestroy()
+class FriendRequestPushWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val ok = try {
+            withTimeoutOrNull(60_000L) {
+                FriendRequestPushJob.lock.withLock { refresh(inputData.getString("owner")) }
+            } == true
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { false }
+        return if (ok) Result.success() else if (runAttemptCount < 2) Result.retry() else Result.failure()
     }
 
     private suspend fun refresh(expectedOwner: String?): Boolean {
-        val app = application as LocketApplication
+        val app = applicationContext as LocketApplication
         val session = app.sessionManager
         val owner = session.currentUser.uid
         fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner
@@ -79,13 +53,18 @@ class FriendRequestPushJob : JobService() {
         val requests = api.fetchIncomingFriendRequests().getOrNull() ?: return !active()
         currentCoroutineContext().ensureActive()
         if (!active()) return true
-        reconcile(app, owner, requests, fromPush = true)
+        withContext(Dispatchers.Main) { FriendRequestPushJob.reconcile(app, owner, requests, fromPush = true) }
         android.util.Log.i("LocketPush", "Friend request inbox refreshed")
         return true
     }
 
-    companion object {
+}
+
+object FriendRequestPushJob {
+        internal val lock = Mutex()
         private const val JOB_ID = 41205
+        private const val WORK_TAG = "friend_request_oneshot"
+        private const val PENDING = "push_outgoing_pending"
         private const val NOTIFICATION_ID = 1
         private const val CHANNEL = "friend_requests"
         private const val SEEN = "push_friend_request_uids"
@@ -128,17 +107,64 @@ class FriendRequestPushJob : JobService() {
             val app = context.applicationContext as LocketApplication
             val owner = app.sessionManager.currentUser.uid
             if (!app.sessionManager.isLoggedIn || owner.isBlank()) return
-            val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
-            val info = JobInfo.Builder(JOB_ID, ComponentName(context, FriendRequestPushJob::class.java))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
-                .build()
-            val result = scheduler.enqueue(info, JobWorkItem(Intent().putExtra("owner", owner)))
-            if (result != JobScheduler.RESULT_SUCCESS) android.util.Log.w("LocketPush", "Friend request job not scheduled")
+            context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
+            val builder = OneTimeWorkRequestBuilder<FriendRequestPushWorker>()
+                .setInputData(workDataOf("owner" to owner))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 10L, TimeUnit.SECONDS)
+                .addTag(WORK_TAG)
+            if (Build.VERSION.SDK_INT >= 31) builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            WorkManager.getInstance(app).enqueueUniqueWork("$WORK_TAG:$owner", ExistingWorkPolicy.APPEND_OR_REPLACE, builder.build())
         }
 
         fun cancel(context: Context) {
             context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
+            WorkManager.getInstance(context.applicationContext).cancelAllWorkByTag(WORK_TAG)
+        }
+
+        // Only confirmed outgoing requests are tracked; a newly discovered friend
+        // alone is not evidence of an accepted outgoing invitation.
+        private fun pending(app: LocketApplication, owner: String): Set<String> =
+            app.sessionManager.readAux(owner, PENDING)?.let { raw ->
+                runCatching { Gson().fromJson<Set<String>>(raw, object : TypeToken<Set<String>>() {}.type) }.getOrNull()
+            }.orEmpty()
+
+        fun rememberOutgoing(app: LocketApplication, owner: String, uids: Collection<String>) {
+            if (!app.sessionManager.isLoggedIn || app.sessionManager.currentUser.uid != owner) return
+            val ids = pending(app, owner) + uids.filter { it.isNotBlank() }
+            app.sessionManager.writeAux(owner, PENDING, Gson().toJson(ids))
+        }
+
+        fun forgetOutgoing(app: LocketApplication, owner: String, uid: String) {
+            if (app.sessionManager.currentUser.uid != owner) return
+            app.sessionManager.writeAux(owner, PENDING, Gson().toJson(pending(app, owner) - uid))
+        }
+
+        fun reconcileAccepted(app: LocketApplication, owner: String, friends: List<Friend>) {
+            if (!app.sessionManager.isLoggedIn || app.sessionManager.currentUser.uid != owner) return
+            val old = pending(app, owner)
+            val accepted = friends.filter { it.uid in old }.distinctBy { it.uid }
+            if (accepted.isEmpty()) return
+            app.sessionManager.writeAux(owner, PENDING, Gson().toJson(old - accepted.map { it.uid }.toSet()))
+            val manager = app.getSystemService(NotificationManager::class.java) ?: return
+            if (!manager.areNotificationsEnabled() || (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(app, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return
+            createChannel(app)
+            accepted.forEach { friend ->
+                val intent = Intent(app, MainActivity::class.java).putExtra("open_friends", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val click = PendingIntent.getActivity(app, 41206, intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                val name = friend.displayName.takeIf { it.isNotBlank() && it != friend.uid }
+                val n = NotificationCompat.Builder(app, CHANNEL)
+                    .setSmallIcon(android.R.drawable.stat_notify_more)
+                    .setContentTitle("Đã kết bạn")
+                    .setContentText(name?.let { "$it đã đồng ý kết bạn" } ?: "Lời mời kết bạn đã được chấp nhận")
+                    .setContentIntent(click).setAutoCancel(true)
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
+                try { manager.notify("friend-accepted:$owner:${friend.uid}", NOTIFICATION_ID, n) }
+                catch (_: SecurityException) { }
+            }
         }
 
         fun clear(context: Context, owner: String, uid: String) {
@@ -175,4 +201,3 @@ class FriendRequestPushJob : JobService() {
             catch (_: SecurityException) { }
         }
     }
-}

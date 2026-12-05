@@ -214,7 +214,7 @@ fun FriendsScreen(
                             Button(
                                 onClick = {
                                     scope.launch {
-                                        val res = viewModel.apiClient.sendFriendRequest(sUser.uid)
+                                        val res = viewModel.sendTrackedFriendRequest(sUser.uid)
                                         if (res.isSuccess) {
                                             if (outbox?.stale == true) outboxRefresh++
                                             Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
@@ -549,7 +549,7 @@ fun FriendsScreen(
                         Button(
                             onClick = {
                                 scope.launch {
-                                    val res = viewModel.apiClient.sendFriendRequest(rec.uid)
+                                    val res = viewModel.sendTrackedFriendRequest(rec.uid)
                                     if (res.isSuccess) {
                                         viewModel.dismissRecommendation(rec.uid)
                                         if (outbox?.stale == true) outboxRefresh++

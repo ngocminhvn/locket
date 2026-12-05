@@ -61,57 +61,88 @@ class LocketPushService : FirebaseMessagingService() {
             Log.i(PushBridge.TAG, "Friend request refresh enqueued")
             return
         }
-        // Moment pushes are the widget trigger, including data-only pushes and
-        // group moments that PushRoute deliberately does not route to a screen.
-        if (type == "moment" || type == "moment-reaction") {
-            WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
-            Log.i(PushBridge.TAG, "Widget refresh enqueued from moment push")
-            val notification = message.notification
-            if (notification != null && route != null) {
-                postMomentNotification(app, route, notification, message.messageId)
-            }
+        val notification = message.notification
+        if (route?.type == "group-moment" || type in GROUP_CHAT_TYPES || type in ROLLCALL_TYPES) {
+            postEventNotification(app, route, notification, message.messageId, type)
             return
         }
-        // Group chat is notification-only in the original client and never
-        // touches the widget. This build has no group notification worker, so
-        // ignore the signal rather than refreshing the widget on a chat message.
-        if (type in GROUP_CHAT_TYPES) return
-        // Unknown data-only messages are treated as a silent widget invalidation,
-        // matching the original client's "data-only message received" path.
-        if (message.notification == null) {
+        if (type == "moment" || type == "moment-reaction") {
+            // New moments and silent invalidations affect the widget; a
+            // visible reaction alone does not warrant fetching the feed.
+            if (type == "moment" || notification == null) {
+                WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
+                Log.i(PushBridge.TAG, "Widget refresh enqueued from moment push")
+            }
+            if (notification != null) postEventNotification(app, route, notification, message.messageId, type)
+            return
+        }
+        if (notification != null) {
+            // Unknown notification types may still be legitimate server alerts.
+            // Display only their supplied title/body, without inventing a route.
+            postEventNotification(app, route, notification, message.messageId, type)
+        } else if (route == null) {
+            // Original client's silent data-only widget invalidation.
             WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
         }
     }
 
-    private fun postMomentNotification(
+    private fun postEventNotification(
         app: LocketApplication,
-        route: PushRoute,
-        notification: RemoteMessage.Notification,
-        messageId: String?
+        route: PushRoute?,
+        notification: RemoteMessage.Notification?,
+        messageId: String?,
+        type: String?
     ) {
         val manager = app.getSystemService(android.app.NotificationManager::class.java) ?: return
         if (!manager.areNotificationsEnabled()) return
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val channel = when {
+            type == "group-user-added" || type == "group-user-removed" -> "group-membership" to "Thành viên nhóm"
+            type in GROUP_CHAT_TYPES || route?.type == "group-moment" -> "group-chat" to "Thông báo nhóm"
+            type in ROLLCALL_TYPES -> "rollcall" to "Rollcall"
+            else -> "high-priority" to "Thông báo Locket"
+        }
+        manager.createNotificationChannel(android.app.NotificationChannel(channel.first, channel.second,
+            android.app.NotificationManager.IMPORTANCE_HIGH))
+        val fallback = when (type) {
+            "group-chat-message" -> "Tin nhắn nhóm mới"
+            "group-chat-reaction" -> "Cảm xúc tin nhắn nhóm"
+            "group-user-added", "group-user-removed" -> "Thay đổi thành viên nhóm"
+            "rollcall-post" -> "Rollcall mới"
+            "rollcall-prompt" -> "Nhắc Rollcall"
+            "rollcall-comment" -> "Bình luận Rollcall"
+            "rollcall-comment-like", "rollcall-reaction" -> "Tương tác Rollcall"
+            "moment" -> if (route?.type == "group-moment") "Ảnh mới trong nhóm" else null
+            else -> null
+        }
+        val title = notification?.title?.takeIf { it.isNotBlank() } ?: fallback
+            ?: if (!notification?.body.isNullOrBlank()) "Locket" else return
         val intent = android.content.Intent(app, com.locket.app.MainActivity::class.java)
-            .putExtra("type", route.type).putExtra("moment", route.target)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (route != null) {
+            // Use the original verified event type for reparsing on tap.
+            intent.putExtra("type", type)
+            if (route.type == "group-moment" || type in GROUP_CHAT_TYPES) intent.putExtra("groupId", route.target)
+            else if (type == "moment" || type == "moment-reaction") intent.putExtra("moment", route.target)
+        }
         val id = messageId?.hashCode() ?: System.nanoTime().hashCode()
         val pending = android.app.PendingIntent.getActivity(app, id, intent,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-        val title = notification.title ?: return
-        val builder = androidx.core.app.NotificationCompat.Builder(app, "high-priority")
+        val builder = androidx.core.app.NotificationCompat.Builder(app, channel.first)
             .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title)
-            .setContentText(notification.body).setAutoCancel(true).setContentIntent(pending)
+            .setContentText(notification?.body).setAutoCancel(true).setContentIntent(pending)
             .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
-        try { manager.notify("fcm-moment", id, builder.build()) } catch (_: SecurityException) { }
+        try { manager.notify("fcm-event", id, builder.build()) } catch (_: SecurityException) { }
     }
 
     private companion object {
         val GROUP_CHAT_TYPES = setOf(
-            "group-chat-message", "group-chat-reaction",
-            "group-user-added", "group-user-removed"
+            "group-chat-message", "group-chat-reaction", "group-user-added", "group-user-removed"
+        )
+        val ROLLCALL_TYPES = setOf(
+            "rollcall-post", "rollcall-prompt", "rollcall-comment", "rollcall-comment-like", "rollcall-reaction"
         )
     }
 

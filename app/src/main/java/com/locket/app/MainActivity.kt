@@ -179,6 +179,7 @@ class MainActivity : ComponentActivity() {
                 var currentScreen by remember { mutableStateOf(if (isLoggedIn) (if (intent.getBooleanExtra("open_chat", false)) "chat" else if (openHome) "feed" else "camera") else "welcome") }
                 var showFriendsScreen by remember { mutableStateOf(false) }
                 var showProfileScreen by remember { mutableStateOf(false) }
+                var notificationRollcallOpen by remember(isLoggedIn) { mutableStateOf(false) }
                 var selectedGridIndex by remember { mutableStateOf(0) }
                 var widgetHomeGeneration by remember { mutableIntStateOf(0) }
                 var widgetTargetId by remember { mutableStateOf<String?>(null) }
@@ -242,6 +243,16 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        "group-chat-message", "group-chat-reaction", "group-user-added", "group-user-removed", "group-moment" -> {
+                            currentScreen = "chat"
+                            viewModel.requestGroupRefresh()
+                        }
+                        "rollcall-post", "rollcall-prompt", "rollcall-comment", "rollcall-comment-like", "rollcall-reaction" -> {
+                            currentScreen = "camera"
+                            notificationRollcallOpen = true
+                        }
+                        "monthly-rewind", "upload-failure" -> currentScreen = "history"
+                        "paywall", "rewarded-referral" -> showProfileScreen = true
                         "moment", "moment-reaction" -> {
                             viewModel.setReplyToFriend(null)
                             viewModel.selectFriend(null)
@@ -380,6 +391,12 @@ class MainActivity : ComponentActivity() {
                             val profile by viewModel.currentUser.collectAsState()
                             val friends by viewModel.friends.collectAsState()
                             var rollcallOpen by remember(profile.uid) { mutableStateOf(false) }
+                            LaunchedEffect(notificationRollcallOpen, profile.uid) {
+                                if (notificationRollcallOpen && profile.uid.isNotBlank()) {
+                                    rollcallOpen = true
+                                    notificationRollcallOpen = false
+                                }
+                            }
                             if (rollcallOpen) RollcallBrowseDialog(viewModel, profile.uid, friends) { rollcallOpen = false }
                             val selectedFriend by viewModel.selectedFriend.collectAsState()
                             LaunchedEffect(pager.currentPage) {

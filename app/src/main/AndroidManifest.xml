@@ -278,7 +278,6 @@
             android:enabled="${locketFcmEnabled}" />
 
         <activity android:name=".widget.WidgetConfigActivity" android:exported="true" />
-        <service android:name=".push.FriendRequestPushJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
         <service android:name=".push.ChatNotificationJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
 
         <receiver android:name=".widget.WidgetRefreshReceiver" android:exported="false">
