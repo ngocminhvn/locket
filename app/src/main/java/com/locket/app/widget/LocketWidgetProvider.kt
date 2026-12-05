@@ -36,6 +36,7 @@ class LocketWidgetProvider : AppWidgetProvider() {
             LocketWidgetUpdater.clearRenderedCache(context, it)
             session.writeAux(owner, "widget_friend:$it", null)
             session.writeAux(owner, "widget_render:$it", null)
+            session.writeAux(owner, "widget_structural:$it", null)
             session.writeAux(owner, "widget_badge_render:$it", null)
             session.writeAux(owner, "widget_displayed_moment:$it", null)
             session.writeAux(owner, "widget_manual_moment:$it", null)

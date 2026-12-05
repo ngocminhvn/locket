@@ -1480,8 +1480,16 @@ class LocketApiClient(
                 })
             }
             if (RustLocketCore.isAvailable) {
-                val responseBody = callEndpointBytes("getLatestMomentV2", payload)
+                var httpCode: Int? = null
+                val responseBody = callEndpointBytes("getLatestMomentV2", payload,
+                    onHttpCode = { httpCode = it })
                     ?: error("Không tải được feed")
+                // Defensive: the verified 304 is result.status in the body,
+                // but a real HTTP 304 must read as not-modified, not a
+                // parse failure that retries the whole worker.
+                if (httpCode == 304) {
+                    return@withContext Result.success(FeedSync(emptyList(), syncToken, notModified = true))
+                }
                 val delta = RustLocketCore.parseFeed(responseBody)
                 val nextToken = delta.syncToken?.takeIf { it.isNotBlank() } ?: syncToken
                 val names = cachedUserNames(delta.moments.map { it.userUid })
@@ -1496,7 +1504,15 @@ class LocketApiClient(
             // Compatibility fallback for builds where the native libraries have
             // not been produced yet. Keep it until all four packaged ABIs have
             // passed parser parity and device smoke tests.
-            val response = callEndpoint("getLatestMomentV2", payload) ?: error("Không tải được feed")
+            var fallbackHttpCode: Int? = null
+            val fallbackBytes = callEndpointBytes("getLatestMomentV2", payload,
+                onHttpCode = { fallbackHttpCode = it }) ?: error("Không tải được feed")
+            if (fallbackHttpCode == 304) {
+                return@withContext Result.success(FeedSync(emptyList(), syncToken, notModified = true))
+            }
+            val fallbackRoot = gson.fromJson(fallbackBytes.toString(Charsets.UTF_8), JsonObject::class.java)
+            val response = fallbackRoot?.get("result")?.takeIf { it.isJsonObject }?.asJsonObject
+                ?: fallbackRoot ?: error("Không tải được feed")
             val status = response.get("status")?.asInt ?: 0
             val nextToken = optString(response, "sync_token").ifBlank { syncToken }
             if (status == 304) return@withContext Result.success(FeedSync(emptyList(), nextToken, notModified = true))
@@ -2754,8 +2770,12 @@ class LocketApiClient(
     }
 
     /** Transport only: keep callable response bytes intact for one Rust parse. */
-    private suspend fun callEndpointBytes(endpoint: String, payload: JsonObject, propagateFailure: Boolean = false, cancellable: Boolean = false): ByteArray? =
-        callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8), propagateFailure, cancellable)
+    private suspend fun callEndpointBytes(
+        endpoint: String, payload: JsonObject, propagateFailure: Boolean = false,
+        cancellable: Boolean = false, onHttpCode: (Int) -> Unit = {}
+    ): ByteArray? =
+        callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8),
+            propagateFailure, cancellable, onHttpCode = onHttpCode)
 
     private suspend fun callEndpointBytes(
         endpoint: String, payload: ByteArray, propagateFailure: Boolean = false,

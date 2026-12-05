@@ -154,7 +154,14 @@ object LocketWidgetUpdater {
 
     fun updateAll(context: Context, avatarNetwork: Boolean = false, forceRender: Boolean = false): kotlinx.coroutines.Job =
         CoroutineScope(Dispatchers.IO).launch {
-            renderAll(context.applicationContext, false, avatarNetwork = avatarNetwork, forceRender = forceRender)
+            val localMiss = java.util.concurrent.atomic.AtomicBoolean(false)
+            renderAll(context.applicationContext, false, avatarNetwork = avatarNetwork,
+                forceRender = forceRender, localMiss = localMiss)
+            // Boot/upgrade force-render with no artwork and no cached photo:
+            // one event-driven network refresh instead of a stuck empty widget.
+            if (forceRender && localMiss.get()) {
+                WidgetRefreshJob.schedule(context.applicationContext, immediate = true, automatic = true)
+            }
         }
 
     internal suspend fun refreshAll(context: Context, automatic: Boolean = false): Boolean =
@@ -162,7 +169,7 @@ object LocketWidgetUpdater {
 
     private suspend fun renderAll(
         context: Context, network: Boolean, automatic: Boolean = false, avatarNetwork: Boolean = network,
-        forceRender: Boolean = false
+        forceRender: Boolean = false, localMiss: java.util.concurrent.atomic.AtomicBoolean? = null
     ): Boolean = renderLock.withLock {
         val app = context.applicationContext as com.locket.app.LocketApplication
         val session = app.sessionManager
@@ -377,6 +384,34 @@ object LocketWidgetUpdater {
                         session.readAux(owner, countKey) == "$checkedAt:${prior.posts.size}") {
                         return@getOrPut prior.posts.size
                     }
+                    // Keep the exact history count, but do not query it on every
+                    // automatic new-moment event: increment the exact prior state
+                    // by the one qualifying latest moment. scannedAt deliberately
+                    // stays at the last real scan, so BADGE_RECHECK_MS still forces
+                    // an exact reconciliation (its 1h overlap also catches posts
+                    // coalesced into this event). Manual refresh always scans.
+                    // Server missed_moments_count stays unused until its delta
+                    // semantics are verified against a real response.
+                    if (automatic && firstPages[selection] == null && !confirmedOldInvalid && prior != null &&
+                        prior.checkedAt == checkedAt && now - prior.scannedAt in 0L until BADGE_RECHECK_MS &&
+                        now - prior.fullAt in 0L until RECONCILE_MS &&
+                        prior.posts.keys.none { it in deleted } &&
+                        session.readAux(owner, countKey) == "$checkedAt:${prior.posts.size}" &&
+                        named.userUid.isNotBlank() && named.userUid != owner &&
+                        (selection.isBlank() || named.userUid == selection) &&
+                        named.id.isNotBlank() && named.id !in prior.posts && named.id !in deleted &&
+                        named.timestampSeconds * 1000L > checkedAt &&
+                        named.timestampSeconds * 1000L > prior.scannedAt - 60_000L) {
+                        val posts = prior.posts + (named.id to named.timestampSeconds * 1000L)
+                        if (active() && session.readAux(owner, CHECKED_AT) == checkedAt.toString()) {
+                            session.writeAux(owner, countKey, "$checkedAt:${posts.size}")
+                            if (posts.size <= MAX_TRACKED) {
+                                session.writeAux(owner, stateKey, gson.toJson(prior.copy(posts = posts)))
+                            }
+                            session.writeAux(owner, latestKey, latestStamp)
+                        }
+                        return@getOrPut posts.size
+                    }
                     val state = countNewMoments(api, owner, selection, checkedAt, prior, firstPages[selection])
                     val posts = state.posts.filterKeys { it !in deleted }
                     posts.size.also { n ->
@@ -399,6 +434,17 @@ object LocketWidgetUpdater {
                 WidgetFrameRenderer.settings(context), context.resources.displayMetrics.densityDpi,
                 WidgetFrameRenderer.RENDER_VERSION, WidgetCaptionRenderer.RENDER_VERSION,
                 com.locket.app.ui.theme.FontStylePrefs.get(context).name))
+            // Structural identity: everything except the photo/badge content
+            // baked into the single bitmap. When it is unchanged and a prior
+            // full render exists, a partial update lets the launcher apply the
+            // new bitmap to the existing view tree instead of re-inflating it
+            // (the suspected HyperOS black-flash path).
+            fun structuralFor(moment: Moment?) = gson.toJson(listOf("v1-structural", selection, side,
+                com.locket.app.ui.screens.AppearancePrefs.frame(context),
+                WidgetFrameRenderer.settings(context), context.resources.displayMetrics.densityDpi,
+                WidgetFrameRenderer.RENDER_VERSION, WidgetCaptionRenderer.RENDER_VERSION,
+                com.locket.app.ui.theme.FontStylePrefs.get(context).name, moment != null))
+            val structuralKey = "widget_structural:$id"
             if (!stillCurrent(id, selection)) continue
             var rendered = named
             var signature = signatureFor(rendered, newCount)
@@ -411,6 +457,7 @@ object LocketWidgetUpdater {
                 decoded[key]
             }
             if (named != null && bitmap == null && composite == null) {
+                if (!network) localMiss?.set(true)
                 if (network) success = false
                 if (!confirmedOldInvalid && !forceRender) {
                     android.util.Log.w("LocketWidget", "Photo unavailable; keeping valid previous render")
@@ -429,10 +476,16 @@ object LocketWidgetUpdater {
                 if (network) success = false
                 continue
             }
-            manager.updateAppWidget(id, views)
+            val structural = structuralFor(rendered)
+            val partial = !forceRender && active() && rendered != null && priorDisplayed != null &&
+                session.readAux(owner, renderKey) != null &&
+                session.readAux(owner, structuralKey) == structural
+            if (partial) manager.partiallyUpdateAppWidget(id, views)
+            else manager.updateAppWidget(id, views)
             if (active()) {
                 session.writeAux(owner, "widget_displayed_moment:$id", rendered?.let { gson.toJson(it) })
                 session.writeAux(owner, renderKey, signature)
+                session.writeAux(owner, structuralKey, structural)
                 if (rendered == null) clearRenderedCache(context, id)
                 else if (output != null && composite == null) {
                     saveArtwork(artworkFile(context, id, owner, signature), output)
@@ -440,7 +493,8 @@ object LocketWidgetUpdater {
                         clearRenderedCache(context, id)
                 }
             } else clearRenderedCache(context, id)
-            android.util.Log.i("LocketWidget", "Widget committed one complete render; photo=${rendered != null}")
+            android.util.Log.i("LocketWidget",
+                "Widget committed one complete render; photo=${rendered != null}; partial=$partial")
         }
         success
     }

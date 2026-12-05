@@ -101,7 +101,10 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
         try {
             if (!active()) return Result.success()
             val completed = session.readAux(owner, WidgetRefreshJob.COMPLETED)?.toLongOrNull() ?: 0L
-            if (automatic && generation <= completed) return Result.success()
+            // Coalesce manual taps too: a tap after completion creates a newer
+            // generation and still runs; queued duplicates of an already
+            // completed generation are no-ops.
+            if (generation <= completed) return Result.success()
             // Snapshot before fetching: events arriving during this fetch
             // keep their own durable request and are not marked as completed.
             val target = maxOf(generation, session.readAux(owner, WidgetRefreshJob.REQUESTED)?.toLongOrNull() ?: generation)

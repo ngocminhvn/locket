@@ -90,11 +90,20 @@ class LocketViewModel(
         deletedMomentIds.clear()
         deletedMomentIds.addAll(readAuxList<String>(owner, "confirmed-deleted-moments",
             object : com.google.gson.reflect.TypeToken<List<String>>() {}.type))
+        trimDeletedMomentIds()
         deletedMediaUrls.clear()
+    }
+
+    // Bounded tombstones: keep the most recent ids so prefs cannot grow
+    // without limit. Server deletion is permanent; this set only guards
+    // against stale local/cache rows resurrecting a moment.
+    private fun trimDeletedMomentIds() {
+        while (deletedMomentIds.size > 1_000) deletedMomentIds.remove(deletedMomentIds.first())
     }
 
     private fun rememberDeletedMoment(owner: String, id: String) {
         if (deletedMomentIds.add(id)) {
+            trimDeletedMomentIds()
             sessionManager.writeAux(owner, "confirmed-deleted-moments", auxGson.toJson(deletedMomentIds.toList()))
         }
     }
