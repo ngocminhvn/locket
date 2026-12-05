@@ -28,7 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.TextFields
@@ -388,7 +388,7 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
 
     var showPrivacy by remember { mutableStateOf(false) }
     ProfileSettingsRow(
-        icon = { Icon(Icons.Default.Security, null, tint = Color(0xFFCCCCCC)) },
+        icon = { Icon(Icons.Default.VisibilityOff, null, tint = Color(0xFFCCCCCC)) },
         title = "Riêng tư",
         trailing = { Icon(Icons.Default.ChevronRight, null, tint = LocketTextDim) },
         onClick = { showPrivacy = true }
