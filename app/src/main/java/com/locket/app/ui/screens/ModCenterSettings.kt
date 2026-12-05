@@ -26,8 +26,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.TextFields
 import com.locket.app.widget.LocketWidgetUpdater
 import androidx.compose.material3.*
@@ -55,6 +56,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 private const val REPO = "https://github.com/ngocminhvn/locket-app"
+internal const val LOCKET_DOWNLOAD_URL = "https://ngocminhvn.github.io/locket-app/"
 private val updateClient = OkHttpClient.Builder()
     .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
 private const val PAGES = "https://ngocminhvn.github.io/locket-app"
@@ -331,11 +333,6 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
         onLongClick = { updateActions?.check?.invoke("dev") },
         onClick = { updateActions?.check?.invoke("release") }
     )
-    ModRow({ Icon(Icons.Default.Code, null, tint = Color.White) }, "GitHub", "github.com/ngocminhvn/locket-app") {
-        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO))) }
-        catch (e: Exception) { com.locket.app.ui.components.reportFailure("Không mở được GitHub") }
-    }
-
     ProfileSettingsRow(
         icon = { Icon(Icons.Default.CameraAlt, null, tint = Color(0xFFCCCCCC)) },
         title = "Cài đặt Camera",
@@ -343,20 +340,6 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
         onClick = { showCameraSettings = true }
     )
     if (showCameraSettings) CameraSettingsDialog { showCameraSettings = false }
-
-    var experimentalVideo by remember { mutableStateOf(com.locket.app.ui.VideoUploadSettings.enabled(context)) }
-    fun setExperimentalVideo(value: Boolean) {
-        com.locket.app.ui.VideoUploadSettings.set(context, value)
-        experimentalVideo = value
-    }
-    ProfileSettingsRow(
-        icon = { Icon(Icons.Default.CameraAlt, null, tint = Color(0xFFCCCCCC)) },
-        title = "Tối ưu tải video (thử nghiệm)",
-        subtitle = "Nén thích ứng và tiếp tục tải khi mất mạng",
-        trailing = { Switch(checked = experimentalVideo, onCheckedChange = ::setExperimentalVideo,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = LocketYellow)) },
-        onClick = { setExperimentalVideo(!experimentalVideo) }
-    )
 
     var showFontPicker by remember { mutableStateOf(false) }
     val fontStyle = LocalLocketFontStyle.current
@@ -401,27 +384,76 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
 
     StreakRecoverySetting(viewModel)
 
-    // Nut tat "Hien luot xem" (chip luot xem tren moment cua minh,
-    // Batch 7a). Mac dinh bat; tat thi an chip.
-    val showViewCount by viewModel.showViewCount.collectAsState()
+    var showPrivacy by remember { mutableStateOf(false) }
     ProfileSettingsRow(
-        icon = { Icon(Icons.Default.Visibility, null, tint = Color(0xFFCCCCCC)) },
-        title = "Hiện lượt xem",
-        trailing = {
-            Switch(checked = showViewCount, onCheckedChange = { viewModel.setShowViewCount(it) },
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = LocketYellow))
-        },
-        onClick = { viewModel.setShowViewCount(!showViewCount) }
+        icon = { Icon(Icons.Default.Security, null, tint = Color(0xFFCCCCCC)) },
+        title = "Riêng tư",
+        trailing = { Icon(Icons.Default.ChevronRight, null, tint = LocketTextDim) },
+        onClick = { showPrivacy = true }
     )
-
+    if (showPrivacy) ModPrivacyDialog(viewModel) { showPrivacy = false }
 }
 
 @Composable
-private fun ModRow(icon: @Composable () -> Unit, title: String, subtitle: String? = null,
-    enabled: Boolean = true, onClick: (() -> Unit)? = null) {
-    ProfileSettingsRow(icon = icon, title = title, subtitle = subtitle, enabled = enabled, onClick = onClick)
+internal fun LocketAppInfoDialog(onClose: () -> Unit) {
+    val context = LocalContext.current
+    fun open(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = LocketModalBg,
+        title = { Text("Locket App", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Ứng dụng Android mã nguồn mở để chia sẻ khoảnh khắc với bạn bè qua widget, ảnh, video và tin nhắn. Đây không phải ứng dụng Locket chính thức.")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onClick = { open(LOCKET_DOWNLOAD_URL) }) {
+                        Icon(Icons.Default.Download, null, tint = LocketYellow)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Tải xuống", color = LocketYellow)
+                    }
+                    TextButton(onClick = { open(REPO) }) {
+                        Icon(Icons.Default.Code, null, tint = LocketYellow)
+                        Spacer(Modifier.width(6.dp))
+                        Text("GitHub", color = LocketYellow)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Đóng", color = LocketYellow) } }
+    )
 }
 
+@Composable
+private fun ModPrivacyDialog(viewModel: LocketViewModel, onClose: () -> Unit) {
+    val user by viewModel.currentUser.collectAsState()
+    val showViewCount by viewModel.showViewCount.collectAsState()
+    var momentReceipt by remember(user.uid) { mutableStateOf(viewModel.sendsMomentViewReceipts(user.uid)) }
+    var chatReceipt by remember(user.uid) { mutableStateOf(viewModel.sendsReadReceipts(user.uid)) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = LocketModalBg,
+        title = { Text("Riêng tư", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CameraOption("Hiện lượt xem Moment", "Hiển thị người đã xem Moment của bạn", showViewCount, true) {
+                    viewModel.setShowViewCount(it)
+                }
+                CameraOption("Hiện trạng thái xem Moment", "Báo cho bạn bè khi bạn xem Moment của họ", momentReceipt, user.uid.isNotBlank()) {
+                    viewModel.setSendsMomentViewReceipts(user.uid, it)
+                    momentReceipt = it
+                }
+                CameraOption("Hiện trạng thái xem tin nhắn", "Gửi trạng thái đã đọc khi mở cuộc trò chuyện", chatReceipt, user.uid.isNotBlank()) {
+                    viewModel.setSendsReadReceipts(user.uid, it)
+                    chatReceipt = it
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Xong", color = LocketYellow) } }
+    )
+}
 
 // Local camera preferences: independent of the authenticated account, with real
 // device capability checks. Defaults preserve the existing capture behaviour.
@@ -487,6 +519,7 @@ private data class CameraFeatureSupport(
 private fun CameraSettingsDialog(onClose: () -> Unit) {
     val context = LocalContext.current
     val settings by rememberCameraPreferences()
+    var experimentalVideo by remember { mutableStateOf(com.locket.app.ui.VideoUploadSettings.enabled(context)) }
     var support by remember { mutableStateOf<CameraFeatureSupport?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -540,6 +573,10 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                     caps?.stabilization == true || settings.stabilization) { save(settings.copy(stabilization = it)) }
                 CameraOption("Video HDR", hint(caps?.videoHdr, "HLG 10-bit khi quay video"), settings.videoHdr,
                     caps?.videoHdr == true || settings.videoHdr) { save(settings.copy(videoHdr = it)) }
+                CameraOption("Tối ưu tải video (thử nghiệm)", "Nén thích ứng và tiếp tục tải khi mất mạng", experimentalVideo, true) {
+                    com.locket.app.ui.VideoUploadSettings.set(context, it)
+                    experimentalVideo = it
+                }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = 0.15f))
                 Text("Chế độ xử lý ảnh", color = LocketYellow, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Text("Chọn một chế độ. Áp dụng khi chụp ảnh; video dùng camera thường.", color = LocketTextDim, fontSize = 12.sp)

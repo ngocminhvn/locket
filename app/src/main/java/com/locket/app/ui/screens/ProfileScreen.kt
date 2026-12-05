@@ -91,6 +91,7 @@ fun ProfileScreen(
     val scope = rememberCoroutineScope()
 
     var showQrModal by remember { mutableStateOf(false) }
+    var showAppInfo by remember { mutableStateOf(false) }
     var showBlockedUsers by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var showBirthdayDialog by remember { mutableStateOf(false) }
@@ -359,24 +360,6 @@ fun ProfileScreen(
 
             // Section: Riêng tư & bảo mật
             SectionTitle("Riêng tư & bảo mật")
-            var sendReceipts by remember(user.uid) { mutableStateOf(viewModel.sendsReadReceipts(user.uid)) }
-            SettingsItem(
-                icon = { Icon(Icons.Default.DoneAll, null, tint = Color.White) },
-                title = "Gửi trạng thái đã xem",
-                trailing = {
-                    Switch(
-                        checked = sendReceipts,
-                        onCheckedChange = {
-                            sendReceipts = it
-                            viewModel.setSendsReadReceipts(user.uid, it)
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = LocketYellow
-                        )
-                    )
-                }
-            )
             // Danh sach that: doc tu Firestore users/{uid}/blocked_users
             // (xem ApiClient.fetchBlockedUsers), khong phai Toast gia.
             SettingsItem(
@@ -430,6 +413,19 @@ fun ProfileScreen(
                 if (isSyncing) {
                     CircularProgressIndicator(modifier = Modifier.size(14.dp), color = LocketYellow, strokeWidth = 2.dp)
                 }
+                IconButton(onClick = { showAppInfo = true }) {
+                    Icon(Icons.Default.Info, "Giới thiệu ứng dụng", tint = LocketYellow)
+                }
+                IconButton(onClick = {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, LOCKET_DOWNLOAD_URL)
+                    }
+                    runCatching { context.startActivity(Intent.createChooser(share, "Chia sẻ ứng dụng")) }
+                        .onFailure { com.locket.app.ui.components.reportFailure("Không mở được chia sẻ") }
+                }) {
+                    Icon(Icons.Default.Share, "Chia sẻ ứng dụng", tint = LocketYellow)
+                }
                 IconButton(onClick = { showQrModal = true }) {
                     Icon(Icons.Default.QrCode, "Mã QR", tint = LocketYellow)
                 }
@@ -443,6 +439,7 @@ fun ProfileScreen(
         if (rollcallOpen) RollcallBrowseDialog(viewModel, user.uid, rollcallFriends) { rollcallOpen = false }
 
         // Modals & Dialogs
+        if (showAppInfo) LocketAppInfoDialog { showAppInfo = false }
         if (showQrModal) {
             QrShareBottomSheet(user = user, viewModel = viewModel, onDismiss = { showQrModal = false })
         }

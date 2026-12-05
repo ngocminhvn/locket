@@ -102,7 +102,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
     }
     val candidateDate = candidate
     ProfileSettingsRow(
-        icon = { Icon(Icons.Default.LocalFireDepartment, null, tint = LocketYellow) },
+        icon = { Icon(Icons.Default.LocalFireDepartment, null, tint = Color(0xFFCCCCCC)) },
         title = "Khôi phục chuỗi",
         subtitle = when {
             busy -> "Đang đọc ảnh..."

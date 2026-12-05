@@ -372,11 +372,22 @@ class LocketViewModel(
      * Danh dau 1 moment da xem len server, fire-and-forget: khong chan UI,
      * loi thi bo qua lang. Khong goi lai moment da xem trong phien.
      */
+    fun sendsMomentViewReceipts(owner: String): Boolean =
+        owner.isNotBlank() && sessionManager.readAux(owner, "moment-view-receipts-disabled") != "true"
+
+    fun setSendsMomentViewReceipts(owner: String, enabled: Boolean) {
+        if (!activeAccount(owner)) return
+        sessionManager.writeAux(owner, "moment-view-receipts-disabled", if (enabled) null else "true")
+    }
+
     fun markMomentViewed(momentUid: String) {
-        if (momentUid.isBlank() || viewedMomentUids.contains(momentUid)) return
-        viewedMomentUids.addLast(momentUid)
-        while (viewedMomentUids.size > 100) viewedMomentUids.removeFirst()
+        val owner = sessionManager.currentUser.uid
+        if (owner.isBlank() || !activeAccount(owner) || !sendsMomentViewReceipts(owner) ||
+            momentUid.isBlank() || viewedMomentUids.contains(momentUid)) return
         viewModelScope.launch {
+            if (!activeAccount(owner) || !sendsMomentViewReceipts(owner) || viewedMomentUids.contains(momentUid)) return@launch
+            viewedMomentUids.addLast(momentUid)
+            while (viewedMomentUids.size > 100) viewedMomentUids.removeFirst()
             runCatching { apiClient.markMomentAsViewed(momentUid) }
         }
     }

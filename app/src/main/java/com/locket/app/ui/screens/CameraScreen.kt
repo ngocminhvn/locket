@@ -176,12 +176,6 @@ fun CameraScreen(
         hasCameraPermission = granted
     }
 
-    LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
-        }
-    }
-
     var frontCamera by remember { mutableStateOf(true) }
     val cameraSelector = if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
     var cameraError by remember { mutableStateOf<String?>(null) }

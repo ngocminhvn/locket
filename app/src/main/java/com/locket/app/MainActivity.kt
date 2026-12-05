@@ -56,9 +56,13 @@ import com.locket.app.ui.theme.LocketBlack
 import com.locket.app.ui.theme.LocketTheme
 
 class MainActivity : ComponentActivity() {
-    private val notificationPermission = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { }
+    private var initialPermissionsReady by mutableStateOf(false)
+    private val initialPermissions = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        getSharedPreferences("startup_permissions", MODE_PRIVATE).edit().putBoolean("requested", true).apply()
+        initialPermissionsReady = true
+    }
 
     private val chatNotificationRequest = kotlinx.coroutines.flow.MutableStateFlow(0)
     private data class WidgetOpenRequest(val generation: Int, val owner: String,
@@ -103,24 +107,23 @@ class MainActivity : ComponentActivity() {
         else if (intent.getBooleanExtra("open_home", false)) enqueueWidgetOpen(intent)
     }
 
-    private fun requestNotificationPermission() {
-        if (android.os.Build.VERSION.SDK_INT < 33 ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
-        val prefs = getSharedPreferences("notification_permissions", MODE_PRIVATE)
-        if (!prefs.getBoolean("requested", false)) {
-            prefs.edit().putBoolean("requested", true).apply()
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    private fun requestInitialPermissions() {
+        val prefs = getSharedPreferences("startup_permissions", MODE_PRIVATE)
+        if (prefs.getBoolean("requested", false)) {
+            initialPermissionsReady = true
             return
         }
-        // Already asked and still denied: background pushes can never be shown.
-        // Open the app notification settings once so the user can re-enable them
-        // instead of silently losing every closed-app notification.
-        if (prefs.getBoolean("settings_opened", false)) return
-        prefs.edit().putBoolean("settings_opened", true).apply()
-        runCatching {
-            startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
-        }.onFailure { Log.w("LocketPush", "Notification settings unavailable") }
+        val permissions = buildList {
+            add(Manifest.permission.CAMERA)
+            add(Manifest.permission.RECORD_AUDIO)
+            if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (permissions.isEmpty()) {
+            prefs.edit().putBoolean("requested", true).apply()
+            initialPermissionsReady = true
+        } else {
+            initialPermissions.launch(permissions.toTypedArray())
+        }
     }
 
     // Start only provider initialization, not a hardware camera session.
@@ -149,6 +152,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        initialPermissionsReady = getSharedPreferences("startup_permissions", MODE_PRIVATE).getBoolean("requested", false)
         if (savedInstanceState == null) {
             readSharedInvite(intent)
             pushRoute.value = notificationRoute(intent)
@@ -180,6 +184,13 @@ class MainActivity : ComponentActivity() {
         })
         setContent {
             LocketTheme {
+                if (!initialPermissionsReady) {
+                    LaunchedEffect(Unit) { requestInitialPermissions() }
+                    Box(Modifier.fillMaxSize().background(LocketBlack), contentAlignment = Alignment.Center) {
+                        Text("Locket", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    }
+                    return@LocketTheme
+                }
                 com.locket.app.ui.components.FailureHost()
                 val isLoggedIn by viewModel.isLoggedInFlow.collectAsState()
                 com.locket.app.ui.screens.LocketUpdateHost(loggedIn = isLoggedIn) {
@@ -224,7 +235,6 @@ class MainActivity : ComponentActivity() {
                         tabStateHolder.removeState("chat")
                     } else {
                         prewarmCameraProvider()
-                        requestNotificationPermission()
                     }
                 }
 

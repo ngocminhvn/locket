@@ -71,12 +71,6 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
     fun shown(value: String?): String = value?.takeIf { it.isNotBlank() }
         ?: if (details == null && loading) "Đang tải..." else if (details == null && readError != null) "Không tải được" else "Chưa có thông tin"
 
-    GeneralRow(Icons.Default.Notifications, "Thông báo") {
-        try {
-            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-        } catch (e: Exception) { notice = "Không mở được cài đặt thông báo" }
-    }
     GeneralRow(Icons.Default.AccountBox, "Đổi tên", displayName.takeIf { it.isNotBlank() }, onEditName)
     GeneralRow(Icons.Default.Phone, "Thay đổi số điện thoại", shown(details?.phone)) { open("phone") }
     GeneralRow(Icons.Default.Email, "Thay đổi địa chỉ email", shown(details?.email)) { open("email") }
