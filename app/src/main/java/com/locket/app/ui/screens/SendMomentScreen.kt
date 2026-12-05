@@ -599,7 +599,7 @@ internal fun rememberMomentReviewSlots(
                             else -> selected.toList()
                         }
                         onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
-                            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), streakRecovery || selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
+                            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
                     },
                     contentAlignment = Alignment.Center) {
                     if (isPosting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
@@ -626,7 +626,7 @@ internal fun rememberMomentReviewSlots(
                     modifier = Modifier.fillMaxWidth().padding(start = maxWidth * 0.118f, end = maxWidth * 0.05f),
                     contentPadding = PaddingValues(vertical = 8.dp)
                 ) {
-                if (!streakRecovery) item(key = "all-recipients") {
+                item(key = "all-recipients") {
                     RecipientAvatar("Tất cả", "", sendAll, true, !isPosting, itemWidth) {
                         sendAll = true
                         selfOnly = false

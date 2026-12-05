@@ -205,13 +205,13 @@ private fun StreakRecoveryReview(
             streakRecovery = true,
             onCancel = { if (!posting) onClose() },
             onSend = { caption, recipients, overlays, selfOnly, expectedOwner, groupId ->
-                if (!posting && eligible && preview != null && selfOnly && groupId == null && recipients.isEmpty()) {
+                if (!posting && eligible && preview != null && groupId == null && recipients.isEmpty()) {
                     posting = true
                     failure = null
                     scope.launch {
                         try {
                             check(viewModel.enqueueMoment(photo.bitmap, caption, recipients, null, prepared,
-                                overlaysJson = overlays, restoreDate = date, selfOnly = true, expectedOwner = expectedOwner,
+                                overlaysJson = overlays, restoreDate = date, selfOnly = selfOnly, expectedOwner = expectedOwner,
                                 originalPhoto = photo.original)) { "Hàng đợi đầy hoặc chưa đăng nhập" }
                             transferred[0] = true
                             onClose()
@@ -241,7 +241,7 @@ private fun StreakRecoveryReview(
                     review.controls()
                     Spacer(Modifier.weight(1f))
                     Text("Gửi và khôi phục", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Ảnh chỉ được gửi riêng cho bạn", color = LocketYellow, fontSize = 14.sp,
+                    Text("Chọn Tất cả hoặc Tôi để gửi ảnh khôi phục", color = LocketYellow, fontSize = 14.sp,
                         modifier = Modifier.padding(top = 8.dp))
                     Text("Áp dụng cho ngày hôm qua bị bỏ lỡ.\nKết quả khôi phục do máy chủ xác nhận.",
                         color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,

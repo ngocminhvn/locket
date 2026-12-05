@@ -2552,7 +2552,7 @@ class LocketApiClient(
                 addProperty("md5", md5)
                 if (!videoUrl.isNullOrBlank()) addProperty("video_url", videoUrl)
                 if (restoreStreakForYyyymmdd != null) {
-                    require(updateStreakForYyyymmdd == null && videoUrl == null && selfOnly && recipients.isEmpty())
+                    require(updateStreakForYyyymmdd == null && videoUrl == null && recipients.isEmpty())
                     addProperty("restore_streak_for_yyyymmdd", restoreStreakForYyyymmdd)
                 } else if (!updateStreakForYyyymmdd.isNullOrBlank()) {
                     addProperty("update_streak_for_yyyymmdd", updateStreakForYyyymmdd.toInt())

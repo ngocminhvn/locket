@@ -1728,7 +1728,7 @@ class LocketViewModel(
         if (owner.isBlank() || !activeAccount(owner) || (expectedOwner != null && expectedOwner != owner)) return@withLock false
         com.locket.app.api.MomentAudience.validate(owner, recipients, selfOnly, groupId)
         require(groupId == null || restoreDate == null) { "Không thể dùng bài nhóm để khôi phục chuỗi" }
-        require(restoreDate == null || (selfOnly && recipients.isEmpty())) { "Khôi phục chuỗi chỉ gửi ảnh riêng tư" }
+        require(restoreDate == null || recipients.isEmpty()) { "Khôi phục chuỗi chỉ hỗ trợ Tất cả hoặc Tôi" }
         restoreUploadsLocked(owner)
         if (!activeAccount(owner) ||
             pendingUploads.size + failedUploads.size + (if (activeUpload != null) 1 else 0) >= 8) return@withLock false
@@ -1859,9 +1859,9 @@ class LocketViewModel(
         val caption = UploadCaption.validate(item.caption, item.overlaysJson)
         check(activeAccount(item.owner) && apiClient.ensureFreshToken() && activeAccount(item.owner)) { "Phiên đăng nhập không hợp lệ" }
         val recovery = item.restoreDate?.let { date ->
-            // Old queued public restores must not be sent or silently change audience.
-            check(item.selfOnly && item.recipients.isEmpty() && item.groupId == null && !item.hasVideo) {
-                "Yêu cầu khôi phục cũ không hợp lệ; hãy hủy và chọn lại ảnh riêng tư"
+            // Preserve the reviewed audience (all friends or self-only).
+            check(item.recipients.isEmpty() && item.groupId == null && !item.hasVideo) {
+                "Yêu cầu khôi phục không hợp lệ; hãy hủy và chọn lại ảnh"
             }
             checkNotNull(fetchRecoveryCandidate(item.owner).getOrThrow()?.takeIf { it.date == date }) {
                 "Ngày khôi phục không còn phù hợp"
