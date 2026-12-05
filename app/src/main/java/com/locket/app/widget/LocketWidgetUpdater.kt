@@ -183,39 +183,46 @@ object LocketWidgetUpdater {
                 runCatching { gson.fromJson(it, Moment::class.java) }.getOrNull()
             } else null
             val eligibleSelection = active() && (selection.isEmpty() || friend != null)
-            // Use the same authenticated, ordered history query as the feed.
-            // It is a full current page, unlike a sync_token delta which cannot
-            // establish that the previous latest has been deleted.
+            // Keep the last authoritative snapshot's watermark from older
+            // builds, but do not infer deletion from an incremental feed reply.
+            val baseline = if (!eligibleSelection) null
+                else if (snapshot == null) local
+                else if (snapshot.latest?.id in deleted) local
+                else if (local != null && local.timestampSeconds > snapshot.rejectThrough) local
+                else allowed(snapshot.latest)
             val latest = if (api != null && eligibleSelection) {
-                val result = fetched[selection] ?: api.fetchHistoryPage(
-                    friendUid = selection.takeIf { it.isNotBlank() }
-                ).map { page ->
-                    firstPages[selection] = page
-                    page.moments.firstOrNull { it.id !in deleted &&
-                        (selection.isBlank() || it.userUid == selection) }
-                }.also { fetched[selection] = it }
+                val result = fetched[selection] ?: (if (selection.isEmpty()) {
+                    // Restore the original incremental widget feed path.
+                    // Empty/304 replies do not prove a moment was deleted.
+                    val sync = baseline?.id?.takeIf { it.isNotBlank() }
+                    api.fetchMomentsFeed(sync).map { page ->
+                        (page.moments.filter { it.id !in deleted } + listOfNotNull(baseline))
+                            .maxByOrNull { it.timestampSeconds }
+                    }
+                } else {
+                    // Friend-specific widgets retain their existing filtered query.
+                    api.fetchHistoryPage(friendUid = selection).map { page ->
+                        firstPages[selection] = page
+                        page.moments.firstOrNull { it.id !in deleted && it.userUid == selection }
+                    }
+                }).also { fetched[selection] = it }
                 if (result.isFailure) {
                     success = false
                     continue
                 }
                 val server = result.getOrNull()
                 if (!stillCurrent(id, selection)) continue
-                val watermark = maxOf(snapshot?.rejectThrough ?: 0L, local?.timestampSeconds ?: 0L,
-                    priorDisplayed?.timestampSeconds ?: 0L, server?.timestampSeconds ?: 0L)
+                val watermark = maxOf(snapshot?.rejectThrough ?: 0L, server?.timestampSeconds ?: 0L,
+                    if (selection.isNotEmpty()) local?.timestampSeconds ?: 0L else 0L,
+                    if (selection.isNotEmpty()) priorDisplayed?.timestampSeconds ?: 0L else 0L)
                 session.writeAux(owner, snapshotKey, gson.toJson(ServerSnapshot(server, watermark)))
-                // Overwrite legacy widget cache even if the server returns null
-                // or an older moment; never merge using max(timestamp).
                 session.writeAux(owner, manualKey, gson.toJson(server))
                 session.writeAux(owner, "widget_manual_selection:$id", selection)
                 server
-            } else if (!eligibleSelection) null
-            else if (snapshot == null) local
-            else if (snapshot.latest?.id in deleted) local
-            else if (local != null && local.timestampSeconds > snapshot.rejectThrough) local
-            else allowed(snapshot.latest)
+            } else baseline
             val confirmedOldInvalid = priorDisplayed != null && (
                 priorDisplayed.id in deleted || !eligibleSelection ||
-                    (api != null && (latest == null || latest.timestampSeconds < priorDisplayed.timestampSeconds)) ||
+                    (api != null && selection.isNotEmpty() && (latest == null || latest.timestampSeconds < priorDisplayed.timestampSeconds)) ||
                     (snapshot != null && (snapshot.latest == null || snapshot.latest.timestampSeconds < priorDisplayed.timestampSeconds) &&
                         priorDisplayed.timestampSeconds <= snapshot.rejectThrough))
             val named = latest?.let { moment ->
@@ -279,8 +286,9 @@ object LocketWidgetUpdater {
                     val prior = session.readAux(owner, stateKey)?.let { raw ->
                         runCatching { gson.fromJson(raw, CountState::class.java) }.getOrNull()
                     }
-                    // The page already fetched for the photo also supplies the
-                    // first page of the exact unread count. No duplicate read.
+                    // Reuse the photo's history page for friend-specific widgets.
+                    // All-friends widgets use the incremental feed for the photo;
+                    // history is still used for the existing exact badge count.
                     val state = countNewMoments(api, owner, selection, checkedAt, prior, firstPages[selection])
                     val posts = state.posts.filterKeys { it !in deleted }
                     posts.size.also { n ->
