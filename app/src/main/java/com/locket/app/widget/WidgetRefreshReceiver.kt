@@ -16,7 +16,8 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 // WorkManager restores already-enqueued one-shot work across reboot.
                 WidgetRefreshJob.schedule(context)
-                LocketWidgetUpdater.updateAll(context)
+                val pending = goAsync()
+                LocketWidgetUpdater.updateAll(context, forceRender = true).invokeOnCompletion { pending.finish() }
                 PushBridge.reconcileWidgetTopic(context)
             }
             MANUAL_WIDGET_UPDATE -> {

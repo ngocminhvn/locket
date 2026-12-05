@@ -1463,7 +1463,7 @@ class LocketApiClient(
         catch (e: Exception) { Result.failure(e) }
     }
 
-    data class FeedSync(val moments: List<Moment>, val syncToken: String?)
+    data class FeedSync(val moments: List<Moment>, val syncToken: String?, val notModified: Boolean = false)
 
     suspend fun fetchMomentsFeed(syncToken: String? = null): Result<FeedSync> = withContext(Dispatchers.IO) {
         try {
@@ -1490,7 +1490,7 @@ class LocketApiClient(
                         moment.copy(userName = name.first, userAvatarUrl = name.second)
                     } ?: moment
                 }
-                return@withContext Result.success(FeedSync(resolved, nextToken))
+                return@withContext Result.success(FeedSync(resolved, nextToken, delta.notModified))
             }
 
             // Compatibility fallback for builds where the native libraries have
@@ -1499,7 +1499,7 @@ class LocketApiClient(
             val response = callEndpoint("getLatestMomentV2", payload) ?: error("Không tải được feed")
             val status = response.get("status")?.asInt ?: 0
             val nextToken = optString(response, "sync_token").ifBlank { syncToken }
-            if (status == 304) return@withContext Result.success(FeedSync(emptyList(), nextToken))
+            if (status == 304) return@withContext Result.success(FeedSync(emptyList(), nextToken, notModified = true))
             if (status != 200) error(callableError(response, "Feed trả result.status $status"))
             val errors = response.get("errors")
             if (errors?.isJsonArray == true && errors.asJsonArray.size() > 0) error(callableError(response, "Máy chủ trả lỗi feed"))
@@ -1566,8 +1566,9 @@ class LocketApiClient(
 
     // Query by date with an exact timestamp/document-name boundary; preserve
     // nanoseconds and tie-breaking so equal timestamps never skip records.
-    suspend fun fetchHistoryPage(pageToken: HistoryCursor? = null, ownOnly: Boolean = false, friendUid: String? = null): Result<HistoryPage> = withContext(Dispatchers.IO) {
+    suspend fun fetchHistoryPage(pageToken: HistoryCursor? = null, ownOnly: Boolean = false, friendUid: String? = null, limit: Int = 24): Result<HistoryPage> = withContext(Dispatchers.IO) {
         try {
+            require(limit in 1..24)
             ensureFreshToken()
             val token = getToken()
             val uid = getUid()
@@ -1586,7 +1587,7 @@ class LocketApiClient(
                     mapOf("field" to mapOf("fieldPath" to "date"), "direction" to "DESCENDING"),
                     mapOf("field" to mapOf("fieldPath" to "__name__"), "direction" to "DESCENDING")
                 )))
-                addProperty("limit", 24)
+                addProperty("limit", limit)
                 if (pageToken != null) add("startAt", JsonObject().apply {
                     addProperty("before", false)
                     add("values", gson.toJsonTree(listOf(
@@ -1605,7 +1606,7 @@ class LocketApiClient(
                 response.body.callableBytes()
             }
             if (RustLocketCore.isAvailable) {
-                val page = RustLocketCore.parseHistory(responseBytes, uid, ownOnly)
+                val page = RustLocketCore.parseHistory(responseBytes, uid, ownOnly, limit)
                 val next = page.nextTimestamp?.let { date ->
                     HistoryCursor(date, requireNotNull(page.nextDocument))
                 }
@@ -1620,7 +1621,7 @@ class LocketApiClient(
             val documents = rows.mapNotNull { row ->
                 row.asJsonObject.get("document")?.takeIf { it.isJsonObject }?.asJsonObject
             }
-            val next = if (documents.size < 24) null else {
+            val next = if (documents.size < limit) null else {
                 val last = documents.last()
                 val date = last.getAsJsonObject("fields")?.getAsJsonObject("date")?.let { optString(it, "timestampValue") }.orEmpty()
                 val name = optString(last, "name")

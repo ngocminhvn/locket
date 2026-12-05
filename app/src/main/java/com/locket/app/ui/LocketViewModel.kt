@@ -2932,6 +2932,7 @@ class LocketViewModel(
         com.locket.app.push.FriendRequestPushJob.cancel(LocketApplication.instance)
         ownAvatarJob?.cancel(); ownAvatarJob = null; ownAvatarJobSource = null
         sessionManager.logout()
+        LocketWidgetUpdater.clearRenderedCache(LocketApplication.instance)
         LocketApplication.instance.avatarProfiles.onLogout()
         LocketApplication.instance.clearMessageNotifications()
         LocketApplication.instance.ownAvatarStore.hide(oldOwner)

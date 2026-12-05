@@ -64,6 +64,10 @@ class LocketPushService : FirebaseMessagingService() {
         }
         val notification = message.notification
         if (route?.type == "group-moment" || type in GROUP_CHAT_TYPES || type in ROLLCALL_TYPES) {
+            if (route?.type == "group-moment") {
+                // Feed includes group moments; trigger the same one-shot refresh.
+                WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
+            }
             val group = route?.takeIf { it.type == "group-moment" || type in GROUP_CHAT_TYPES }?.target
             if (group != null && isAppInForeground(app) &&
                 ActivePushGroup.current == ActivePushGroup.Entry(session.currentUser.uid, group)) {

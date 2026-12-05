@@ -15,7 +15,7 @@ class LocketWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         WidgetRefreshJob.schedule(context)
         PushBridge.reconcileWidgetTopic(context)
-        LocketWidgetUpdater.updateAll(context)
+        LocketWidgetUpdater.updateAll(context, forceRender = true)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -33,6 +33,7 @@ class LocketWidgetProvider : AppWidgetProvider() {
         val session = SessionManager(context)
         val owner = session.currentUser.uid
         appWidgetIds.forEach {
+            LocketWidgetUpdater.clearRenderedCache(context, it)
             session.writeAux(owner, "widget_friend:$it", null)
             session.writeAux(owner, "widget_render:$it", null)
             session.writeAux(owner, "widget_badge_render:$it", null)
