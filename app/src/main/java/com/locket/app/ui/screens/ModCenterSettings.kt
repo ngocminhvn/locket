@@ -111,21 +111,22 @@ private suspend fun latestRelease(channel: String): UpdateRelease? = withContext
 private fun verifyUpdate(context: Context, apk: File, build: Long, version: String) {
     val pm = context.packageManager
     val flag = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-    val installed = pm.getPackageInfo(context.packageName, flag)
     val archive = pm.getPackageArchiveInfo(apk.absolutePath, flag) ?: error("APK không hợp lệ")
     check(archive.packageName == context.packageName) { "Sai tên gói ứng dụng" }
     val code = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
     check(code == build && code > installedBuild(context) && archive.versionName == version) { "Sai phiên bản APK" }
-    val currentCerts = if (Build.VERSION.SDK_INT >= 28) installed.signingInfo?.apkContentsSigners else installed.signatures
     val newCerts = if (Build.VERSION.SDK_INT >= 28) archive.signingInfo?.apkContentsSigners else archive.signatures
-    // Some Android builds do not return signingInfo for an archive.
-    // Missing metadata is not a mismatch. Android's package installer is
-    // the final authority for signature verification, as in TKB.
-    if (!currentCerts.isNullOrEmpty() && !newCerts.isNullOrEmpty()) {
-        check(currentCerts.toSet() == newCerts.toSet()) {
-            "Chứng chỉ ký APK khác bản đang cài. Android không cho cập nhật đè."
-        }
+    // Pin the actual CI release signer, rather than runtime package metadata.
+    // Dev and Release share this signer. Fail closed if archive metadata is missing.
+    val expectedSigner = "c25ce38e6273954f28a705843e6630cb67b70e39ba48e406a1ba9eca299c55e6"
+    val signerDigests = newCerts.orEmpty().map { signature ->
+        MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
+    check(signerDigests.size == 1 && signerDigests.single() == expectedSigner) {
+        "Chứng chỉ ký APK không khớp khóa phát hành của Locket App."
+    }
+    // Android PackageInstaller independently verifies the APK and update identity.
 }
 
 private suspend fun downloadUpdate(context: Context, release: UpdateRelease, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {

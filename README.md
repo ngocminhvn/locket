@@ -33,7 +33,7 @@ An independent native Android client for the existing Locket service. Sign in wi
 | Release | `1.0.<build>R` | Tap the app version |
 | Dev | `1.0.<build>dev` | Long-press the app version |
 
-Automatic update checks are Release-only. Dev and Release use the same repository signing certificate. Gold-style APKs report the original Locket certificate at runtime but are actually signed with the repository key, so the updater's certificate comparison may reject repository-signed updates; install new gold-style builds manually with the same key. If you installed a build that checks the former /locket/ Pages URL, download and install a current signed APK over it once to migrate the updater.
+Automatic update checks are Release-only. Dev and Release use the same repository signing certificate. The updater pins the actual repository release certificate, checks package/version and download SHA-256, and leaves final signature enforcement to Android. Older builds using runtime certificate comparison may need one manual update with the same repository signing key. If you installed a build that checks the former /locket/ Pages URL, download and install a current signed APK over it once to migrate the updater.
 
 ## Features
 

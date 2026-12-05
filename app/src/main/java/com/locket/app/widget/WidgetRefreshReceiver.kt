@@ -14,7 +14,8 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
-                WidgetRefreshJob.cancel(context)
+                // WorkManager restores already-enqueued one-shot work across reboot.
+                WidgetRefreshJob.schedule(context)
                 LocketWidgetUpdater.updateAll(context)
                 PushBridge.reconcileWidgetTopic(context)
             }
