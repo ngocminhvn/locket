@@ -5,6 +5,8 @@ import android.widget.Toast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +62,7 @@ fun FriendsScreen(
     val pendingIds = remember(pendingSent) { pendingSent.mapTo(hashSetOf()) { it.uid } }
     var outboxRefresh by remember(currentUser.uid) { mutableIntStateOf(0) }
     val cancelling = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
+    val removing = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
     LaunchedEffect(owner, currentUser.uid, outboxRefresh) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.observeOutgoingFriendRequests(currentUser.uid)
@@ -112,23 +115,19 @@ fun FriendsScreen(
         } finally { if (searchQuery.trim() == query) isSearching = false }
     }
 
-    val filteredFriends = remember(friends, searchQuery) {
-        friends.filter {
-            searchQuery.isBlank() || it.displayName.contains(searchQuery, ignoreCase = true) ||
-                it.username.contains(searchQuery, ignoreCase = true)
-        }
-    }
-    val friendsListState = rememberLazyListState()
+    // Public username lookup and the existing friends list are independent.
+    val friendsListState = key(currentUser.uid) { rememberLazyListState() }
+    val discoveryListState = key(currentUser.uid) { rememberLazyListState() }
     val avatarPx = with(LocalDensity.current) { AvatarImages.bucketPx(48f, density) }
-    val friendIndexes = remember(filteredFriends) {
-        filteredFriends.mapIndexed { index, friend -> "friend:${friend.uid}" to index }.toMap()
+    val friendIndexes = remember(friends) {
+        friends.mapIndexed { index, friend -> "friend:${friend.uid}" to index }.toMap()
     }
-    LaunchedEffect(friendsListState, filteredFriends, friendIndexes, avatarPx) {
+    LaunchedEffect(friendsListState, friends, friendIndexes, avatarPx) {
         snapshotFlow {
             friendsListState.layoutInfo.visibleItemsInfo.mapNotNull { friendIndexes[it.key as? String] }.lastOrNull()
         }.collectLatest { last ->
             if (last != null) viewModel.prefetchVisibleAvatars(
-                filteredFriends.drop(last + 1).take(4), avatarPx
+                friends.drop(last + 1).take(4), avatarPx
             )
         }
     }
@@ -144,7 +143,7 @@ fun FriendsScreen(
             LocketBackButton(onClick = onBack)
             Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Bạn bè của bạn",
+                    text = "Bạn bè",
                     color = Color.White,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
@@ -154,577 +153,616 @@ fun FriendsScreen(
             }
             Spacer(Modifier.size(46.dp))
         }
-        LazyColumn(
-            state = friendsListState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            item(key = "intro") {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Thêm các bạn thân của bạn",
-                        color = LocketTextDim,
-                        fontSize = 15.sp
-                    )
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // Keep a dedicated, independently scrollable viewport for friends.
+            // Discovery can also scroll if requests or the keyboard reduce available space.
+            val discoveryMaxHeight = maxHeight * 0.65f
+            Column(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = discoveryListState,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = discoveryMaxHeight),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    item(key = "intro") {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(modifier = Modifier.height(4.dp))
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Exact username or explicit public invite link
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = LocketTextDim
+                            // Exact username or explicit public invite link
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { value ->
+                                    if (value.trim() != searchQuery.trim()) {
+                                        searchedUser = null
+                                        searchError = null
+                                        sendError = null
+                                        isSearching = false
+                                    }
+                                    searchQuery = value
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Search,
+                                        contentDescription = null,
+                                        tint = LocketTextDim
+                                    )
+                                },
+                                trailingIcon = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (isSearching) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                color = LocketYellow,
+                                                strokeWidth = 2.dp
+                                            )
+                                        }
+                                        if (searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = {
+                                                searchQuery = ""
+                                                searchedUser = null
+                                                searchError = null
+                                                sendError = null
+                                                isSearching = false
+                                            }) {
+                                                Icon(Icons.Default.Close, contentDescription = "Xóa tìm kiếm", tint = LocketTextDim)
+                                            }
+                                        }
+                                    }
+                                },
+                                placeholder = { Text("Username hoặc link Locket", color = LocketTextDim) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp),
+                                shape = RoundedCornerShape(26.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedBorderColor = Color(0x33FFFFFF),
+                                    unfocusedBorderColor = Color(0x22FFFFFF),
+                                    focusedContainerColor = LocketSearchBg,
+                                    unfocusedContainerColor = LocketSearchBg
+                                ),
+                                singleLine = true
                             )
-                        },
-                        trailingIcon = {
-                            if (isSearching) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = LocketYellow)
-                            }
-                        },
-                        placeholder = { Text("Username hoặc link Locket", color = LocketTextDim) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                        shape = RoundedCornerShape(26.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0x33FFFFFF),
-                            unfocusedBorderColor = Color(0x22FFFFFF),
-                            focusedContainerColor = LocketSearchBg,
-                            unfocusedContainerColor = LocketSearchBg
-                        ),
-                        singleLine = true
-                    )
 
-                    if (searchQuery.isNotBlank()) Text("Nhập đúng username đầy đủ hoặc dán link Locket.",
-                        color = LocketTextDim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
-                    searchError?.let { com.locket.app.ui.components.FailureDetails(it, color = LocketRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
-                    // Searched User Result Card
-                    searchedUser?.let { sUser ->
-                        Spacer(modifier = Modifier.height(10.dp))
+                            Column(
+                                modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(180)),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                searchError?.let { com.locket.app.ui.components.FailureDetails(it, color = LocketRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
+                                // Searched User Result Card
+                                searchedUser?.let { sUser ->
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .liquidGlassEffect(RoundedCornerShape(16.dp), backgroundColor = LocketSheetSurface)
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(LocketAvatarBg),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            AvatarAsyncImage(sUser.profilePictureUrl, null, Modifier.fillMaxSize(), name = sUser.displayName.ifBlank { sUser.username }, uid = sUser.uid)
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(sUser.displayName, color = Color.White, fontWeight = FontWeight.Bold,
+                                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                            Text("@${sUser.username}", color = LocketTextDim, fontSize = 12.sp,
+                                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        }
+                                        val self = sUser.uid == currentUser.uid
+                                        val alreadyFriend = friends.any { it.uid == sUser.uid }
+                                        val pending = sUser.uid in pendingIds || locallySent[sUser.uid] == true
+                                        val incoming = incomingRequests.any { it.uid == sUser.uid }
+                                        val busy = sending[sUser.uid] == true
+                                        Button(
+                                            onClick = {
+                                                val queryAtSend = searchQuery.trim()
+                                                sending[sUser.uid] = true
+                                                sendError = null
+                                                scope.launch {
+                                                    try {
+                                                        val res = viewModel.sendTrackedFriendRequest(sUser.uid)
+                                                        if (res.getOrNull() == true) {
+                                                            locallySent[sUser.uid] = true
+                                                            outboxRefresh++
+                                                            Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
+                                                        } else if (searchQuery.trim() == queryAtSend) {
+                                                            val reason = res.exceptionOrNull()?.message.orEmpty()
+                                                            sendError = if (reason.contains("401") || reason.contains("Unauthenticated", ignoreCase = true))
+                                                                "Máy chủ yêu cầu xác thực ứng dụng (401). Mở Locket gốc để gửi lời mời."
+                                                            else reason.ifBlank { "Chưa xác nhận được lời mời kết bạn" }
+                                                        }
+                                                    } finally { sending.remove(sUser.uid) }
+                                                }
+                                            },
+                                            enabled = !self && !alreadyFriend && !pending && !incoming && !busy,
+                                            colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(when {
+                                                self -> "Bạn"
+                                                alreadyFriend -> "Đã là bạn"
+                                                pending -> "Đang chờ"
+                                                incoming -> "Đã mời bạn"
+                                                busy -> "Đang gửi"
+                                                else -> "Kết bạn"
+                                            }, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        }
+                                    }
+                                    sendError?.let { reason ->
+                                        Text(reason, color = LocketRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                                        val officialUrl = com.locket.app.api.PublicLocketInvite.officialUrl(searchQuery)
+                                        if (officialUrl != null) TextButton(onClick = {
+                                            val uri = android.net.Uri.parse(officialUrl)
+                                            val direct = Intent(Intent.ACTION_VIEW, uri).setPackage("com.locket.Locket")
+                                            try {
+                                                context.startActivity(direct)
+                                            } catch (_: android.content.ActivityNotFoundException) {
+                                                try { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                                catch (_: android.content.ActivityNotFoundException) {
+                                                    Toast.makeText(context, "Không có ứng dụng mở link Locket", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }) { Text("Mở trong Locket gốc") }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(20.dp))
+
+                            // Subtitle: "Tìm bạn bè từ các ứng dụng khác"
+                            Text(
+                                text = "Tìm bạn bè từ các ứng dụng khác",
+                                color = Color.White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.align(Alignment.Start)
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Social Buttons Row: QR Code, Messenger, Zalo, Insta, Khác
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceAround
+                            ) {
+                                SocialShareButton(
+                                    label = "QR Code",
+                                    backgroundColor = LocketYellow,
+                                    icon = { Icon(Icons.Default.QrCode, null, tint = Color.Black) },
+                                    onClick = { showQr = true }
+                                )
+                                SocialShareButton(
+                                    label = "Messenger",
+                                    backgroundColor = Color(0xFF0078FF),
+                                    icon = { Icon(Icons.Default.Chat, null, tint = Color.White) },
+                                    onClick = {
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Locket! https://locket.cam/${currentUser.username}")
+                                            type = "text/plain"
+                                        }
+                                        context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ"))
+                                    }
+                                )
+                                SocialShareButton(
+                                    label = "Zalo",
+                                    backgroundColor = Color.White,
+                                    icon = { Text("Zalo", color = Color(0xFF0068FF), fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+                                    onClick = {
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Locket! https://locket.cam/${currentUser.username}")
+                                            type = "text/plain"
+                                        }
+                                        context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ Zalo"))
+                                    }
+                                )
+                                SocialShareButton(
+                                    label = "Insta",
+                                    backgroundColor = Color(0xFFE1306C),
+                                    icon = { Icon(Icons.Default.CameraAlt, null, tint = Color.White) },
+                                    onClick = { Toast.makeText(context, "Instagram", Toast.LENGTH_SHORT).show() }
+                                )
+                                SocialShareButton(
+                                    label = "Khác",
+                                    backgroundColor = LocketSheetSurface,
+                                    icon = { Icon(Icons.Default.Share, null, tint = Color.White) },
+                                    onClick = {
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Locket! https://locket.cam/${currentUser.username}")
+                                            type = "text/plain"
+                                        }
+                                        context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ link"))
+                                    }
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            // "Tip! Add by username" Card
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .liquidGlassEffect(RoundedCornerShape(20.dp), backgroundColor = LocketSheetSurface)
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PersonAdd,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Tip! Add by username",
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Friends can search @${currentUser.username}",
+                                        color = LocketTextDim,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = null,
+                                    tint = LocketTextDim,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(20.dp))
+                        }
+                    }
+                    if (incomingRequests.isNotEmpty()) {
+                        item(key = "incoming-header") {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "Lời mời kết bạn (${incomingRequests.size})",
+                                    color = Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.align(Alignment.Start)
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                        }
+                        items(incomingRequests, key = { "incoming:${it.uid}" }) { request ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .border(2.dp, LocketAvatarBg, CircleShape)
+                                        .padding(4.dp)
+                                        .clip(CircleShape)
+                                        .background(LocketAvatarBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), name = request.displayName.ifBlank { request.username }, uid = request.uid)
+                                }
+
+                                Spacer(modifier = Modifier.width(14.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = request.displayName.ifBlank { request.username.ifBlank { request.uid } },
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                    if (request.username.isNotBlank() && request.username != request.displayName) {
+                                        Text(
+                                            text = "@${request.username}",
+                                            color = LocketTextDim,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        viewModel.acceptFriendRequest(request.uid,
+                                            onDone = {
+                                                Toast.makeText(context, "Đã kết bạn với ${request.displayName.ifBlank { request.uid }}", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onError = { err ->
+                                                com.locket.app.ui.components.reportFailure("Lỗi chấp nhận: $err")
+                                            }
+                                        )
+                                    },
+                                    modifier = Modifier.height(40.dp),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+                                ) {
+                                    Text("Chấp nhận", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                IconButton(
+                                    onClick = {
+                                        viewModel.declineFriendRequest(request.uid,
+                                            onDone = {
+                                                Toast.makeText(context, "Đã từ chối lời mời kết bạn", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onError = { err ->
+                                                com.locket.app.ui.components.reportFailure("Lỗi từ chối: $err")
+                                            }
+                                        )
+                                    },
+                                    modifier = Modifier.size(40.dp).background(LocketAvatarBg, CircleShape)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Từ chối lời mời", tint = Color.White, modifier = Modifier.size(24.dp))
+                                }
+                            }
+                        }
+                        item(key = "incoming-gap") { Spacer(Modifier.height(20.dp)) }
+                    }
+                    if (pendingSent.isNotEmpty() || outbox?.stale == true) {
+                        item(key = "outgoing-header") {
+                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Lời mời đã gửi", color = Color.White, fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Start))
+                                Spacer(Modifier.height(10.dp))
+                                when {
+                                    outbox?.stale == true -> TextButton(onClick = { outboxRefresh++ }) {
+                                        Text(if (outbox.loading) "Đang đồng bộ lời mời…" else "Chưa thể đồng bộ · Thử lại")
+                                    }
+                                    outbox?.loading != false -> Text("Đang tải…", color = LocketTextDim)
+                                }
+                            }
+                        }
+                        items(pendingSent, key = { "outgoing:${it.uid}" }) { request ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(44.dp).clip(CircleShape).background(LocketAvatarBg),
+                                    contentAlignment = Alignment.Center) {
+                                    AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(),
+                                        name = request.displayName.ifBlank { request.username }, uid = request.uid) {
+                                        Icon(Icons.Default.Person, null, tint = Color.White)
+                                    }
+                                }
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text(request.displayName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    val status = if (outbox?.stale == true) "Chưa đồng bộ" else "Đang chờ"
+                                    val subtitle = listOfNotNull(request.username.takeIf { it.isNotBlank() }?.let { "@$it" }, status)
+                                    Text(subtitle.joinToString(" · "), color = LocketTextDim, fontSize = 12.sp, maxLines = 1)
+                                }
+                                TextButton(
+                                    enabled = outbox?.stale == false && !cancelling.containsKey(request.uid),
+                                    onClick = {
+                                        val account = currentUser.uid
+                                        cancelling[request.uid] = true
+                                        scope.launch {
+                                            try {
+                                                if (viewModel.cancelOutgoingFriendRequest(account, request.uid)) {
+                                                    outboxRefresh++
+                                                } else {
+                                                    com.locket.app.ui.components.reportFailure("Chưa xác nhận được việc hủy lời mời")
+                                                }
+                                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                            catch (e: Exception) {
+                                                com.locket.app.ui.components.reportFailure(e.message ?: "Không hủy được lời mời", "Hủy lời mời thất bại")
+                                            } finally {
+                                                cancelling.remove(request.uid)
+                                            }
+                                        }
+                                    }
+                                ) { Text(if (cancelling.containsKey(request.uid)) "Đang hủy…" else "Hủy") }
+                            }
+                        }
+                        item(key = "outgoing-gap") { Spacer(Modifier.height(20.dp)) }
+                    }
+                    if (recommendations.isNotEmpty()) {
+                        item(key = "recommendations-header") {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "Gợi ý kết bạn",
+                                    color = Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.align(Alignment.Start)
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                        }
+                        items(recommendations, key = { "recommendation:${it.uid}" }) { rec ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(LocketAvatarBg)
+                                        .border(2.dp, LocketYellow, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AvatarAsyncImage(rec.avatarUrl, null, Modifier.fillMaxSize(), name = rec.displayName.ifBlank { rec.username }, uid = rec.uid)
+                                }
+
+                                Spacer(modifier = Modifier.width(14.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = rec.displayName.ifBlank { rec.username.ifBlank { rec.uid } },
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                    val subtitle = buildString {
+                                        if (rec.username.isNotBlank()) append("@${rec.username}")
+                                        if (rec.mutualFriendCount > 0) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append("${rec.mutualFriendCount} bạn chung")
+                                        }
+                                    }
+                                    if (subtitle.isNotBlank()) {
+                                        Text(
+                                            text = subtitle,
+                                            color = LocketTextDim,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            val res = viewModel.sendTrackedFriendRequest(rec.uid)
+                                            if (res.isSuccess) {
+                                                viewModel.dismissRecommendation(rec.uid)
+                                                if (outbox?.stale == true) outboxRefresh++
+                                                Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                com.locket.app.ui.components.reportFailure("Lỗi kết bạn: ${res.exceptionOrNull()?.message}")
+                                            }
+                                        }
+                                    },
+                                    enabled = rec.uid !in pendingIds,
+                                    colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Kết bạn", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                IconButton(
+                                    onClick = { viewModel.dismissRecommendation(rec.uid) },
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .background(LocketSheetSurface, CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Ẩn gợi ý",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                        item(key = "recommendations-gap") { Spacer(Modifier.height(20.dp)) }
+                    }
+                }
+                Text(
+                    text = "Bạn bè (${friends.size})",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+                LazyColumn(
+                    state = friendsListState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                ) {
+                    items(friends, key = { "friend:${it.uid}" }, contentType = { "friend" }) { friend ->
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .liquidGlassEffect(RoundedCornerShape(16.dp), backgroundColor = LocketSheetSurface)
-                                .padding(12.dp),
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(150),
+                                placementSpec = tween(180),
+                                fadeOutSpec = tween(120)
+                            ).fillMaxWidth().padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(LocketAvatarBg),
-                                contentAlignment = Alignment.Center
+                                modifier = Modifier.size(48.dp),
+                                contentAlignment = Alignment.BottomEnd
                             ) {
-                                AvatarAsyncImage(sUser.profilePictureUrl, null, Modifier.fillMaxSize(), name = sUser.displayName.ifBlank { sUser.username }, uid = sUser.uid)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                        .background(LocketAvatarBg)
+                                        .border(2.dp, LocketYellow, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .background(LocketYellow, CircleShape)
+                                        .border(1.5.dp, Color.Black, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("💛", fontSize = 8.sp)
+                                }
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Spacer(modifier = Modifier.width(14.dp))
+
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(sUser.displayName, color = Color.White, fontWeight = FontWeight.Bold)
-                                Text("@${sUser.username}", color = LocketTextDim, fontSize = 12.sp)
+                                Text(
+                                    text = friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } },
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                if (friend.username.isNotBlank() && friend.username != friend.displayName) {
+                                    Text(
+                                        text = "@${friend.username}",
+                                        color = LocketTextDim,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            val self = sUser.uid == currentUser.uid
-                            val alreadyFriend = friends.any { it.uid == sUser.uid }
-                            val pending = sUser.uid in pendingIds || locallySent[sUser.uid] == true
-                            val incoming = incomingRequests.any { it.uid == sUser.uid }
-                            val busy = sending[sUser.uid] == true
-                            Button(
+
+                            // Remove friend button ('X') calling removeFriend callable
+                            IconButton(
                                 onClick = {
-                                    val queryAtSend = searchQuery.trim()
-                                    sending[sUser.uid] = true
-                                    sendError = null
-                                    scope.launch {
-                                        try {
-                                            val res = viewModel.sendTrackedFriendRequest(sUser.uid)
-                                            if (res.getOrNull() == true) {
-                                                locallySent[sUser.uid] = true
-                                                outboxRefresh++
-                                                Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
-                                            } else if (searchQuery.trim() == queryAtSend) {
-                                                val reason = res.exceptionOrNull()?.message.orEmpty()
-                                                sendError = if (reason.contains("401") || reason.contains("Unauthenticated", ignoreCase = true))
-                                                    "Máy chủ yêu cầu xác thực ứng dụng (401). Mở Locket gốc để gửi lời mời."
-                                                else reason.ifBlank { "Chưa xác nhận được lời mời kết bạn" }
-                                            }
-                                        } finally { sending.remove(sUser.uid) }
+                                    removing[friend.uid] = true
+                                    viewModel.removeFriend(friend.uid, onError = { error ->
+                                        removing.remove(friend.uid)
+                                        com.locket.app.ui.components.reportFailure(error)
+                                    }) {
+                                        removing.remove(friend.uid)
+                                        Toast.makeText(context, "Đã xóa ${friend.displayName}", Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                                enabled = !self && !alreadyFriend && !pending && !incoming && !busy,
-                                colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                enabled = removing[friend.uid] != true,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .background(LocketSheetSurface, CircleShape)
                             ) {
-                                Text(when {
-                                    self -> "Bạn"
-                                    alreadyFriend -> "Đã là bạn"
-                                    pending -> "Đang chờ"
-                                    incoming -> "Đã mời bạn"
-                                    busy -> "Đang gửi"
-                                    else -> "Kết bạn"
-                                }, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                        sendError?.let { reason ->
-                            Text(reason, color = LocketRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                            val officialUrl = com.locket.app.api.PublicLocketInvite.officialUrl(searchQuery)
-                            if (officialUrl != null) TextButton(onClick = {
-                                val uri = android.net.Uri.parse(officialUrl)
-                                val direct = Intent(Intent.ACTION_VIEW, uri).setPackage("com.locket.Locket")
-                                try {
-                                    context.startActivity(direct)
-                                } catch (_: android.content.ActivityNotFoundException) {
-                                    try { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                                    catch (_: android.content.ActivityNotFoundException) {
-                                        Toast.makeText(context, "Không có ứng dụng mở link Locket", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }) { Text("Mở trong Locket gốc") }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // Subtitle: "Tìm bạn bè từ các ứng dụng khác"
-                    Text(
-                        text = "Tìm bạn bè từ các ứng dụng khác",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.Start)
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Social Buttons Row: QR Code, Messenger, Zalo, Insta, Khác
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceAround
-                    ) {
-                        SocialShareButton(
-                            label = "QR Code",
-                            backgroundColor = LocketYellow,
-                            icon = { Icon(Icons.Default.QrCode, null, tint = Color.Black) },
-                            onClick = { showQr = true }
-                        )
-                        SocialShareButton(
-                            label = "Messenger",
-                            backgroundColor = Color(0xFF0078FF),
-                            icon = { Icon(Icons.Default.Chat, null, tint = Color.White) },
-                            onClick = {
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Locket! https://locket.cam/${currentUser.username}")
-                                    type = "text/plain"
-                                }
-                                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ"))
-                            }
-                        )
-                        SocialShareButton(
-                            label = "Zalo",
-                            backgroundColor = Color.White,
-                            icon = { Text("Zalo", color = Color(0xFF0068FF), fontWeight = FontWeight.Bold, fontSize = 12.sp) },
-                            onClick = {
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Locket! https://locket.cam/${currentUser.username}")
-                                    type = "text/plain"
-                                }
-                                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ Zalo"))
-                            }
-                        )
-                        SocialShareButton(
-                            label = "Insta",
-                            backgroundColor = Color(0xFFE1306C),
-                            icon = { Icon(Icons.Default.CameraAlt, null, tint = Color.White) },
-                            onClick = { Toast.makeText(context, "Instagram", Toast.LENGTH_SHORT).show() }
-                        )
-                        SocialShareButton(
-                            label = "Khác",
-                            backgroundColor = LocketSheetSurface,
-                            icon = { Icon(Icons.Default.Share, null, tint = Color.White) },
-                            onClick = {
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Locket! https://locket.cam/${currentUser.username}")
-                                    type = "text/plain"
-                                }
-                                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ link"))
-                            }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    // "Tip! Add by username" Card
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .liquidGlassEffect(RoundedCornerShape(20.dp), backgroundColor = LocketSheetSurface)
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PersonAdd,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Tip! Add by username",
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Friends can search @${currentUser.username}",
-                                color = LocketTextDim,
-                                fontSize = 13.sp
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = null,
-                            tint = LocketTextDim,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-                }
-            }
-            if (incomingRequests.isNotEmpty()) {
-                item(key = "incoming-header") {
-                    Column(Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "Lời mời kết bạn (${incomingRequests.size})",
-                            color = Color.White,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.align(Alignment.Start)
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-                }
-                items(incomingRequests, key = { "incoming:${it.uid}" }) { request ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .border(2.dp, LocketAvatarBg, CircleShape)
-                                .padding(4.dp)
-                                .clip(CircleShape)
-                                .background(LocketAvatarBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), name = request.displayName.ifBlank { request.username }, uid = request.uid)
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = request.displayName.ifBlank { request.username.ifBlank { request.uid } },
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
-                            if (request.username.isNotBlank() && request.username != request.displayName) {
-                                Text(
-                                    text = "@${request.username}",
-                                    color = LocketTextDim,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Xóa",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
-
-                        Button(
-                            onClick = {
-                                viewModel.acceptFriendRequest(request.uid,
-                                    onDone = {
-                                        Toast.makeText(context, "Đã kết bạn với ${request.displayName.ifBlank { request.uid }}", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onError = { err ->
-                                        com.locket.app.ui.components.reportFailure("Lỗi chấp nhận: $err")
-                                    }
-                                )
-                            },
-                            modifier = Modifier.height(40.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
-                        ) {
-                            Text("Chấp nhận", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        IconButton(
-                            onClick = {
-                                viewModel.declineFriendRequest(request.uid,
-                                    onDone = {
-                                        Toast.makeText(context, "Đã từ chối lời mời kết bạn", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onError = { err ->
-                                        com.locket.app.ui.components.reportFailure("Lỗi từ chối: $err")
-                                    }
-                                )
-                            },
-                            modifier = Modifier.size(40.dp).background(LocketAvatarBg, CircleShape)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Từ chối lời mời", tint = Color.White, modifier = Modifier.size(24.dp))
-                        }
-                    }
-                }
-                item(key = "incoming-gap") { Spacer(Modifier.height(20.dp)) }
-            }
-            item(key = "outgoing-header") {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Lời mời đã gửi", color = Color.White, fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Start))
-                    Spacer(Modifier.height(10.dp))
-                    when {
-                        outbox?.stale == true -> TextButton(onClick = { outboxRefresh++ }) {
-                            Text(if (outbox.loading) "Đang đồng bộ lời mời…" else "Chưa thể đồng bộ · Thử lại")
-                        }
-                        outbox?.loading != false -> Text("Đang tải…", color = LocketTextDim)
-                        pendingSent.isEmpty() -> Text("Không có lời mời đang chờ", color = LocketTextDim)
-                    }
-                }
-            }
-            items(pendingSent, key = { "outgoing:${it.uid}" }) { request ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(LocketAvatarBg),
-                        contentAlignment = Alignment.Center) {
-                        AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(),
-                            name = request.displayName.ifBlank { request.username }, uid = request.uid) {
-                            Icon(Icons.Default.Person, null, tint = Color.White)
-                        }
-                    }
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(request.displayName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
-                        val status = if (outbox?.stale == true) "Chưa đồng bộ" else "Đang chờ"
-                        val subtitle = listOfNotNull(request.username.takeIf { it.isNotBlank() }?.let { "@$it" }, status)
-                        Text(subtitle.joinToString(" · "), color = LocketTextDim, fontSize = 12.sp, maxLines = 1)
-                    }
-                    TextButton(
-                        enabled = outbox?.stale == false && !cancelling.containsKey(request.uid),
-                        onClick = {
-                            val account = currentUser.uid
-                            cancelling[request.uid] = true
-                            scope.launch {
-                                try {
-                                    if (viewModel.cancelOutgoingFriendRequest(account, request.uid)) {
-                                        outboxRefresh++
-                                    } else {
-                                        com.locket.app.ui.components.reportFailure("Chưa xác nhận được việc hủy lời mời")
-                                    }
-                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                catch (e: Exception) {
-                                    com.locket.app.ui.components.reportFailure(e.message ?: "Không hủy được lời mời", "Hủy lời mời thất bại")
-                                } finally {
-                                    cancelling.remove(request.uid)
-                                }
-                            }
-                        }
-                    ) { Text(if (cancelling.containsKey(request.uid)) "Đang hủy…" else "Hủy") }
-                }
-            }
-            item(key = "outgoing-gap") { Spacer(Modifier.height(20.dp)) }
-            if (recommendations.isNotEmpty()) {
-                item(key = "recommendations-header") {
-                    Column(Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "Gợi ý kết bạn",
-                            color = Color.White,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.align(Alignment.Start)
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-                }
-                items(recommendations, key = { "recommendation:${it.uid}" }) { rec ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(LocketAvatarBg)
-                                .border(2.dp, LocketYellow, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AvatarAsyncImage(rec.avatarUrl, null, Modifier.fillMaxSize(), name = rec.displayName.ifBlank { rec.username }, uid = rec.uid)
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = rec.displayName.ifBlank { rec.username.ifBlank { rec.uid } },
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
-                            val subtitle = buildString {
-                                if (rec.username.isNotBlank()) append("@${rec.username}")
-                                if (rec.mutualFriendCount > 0) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append("${rec.mutualFriendCount} bạn chung")
-                                }
-                            }
-                            if (subtitle.isNotBlank()) {
-                                Text(
-                                    text = subtitle,
-                                    color = LocketTextDim,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    val res = viewModel.sendTrackedFriendRequest(rec.uid)
-                                    if (res.isSuccess) {
-                                        viewModel.dismissRecommendation(rec.uid)
-                                        if (outbox?.stale == true) outboxRefresh++
-                                        Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        com.locket.app.ui.components.reportFailure("Lỗi kết bạn: ${res.exceptionOrNull()?.message}")
-                                    }
-                                }
-                            },
-                            enabled = rec.uid !in pendingIds,
-                            colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("Kết bạn", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        IconButton(
-                            onClick = { viewModel.dismissRecommendation(rec.uid) },
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(LocketSheetSurface, CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Ẩn gợi ý",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-                item(key = "recommendations-gap") { Spacer(Modifier.height(20.dp)) }
-            }
-            item(key = "friends-header") {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Bạn bè của bạn (${friends.size})",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.Start)
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-            }
-            items(filteredFriends, key = { "friend:${it.uid}" }, contentType = { "friend" }) { friend ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier.size(48.dp),
-                        contentAlignment = Alignment.BottomEnd
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                                .background(LocketAvatarBg)
-                                .border(2.dp, LocketYellow, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .background(LocketYellow, CircleShape)
-                                .border(1.5.dp, Color.Black, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("💛", fontSize = 8.sp)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } },
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
-                        if (friend.username.isNotBlank() && friend.username != friend.displayName) {
-                            Text(
-                                text = "@${friend.username}",
-                                color = LocketTextDim,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Remove friend button ('X') calling removeFriend callable
-                    IconButton(
-                        onClick = {
-                            viewModel.removeFriend(friend.uid, onError = { error ->
-                                com.locket.app.ui.components.reportFailure(error)
-                            }) {
-                                Toast.makeText(context, "Đã xóa ${friend.displayName}", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier
-                            .size(34.dp)
-                            .background(LocketSheetSurface, CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Xóa",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
                     }
                 }
             }
