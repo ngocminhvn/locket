@@ -26,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Info
@@ -401,29 +402,47 @@ internal fun LocketAppInfoDialog(onClose: () -> Unit) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
     }
-    AlertDialog(
-        onDismissRequest = onClose,
-        containerColor = LocketModalBg,
-        title = { Text("Locket App", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Ứng dụng Android mã nguồn mở để chia sẻ khoảnh khắc với bạn bè qua widget, ảnh, video và tin nhắn. Đây không phải ứng dụng Locket chính thức.")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TextButton(onClick = { open(LOCKET_DOWNLOAD_URL) }) {
-                        Icon(Icons.Default.Download, null, tint = LocketYellow)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Tải xuống", color = LocketYellow)
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Surface(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+            color = LocketModalBg,
+            contentColor = Color.White
+        ) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Locket App", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Default.Close, "Đóng", tint = LocketTextDim)
                     }
-                    TextButton(onClick = { open(REPO) }) {
-                        Icon(Icons.Default.Code, null, tint = LocketYellow)
-                        Spacer(Modifier.width(6.dp))
-                        Text("GitHub", color = LocketYellow)
+                }
+                Text("Ứng dụng Android mã nguồn mở để chia sẻ khoảnh khắc với bạn bè qua widget, ảnh, video và tin nhắn. Đây không phải ứng dụng Locket chính thức.")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { open(LOCKET_DOWNLOAD_URL) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, LocketYellow.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = LocketYellow)
+                    ) {
+                        Icon(Icons.Default.Download, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Tải xuống", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { open(REPO) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, LocketYellow.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = LocketYellow)
+                    ) {
+                        Icon(Icons.Default.Code, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("GitHub", maxLines = 1)
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Đóng", color = LocketYellow) } }
-    )
+        }
+    }
 }
 
 @Composable
