@@ -120,7 +120,21 @@ internal class PushRegistrationJob : JobService() {
  * token had never been sent.
  */
 internal object PushRegistrar {
-    suspend fun register(app: LocketApplication) {
+    /**
+     * Fingerprint confirmed by the server during this process. The persisted
+     * ACK cannot be trusted forever: the server may drop or replace the stored
+     * notification token (logout, account switch, backend cleanup) while the
+     * local FID/token pair is unchanged. A cold start therefore re-sends the
+     * same token once, which is idempotent. The background job keeps using the
+     * persisted ACK so it does not hammer the server.
+     */
+    @Volatile private var confirmedFingerprint: String? = null
+
+    fun resetProcessConfirmation() {
+        confirmedFingerprint = null
+    }
+
+    suspend fun register(app: LocketApplication, force: Boolean = false) {
         val session = app.sessionManager
         val owner = session.currentUser.uid
         fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner
@@ -133,7 +147,11 @@ internal object PushRegistrar {
         if (!active() || PushBridge.loggingOut) return
         val fingerprint = MessageDigest.getInstance("SHA-256")
             .digest((installation + ":" + token).toByteArray()).joinToString("") { "%02x".format(it) }
-        if (session.readAux(owner, PushBridge.ACK) == fingerprint) {
+        if (force && confirmedFingerprint == fingerprint) {
+            Log.i(PushBridge.TAG, "Push registration already confirmed in this process")
+            return
+        }
+        if (!force && session.readAux(owner, PushBridge.ACK) == fingerprint) {
             Log.i(PushBridge.TAG, "Push registration already acknowledged for this FID/token")
             return
         }
@@ -156,6 +174,7 @@ internal object PushRegistrar {
         if (result.isSuccess) {
             session.writeAux(owner, PushBridge.ACK, fingerprint)
             session.writeAux(owner, PushBridge.REGISTERED_FID, installation)
+            confirmedFingerprint = fingerprint
             Log.i(PushBridge.TAG, "Push registration accepted by server")
         } else {
             // Never log the token, FID, request body or response body.

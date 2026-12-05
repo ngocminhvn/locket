@@ -42,7 +42,9 @@ internal object PushBridge {
         if (messaging(app) == null || !immediateRunning.compareAndSet(false, true)) return
         immediateScope.launch {
             try {
-                PushRegistrar.register(app)
+                // Force one idempotent refresh per process: the server can lose
+                // the stored token while our persisted ACK still matches.
+                PushRegistrar.register(app, force = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -182,5 +184,8 @@ internal object PushBridge {
         }
     }
 
-    fun afterLogout() { loggingOut = false }
+    fun afterLogout() {
+        loggingOut = false
+        PushRegistrar.resetProcessConfirmation()
+    }
 }

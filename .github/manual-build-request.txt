@@ -1,1 +1,1 @@
-Build Dev: foreground FCM registration + provisional chat alert + nested ACK validation (after 128dev)
+Build Dev: re-register FCM token once per cold start (fix stale server token after update/login) + chat skip diagnostics
