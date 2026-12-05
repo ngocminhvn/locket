@@ -77,7 +77,6 @@ object WidgetRefreshJob {
     fun cancel(context: Context) {
         cancelLegacy(context)
         WorkManager.getInstance(context.applicationContext).cancelAllWorkByTag(TAG)
-        LocketWidgetUpdater.setRefreshLoading(context, false)
     }
 }
 
@@ -106,7 +105,6 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
             // Snapshot before fetching: events arriving during this fetch
             // keep their own durable request and are not marked as completed.
             val target = maxOf(generation, session.readAux(owner, WidgetRefreshJob.REQUESTED)?.toLongOrNull() ?: generation)
-            if (!automatic) LocketWidgetUpdater.setRefreshLoading(app, true)
             val source = if (automatic) "fcm" else "manual"
             Log.i("LocketWidget", "Widget refresh started; source=$source")
             val success = withTimeoutOrNull(120_000L) {
@@ -123,7 +121,6 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
             Log.w("LocketWidget", "Widget refresh failed; automatic=$automatic")
             return retryOrStop()
         } finally {
-            if (!automatic) LocketWidgetUpdater.setRefreshLoading(app, false)
             WidgetRefreshJob.lock.unlock()
         }
     }

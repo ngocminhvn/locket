@@ -29,26 +29,6 @@ import kotlinx.coroutines.sync.withLock
 object LocketWidgetUpdater {
 
     private val renderLock = kotlinx.coroutines.sync.Mutex()
-    private val refreshViewLock = Any()
-    private var refreshLoading = false
-
-    private fun bindRefreshState(views: RemoteViews) {
-        views.setViewVisibility(R.id.widget_refresh, if (refreshLoading) View.INVISIBLE else View.VISIBLE)
-        views.setViewVisibility(R.id.widget_refresh_loading, if (refreshLoading) View.VISIBLE else View.GONE)
-    }
-
-    /** Only change the controls; retain the existing image and caption during network work. */
-    internal fun setRefreshLoading(context: Context, loading: Boolean) = synchronized(refreshViewLock) {
-        refreshLoading = loading
-        val manager = AppWidgetManager.getInstance(context)
-        val ids = manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java))
-        if (ids.isNotEmpty()) {
-            val views = RemoteViews(context.packageName, R.layout.widget_locket)
-            bindRefreshState(views)
-            manager.partiallyUpdateAppWidget(ids, views)
-        }
-    }
-
     internal const val EXTRA_WIDGET_ID = "locket_widget_id"
     internal const val EXTRA_WIDGET_MOMENT = "locket_widget_moment_id"
     internal const val EXTRA_WIDGET_OWNER = "locket_widget_owner"
@@ -66,24 +46,29 @@ object LocketWidgetUpdater {
             widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || expectedId.isNullOrBlank()) return null
         return session.readAux(owner, "widget_displayed_moment:$widgetId")?.let { raw ->
             runCatching { gson.fromJson(raw, Moment::class.java) }.getOrNull()
-        }?.takeIf { it.id == expectedId && it.thumbnailUrl.isNotBlank() }
+        }?.takeIf { it.id == expectedId && it.thumbnailUrl.isNotBlank() && it.id !in deletedIds(session, owner) }
     }
 
     private data class CountState(val checkedAt: Long, val fullAt: Long, val scannedAt: Long, val posts: Map<String, Long>)
-    private data class BadgeTarget(val id: Int, val selection: String, val scale: Float,
-        val latest: Moment, val signature: String, val cachedCount: Int)
+    // An authoritative snapshot can move backwards after a deletion. Its
+    // watermark prevents a stale Room/preferences row from winning again.
+    private data class ServerSnapshot(val latest: Moment?, val rejectThrough: Long)
+    private fun deletedIds(session: com.locket.app.storage.SessionManager, owner: String): Set<String> =
+        runCatching {
+            session.readAux(owner, "confirmed-deleted-moments")?.let {
+                gson.fromJson<Array<String>>(it, Array<String>::class.java).toSet()
+            }.orEmpty()
+        }.getOrDefault(emptySet())
 
-    private fun bindBadge(context: Context, views: RemoteViews, count: Int, scale: Float, hasPhoto: Boolean) {
-        views.setViewVisibility(R.id.widget_new_count, if (hasPhoto && count > 0) View.VISIBLE else View.GONE)
-        if (hasPhoto && count > 0) {
-            views.setImageViewBitmap(R.id.widget_new_count, buildCountBadge(context, count, scale))
-            val inset = (8f * scale * context.resources.displayMetrics.density).toInt()
-            views.setViewPadding(R.id.widget_new_count, 0, inset, inset, 0)
-            views.setContentDescription(R.id.widget_new_count, "$count bài đăng mới")
+    internal fun hasDisplayedDeletion(context: Context, owner: String, ids: Set<String>): Boolean {
+        val session = (context.applicationContext as com.locket.app.LocketApplication).sessionManager
+        val manager = AppWidgetManager.getInstance(context)
+        return manager.getAppWidgetIds(ComponentName(context, LocketWidgetProvider::class.java)).any { id ->
+            session.readAux(owner, "widget_displayed_moment:$id")?.let { raw ->
+                runCatching { gson.fromJson(raw, Moment::class.java)?.id in ids }.getOrDefault(false)
+            } == true
         }
     }
-
-    private fun badgeSignature(checkedAt: Long, count: Int) = "$checkedAt:$count"
 
     /** Opening the app acknowledges the widget's new-post badge for this account. */
     fun markAppChecked(context: Context) {
@@ -164,7 +149,7 @@ object LocketWidgetUpdater {
             session.writeAux(owner, CHECKED_AT, System.currentTimeMillis().toString())
         }
         val checkedAt = session.readAux(owner, CHECKED_AT)?.toLongOrNull() ?: 0L
-        val badgeTargets = mutableListOf<BadgeTarget>()
+        val counts = mutableMapOf<String, Int>()
         var success = true
         fun stillCurrent(id: Int, selection: String): Boolean =
             app.avatarProfiles.account() == account &&
@@ -187,27 +172,52 @@ object LocketWidgetUpdater {
                     runCatching { gson.fromJson(raw, Moment::class.java) }.getOrNull()
                 }
             } else null
-            val local = listOfNotNull(cachedMoment, manualMoment).maxByOrNull { it.timestampSeconds }
-            val latest = if (api != null && (selection.isEmpty() || friend != null)) {
-                val result = fetched[selection] ?: (if (selection.isEmpty()) {
-                    // The original widget uses the cached canonical moment ID
-                    // as sync_token. A 304/empty delta retains the local row.
-                    val sync = local?.id?.takeIf { it.isNotBlank() }
-                    api.fetchMomentsFeed(sync).map { page ->
-                        (page.moments + listOfNotNull(local)).maxByOrNull { it.timestampSeconds }
-                    }
-                } else {
-                    api.fetchHistoryPage(friendUid = selection).map { page ->
-                        firstPages[selection] = page
-                        page.moments.filter { it.userUid == selection }.maxByOrNull { it.timestampSeconds }
-                    }
-                }).also { fetched[selection] = it }
+            val deleted = if (active()) deletedIds(session, owner) else emptySet()
+            fun allowed(moment: Moment?) = moment?.takeUnless { it.id in deleted }
+            val snapshotKey = "widget_server_latest:$selection"
+            val snapshot = if (active()) session.readAux(owner, snapshotKey)?.let {
+                runCatching { gson.fromJson(it, ServerSnapshot::class.java) }.getOrNull()
+            } else null
+            val local = listOfNotNull(allowed(cachedMoment), allowed(manualMoment)).maxByOrNull { it.timestampSeconds }
+            val priorDisplayed = if (active()) session.readAux(owner, "widget_displayed_moment:$id")?.let {
+                runCatching { gson.fromJson(it, Moment::class.java) }.getOrNull()
+            } else null
+            val eligibleSelection = active() && (selection.isEmpty() || friend != null)
+            // Use the same authenticated, ordered history query as the feed.
+            // It is a full current page, unlike a sync_token delta which cannot
+            // establish that the previous latest has been deleted.
+            val latest = if (api != null && eligibleSelection) {
+                val result = fetched[selection] ?: api.fetchHistoryPage(
+                    friendUid = selection.takeIf { it.isNotBlank() }
+                ).map { page ->
+                    firstPages[selection] = page
+                    page.moments.firstOrNull { it.id !in deleted &&
+                        (selection.isBlank() || it.userUid == selection) }
+                }.also { fetched[selection] = it }
                 if (result.isFailure) {
                     success = false
-                    continue // retain the existing widget on network errors
+                    continue
                 }
-                result.getOrNull() ?: if (selection.isEmpty()) local else null
-            } else local
+                val server = result.getOrNull()
+                if (!stillCurrent(id, selection)) continue
+                val watermark = maxOf(snapshot?.rejectThrough ?: 0L, local?.timestampSeconds ?: 0L,
+                    priorDisplayed?.timestampSeconds ?: 0L, server?.timestampSeconds ?: 0L)
+                session.writeAux(owner, snapshotKey, gson.toJson(ServerSnapshot(server, watermark)))
+                // Overwrite legacy widget cache even if the server returns null
+                // or an older moment; never merge using max(timestamp).
+                session.writeAux(owner, manualKey, gson.toJson(server))
+                session.writeAux(owner, "widget_manual_selection:$id", selection)
+                server
+            } else if (!eligibleSelection) null
+            else if (snapshot == null) local
+            else if (snapshot.latest?.id in deleted) local
+            else if (local != null && local.timestampSeconds > snapshot.rejectThrough) local
+            else allowed(snapshot.latest)
+            val confirmedOldInvalid = priorDisplayed != null && (
+                priorDisplayed.id in deleted || !eligibleSelection ||
+                    (api != null && (latest == null || latest.timestampSeconds < priorDisplayed.timestampSeconds)) ||
+                    (snapshot != null && (snapshot.latest == null || snapshot.latest.timestampSeconds < priorDisplayed.timestampSeconds) &&
+                        priorDisplayed.timestampSeconds <= snapshot.rejectThrough))
             val named = latest?.let { moment ->
                 if (moment.userUid == owner) moment.copy(userName = session.currentUser.displayName.ifBlank { session.currentUser.username }.ifBlank { moment.userName })
                 else friends[moment.userUid]?.let { f ->
@@ -244,111 +254,67 @@ object LocketWidgetUpdater {
                 app.ownAvatarStore.cachedFile(avatarSource.url)
             } else null
             val countKey = "widget_new_count:$selection"
-            val eligible = active() && checkedAt > 0L && (selection.isEmpty() || friend != null)
-            val cachedCount = if (eligible) session.readAux(owner, countKey)
+            val cachedCount = if (eligibleSelection && checkedAt > 0L) session.readAux(owner, countKey)
                 ?.takeIf { it.substringBefore(':') == checkedAt.toString() }
                 ?.substringAfter(':')?.toIntOrNull() ?: 0 else 0
             val renderKey = "widget_render:$id"
-            val badgeKey = "widget_badge_render:$id"
-            // Badge state is deliberately separate: a changed count must not
-            // decode the same photo, recreate its frame or reinflate the widget.
-            val signature = gson.toJson(listOf("v10-widget-photo", selection, named?.id, named?.thumbnailUrl, named?.userName,
-                named?.caption, named?.overlaysJson, avatarSource.url, ownFile?.name, side,
-                com.locket.app.ui.screens.AppearancePrefs.frame(context),
-                WidgetFrameRenderer.settings(context),
-                context.resources.displayMetrics.densityDpi, WidgetFrameRenderer.RENDER_VERSION,
-                WidgetCaptionRenderer.RENDER_VERSION,
-                com.locket.app.ui.theme.FontStylePrefs.get(context).name))
-            if (!stillCurrent(id, selection)) continue
-            val unchanged = automatic && active() && session.readAux(owner, renderKey) == signature
-            if (!unchanged) {
-                // Decode once at a bucket close to the actual launcher size;
-                // retain Coil's bounded shared memory and disk caches.
-                val pixels = kotlin.math.ceil(side * context.resources.displayMetrics.density / 64f)
-                    .toInt().coerceIn(2, 14) * 64
-                val bitmap = named?.let { loadBitmap(context, it.thumbnailUrl, pixels, network) }
-                if (named != null && bitmap == null) {
-                    // Never publish a skeleton or change click metadata over a
-                    // valid older image. A network worker must report failure
-                    // so its existing bounded retry policy can recover.
-                    android.util.Log.w("LocketWidget", "Widget photo unavailable; retaining previous render; network=$network")
-                    if (network) success = false
+            val pixels = kotlin.math.ceil(side * context.resources.displayMetrics.density / 64f)
+                .toInt().coerceIn(2, 14) * 64
+            // Decode before badge history work. On failure retain only a still
+            // valid old image; a confirmed deletion must never remain visible.
+            var rendered = named
+            val bitmap = named?.let { loadBitmap(context, it.thumbnailUrl, pixels, network) }
+            if (named != null && bitmap == null) {
+                if (network) success = false
+                if (!confirmedOldInvalid) {
+                    android.util.Log.w("LocketWidget", "Photo unavailable; keeping valid previous render")
                     continue
                 }
-                val views = buildViews(context, named, scale, side, avatarSource, cachedCount,
-                    bitmap, avatarNetwork, id, account)
-                if (!stillCurrent(id, selection)) continue
-                synchronized(refreshViewLock) {
-                    bindRefreshState(views)
-                    manager.updateAppWidget(id, views)
-                }
-                if (active()) {
-                    session.writeAux(owner, "widget_displayed_moment:$id", named?.let { gson.toJson(it) })
-                    // A fallback initials avatar is valid artwork, not a photo failure.
-                    session.writeAux(owner, renderKey, signature)
-                    session.writeAux(owner, badgeKey, badgeSignature(checkedAt, cachedCount))
-                    if (network) {
-                        session.writeAux(owner, manualKey, latest?.let { gson.toJson(it) })
-                        session.writeAux(owner, "widget_manual_selection:$id", selection)
-                    }
-                }
+                rendered = null
             }
-            if (eligible && named != null) {
-                badgeTargets += BadgeTarget(id, selection, scale, named, signature, cachedCount)
-            }
-        }
-
-        // All available photos have been committed. Count history only now,
-        // once per selection, and update just the badge instead of the photo.
-        val counts = mutableMapOf<String, Int>()
-        for (target in badgeTargets) {
-            val (id, selection, scale, latest, signature, cachedCount) = target
-            val renderKey = "widget_render:$id"
-            val badgeKey = "widget_badge_render:$id"
-            if (!active() || !stillCurrent(id, selection) || session.readAux(owner, renderKey) != signature) continue
-            val countKey = "widget_new_count:$selection"
-            val count = if (api == null) cachedCount else counts.getOrPut(selection) {
+            val newCount = if (rendered == null || !eligibleSelection || checkedAt <= 0L) 0
+            else if (api != null) counts.getOrPut(selection) {
                 try {
                     val stateKey = "widget_count_state:$selection"
-                    val latestKey = "widget_count_latest:$selection"
-                    val latestStamp = "${latest.id}:${latest.timestampSeconds}"
                     val prior = session.readAux(owner, stateKey)?.let { raw ->
                         runCatching { gson.fromJson(raw, CountState::class.java) }.getOrNull()
                     }
-                    val now = System.currentTimeMillis()
-                    // Only a *successful count* for this exact moment can be
-                    // reused. A failed badge scan must still retry even if its
-                    // photo has already been displayed.
-                    if (automatic && prior != null && session.readAux(owner, latestKey) == latestStamp &&
-                        prior.checkedAt == checkedAt && now - prior.scannedAt in 0L until BADGE_RECHECK_MS &&
-                        now - prior.fullAt in 0L until RECONCILE_MS &&
-                        session.readAux(owner, countKey) == "$checkedAt:${prior.posts.size}") {
-                        return@getOrPut prior.posts.size
-                    }
+                    // The page already fetched for the photo also supplies the
+                    // first page of the exact unread count. No duplicate read.
                     val state = countNewMoments(api, owner, selection, checkedAt, prior, firstPages[selection])
-                    state.posts.size.also { n ->
+                    val posts = state.posts.filterKeys { it !in deleted }
+                    posts.size.also { n ->
                         if (active() && session.readAux(owner, CHECKED_AT) == checkedAt.toString()) {
                             session.writeAux(owner, countKey, "$checkedAt:$n")
-                            session.writeAux(owner, stateKey, if (n <= MAX_TRACKED) gson.toJson(state) else null)
-                            session.writeAux(owner, latestKey, latestStamp)
+                            session.writeAux(owner, stateKey, if (n <= MAX_TRACKED) gson.toJson(state.copy(posts = posts)) else null)
                         }
                     }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    success = false
-                    cachedCount
-                }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { success = false; cachedCount }
+            } else cachedCount
+            val signature = gson.toJson(listOf("v11-single-render", selection, rendered?.id,
+                rendered?.thumbnailUrl, rendered?.userName, rendered?.caption, rendered?.overlaysJson,
+                avatarSource.url, ownFile?.name, side, newCount,
+                com.locket.app.ui.screens.AppearancePrefs.frame(context),
+                WidgetFrameRenderer.settings(context), context.resources.displayMetrics.densityDpi,
+                WidgetFrameRenderer.RENDER_VERSION, WidgetCaptionRenderer.RENDER_VERSION,
+                com.locket.app.ui.theme.FontStylePrefs.get(context).name))
+            if (!stillCurrent(id, selection)) continue
+            if (active() && session.readAux(owner, renderKey) == signature) continue
+            val views = buildViews(context, rendered, scale, side, avatarSource, newCount,
+                bitmap.takeIf { rendered != null }, avatarNetwork, id, account)
+            if (!stillCurrent(id, selection)) continue
+            // A deletion may have arrived while a network request was running.
+            if (rendered != null && rendered.id in deletedIds(session, owner)) {
+                if (network) success = false
+                continue
             }
-            if (!active() || !stillCurrent(id, selection) || session.readAux(owner, renderKey) != signature) continue
-            val nextBadge = badgeSignature(checkedAt, count)
-            if (session.readAux(owner, badgeKey) == nextBadge) continue
-            val views = RemoteViews(context.packageName, R.layout.widget_locket)
-            bindBadge(context, views, count, scale, true)
-            synchronized(refreshViewLock) {
-                manager.partiallyUpdateAppWidget(id, views)
+            manager.updateAppWidget(id, views)
+            if (active()) {
+                session.writeAux(owner, "widget_displayed_moment:$id", rendered?.let { gson.toJson(it) })
+                session.writeAux(owner, renderKey, signature)
             }
-            if (active()) session.writeAux(owner, badgeKey, nextBadge)
+            android.util.Log.i("LocketWidget", "Widget committed one complete render; photo=${rendered != null}")
         }
         success
     }
@@ -359,6 +325,8 @@ object LocketWidgetUpdater {
     ): RemoteViews {
         val owner = account?.uid.orEmpty()
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
+        views.setViewVisibility(R.id.widget_refresh, View.VISIBLE)
+        views.setViewVisibility(R.id.widget_refresh_loading, View.GONE)
         // Keep the photo square inside non-square launcher cells on Android 12+.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             views.setViewLayoutWidth(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
@@ -376,14 +344,11 @@ object LocketWidgetUpdater {
         }
         require(latest == null || bitmap != null) { "Refusing incomplete widget photo" }
         val frame = com.locket.app.ui.screens.AppearancePrefs.frame(context)
-        views.setViewVisibility(R.id.widget_custom_frame, if (frame == 0) View.GONE else View.VISIBLE)
-        if (frame != 0) {
-            val density = context.resources.displayMetrics.density
-            val radius = (context.getDrawable(R.drawable.widget_background) as? android.graphics.drawable.GradientDrawable)
-                ?.cornerRadius ?: (24f * density)
-            val frameBitmap = WidgetFrameRenderer.render(frame, width * density, radius, WidgetFrameRenderer.settings(context), bitmap)
-            views.setImageViewBitmap(R.id.widget_custom_frame, frameBitmap)
-        }
+        // Render the decoration into the same bitmap as the photo instead
+        // of swapping several RemoteViews image layers on HyperOS Launcher.
+        views.setViewVisibility(R.id.widget_custom_frame, View.GONE)
+        views.setViewVisibility(R.id.widget_footer, View.GONE)
+        views.setViewVisibility(R.id.widget_new_count, View.GONE)
 
         // Bam widget -> mo app dung man Home
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -408,8 +373,6 @@ object LocketWidgetUpdater {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         views.setOnClickPendingIntent(R.id.widget_refresh, refresh)
         views.setOnClickPendingIntent(R.id.widget_refresh_loading, refresh)
-
-        bindBadge(context, views, newCount, scale, latest != null)
 
         if (latest == null) {
             // Chua co du lieu that: hien trang thai trong that, khong dung anh mau
@@ -449,18 +412,42 @@ object LocketWidgetUpdater {
             photo = bitmap, photoSide = width.toFloat(), left = inset + avatarDp + gapDp,
             bottom = inset, avatarSize = avatarDp)
         val footer = buildFooter(context, avatar, caption, scale)
-        views.setViewVisibility(R.id.widget_footer, if (footer == null) View.GONE else View.VISIBLE)
+        val photo = checkNotNull(bitmap)
+        val physical = (width * density).coerceAtLeast(1f)
+        val outputSize = kotlin.math.ceil(physical / 64f).toInt().coerceIn(2, 14) * 64
+        val output = Bitmap.createBitmap(outputSize, outputSize, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(output)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        val cropSide = minOf(photo.width, photo.height)
+        val left = (photo.width - cropSide) / 2
+        val top = (photo.height - cropSide) / 2
+        val destination = android.graphics.RectF(0f, 0f, outputSize.toFloat(), outputSize.toFloat())
+        canvas.drawBitmap(photo, android.graphics.Rect(left, top, left + cropSide, top + cropSide), destination, paint)
+        val ratio = outputSize / physical
         if (footer != null) {
-            views.setImageViewBitmap(R.id.widget_footer, footer)
-            val padding = (inset * context.resources.displayMetrics.density).toInt()
-            views.setViewPadding(R.id.widget_footer, padding, 0, padding, padding)
-            val label = com.locket.app.model.CaptionOverlays.label(latest)
-            val review = latest.overlay?.takeIf { it.kind == "review" && it.rating > 0f }
-            views.setContentDescription(R.id.widget_footer,
-                if (review != null) "${review.rating}/5 sao ${review.comment}".trim() else label)
+            val padding = inset * density * ratio
+            val w = footer.width * ratio
+            val h = footer.height * ratio
+            canvas.drawBitmap(footer, null, android.graphics.RectF(padding, outputSize - padding - h,
+                padding + w, outputSize - padding), paint)
         }
-
-        views.setImageViewBitmap(R.id.widget_image, checkNotNull(bitmap))
+        if (frame != 0) {
+            val radius = (context.getDrawable(R.drawable.widget_background) as? android.graphics.drawable.GradientDrawable)
+                ?.cornerRadius ?: (24f * density)
+            val ring = WidgetFrameRenderer.render(frame, physical, radius, WidgetFrameRenderer.settings(context), photo)
+            canvas.drawBitmap(ring, null, destination, paint)
+        }
+        if (newCount > 0) {
+            val badge = buildCountBadge(context, newCount, scale)
+            val padding = 8f * scale * density * ratio
+            val w = badge.width * ratio
+            canvas.drawBitmap(badge, null, android.graphics.RectF(outputSize - padding - w, padding,
+                outputSize - padding, padding + w), paint)
+        }
+        views.setImageViewBitmap(R.id.widget_image, output)
+        views.setContentDescription(R.id.widget_image,
+            listOf(latest.userName, com.locket.app.model.CaptionOverlays.label(latest),
+                if (newCount > 0) "$newCount bài đăng mới" else "").filter { it.isNotBlank() }.joinToString(", "))
         return views
     }
 

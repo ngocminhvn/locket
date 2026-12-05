@@ -653,7 +653,7 @@ class LocketViewModel(
             val kept = updated.mapTo(HashSet()) { it.id }
             publishMomentDelta(account, MomentDelta(updated, updates, before.mapNotNullTo(HashSet()) { it.id.takeUnless(kept::contains) }))
         }
-        if (widgetChanged || changed) LocketWidgetUpdater.updateAll(LocketApplication.instance)
+        if (widgetChanged || changed || tombstones.isNotEmpty()) LocketWidgetUpdater.updateAll(LocketApplication.instance)
     }
 
     private suspend fun mergeMoments(
@@ -667,7 +667,8 @@ class LocketViewModel(
         cacheClearJob?.join()
         momentWriteLock.withLock {
             if (!activeAccount(account)) return
-            deletedMomentIds.addAll(tombstones)
+            // Firestore DOCUMENT_DELETE (not a bounded-query removal).
+            tombstones.forEach { rememberDeletedMoment(account, it) }
             if (tombstones.isNotEmpty()) _cachedChatAttachments.update { it - tombstones }
             if (live) historyReads.invalidate(incoming, tombstones)
             val accepted = if (outdated.isEmpty()) incoming else incoming.filter { it.id !in outdated }
@@ -690,7 +691,10 @@ class LocketViewModel(
                 cache.applyMomentChanges(account, delta.upserts.filter { it != persisted[it.id] }, delta.deleted, delta.moments.firstOrNull(), widgetChanged)
                 if (activeAccount(account)) {
                     if (changed) publishMomentDelta(account, delta)
-                    if (changed || widgetChanged) LocketWidgetUpdater.updateAll(LocketApplication.instance)
+                    if (changed || widgetChanged || tombstones.isNotEmpty()) LocketWidgetUpdater.updateAll(LocketApplication.instance)
+                    if (tombstones.isNotEmpty() && LocketWidgetUpdater.hasDisplayedDeletion(LocketApplication.instance, account, tombstones)) {
+                        com.locket.app.widget.WidgetRefreshJob.schedule(LocketApplication.instance, immediate = true, automatic = true)
+                    }
                 }
             }
         }
@@ -2408,6 +2412,11 @@ class LocketViewModel(
                 // Server has acknowledged the deletion. Never retry the mutation
                 // just because local storage or a subsequent reload fails.
                 rememberDeletedMoment(owner, moment.id)
+                val refreshDeletedWidget = LocketWidgetUpdater.hasDisplayedDeletion(
+                    LocketApplication.instance, owner, setOf(moment.id))
+                if (refreshDeletedWidget) {
+                    com.locket.app.widget.WidgetRefreshJob.schedule(LocketApplication.instance, immediate = true, automatic = true)
+                }
                 historyReads.invalidate(emptyList(), setOf(moment.id))
                 val urls = listOfNotNull(moment.thumbnailUrl, moment.videoUrl).filter { it.isNotBlank() }.toSet()
                 deletedMediaUrls.addAll(urls)
