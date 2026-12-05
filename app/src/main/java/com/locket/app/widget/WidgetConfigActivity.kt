@@ -54,7 +54,8 @@ class WidgetConfigActivity : ComponentActivity() {
                 session.writeAux(owner, "widget_friend:$id", uid)
                 setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
                 LocketWidgetUpdater.updateAll(this)
-                WidgetRefreshJob.schedule(this)
+                // Configuration is complete: fetch once, never start a periodic schedule.
+                WidgetRefreshJob.schedule(this, immediate = true, automatic = false)
             }
             finish()
         }

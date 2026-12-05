@@ -171,7 +171,12 @@ object LocketWidgetUpdater {
             val local = listOfNotNull(cachedMoment, manualMoment).maxByOrNull { it.timestampSeconds }
             val latest = if (api != null && (selection.isEmpty() || friend != null)) {
                 val result = fetched[selection] ?: (if (selection.isEmpty()) {
-                    api.fetchMomentsFeed(null).map { page -> page.moments.maxByOrNull { it.timestampSeconds } }
+                    // The original widget uses the cached canonical moment ID
+                    // as sync_token. A 304/empty delta retains the local row.
+                    val sync = local?.id?.takeIf { it.isNotBlank() }
+                    api.fetchMomentsFeed(sync).map { page ->
+                        (page.moments + listOfNotNull(local)).maxByOrNull { it.timestampSeconds }
+                    }
                 } else {
                     api.fetchHistoryPage(friendUid = selection).map { page ->
                         firstPages[selection] = page

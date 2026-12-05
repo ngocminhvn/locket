@@ -1,6 +1,7 @@
 package com.locket.app.push
 
 import android.util.Log
+import coil.imageLoader
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.locket.app.LocketApplication
@@ -34,7 +35,7 @@ class LocketPushService : FirebaseMessagingService() {
         }
         val data = message.data
         val type = data["type"]
-        val route = PushRoute.parse(type, data["conversationId"], data["moment"], data["groupId"])
+        val route = PushRoute.parse(type, data["conversationId"], data["moment"], data["groupId"], data["post_uid"])
         // Never log payload, sender, tokens or raw IDs; only allowlisted types.
         Log.i(PushBridge.TAG, "FCM received; type=${route?.type ?: type ?: "unknown"}; notification=${message.notification != null}; priority=${message.priority}; originalPriority=${message.originalPriority}")
 
@@ -63,7 +64,13 @@ class LocketPushService : FirebaseMessagingService() {
         }
         val notification = message.notification
         if (route?.type == "group-moment" || type in GROUP_CHAT_TYPES || type in ROLLCALL_TYPES) {
-            postEventNotification(app, route, notification, message.messageId, type)
+            val group = route?.takeIf { it.type == "group-moment" || type in GROUP_CHAT_TYPES }?.target
+            if (group != null && isAppInForeground(app) &&
+                ActivePushGroup.current == ActivePushGroup.Entry(session.currentUser.uid, group)) {
+                Log.i(PushBridge.TAG, "Group push suppressed: conversation already visible")
+                return
+            }
+            postEventNotification(app, route, notification, message.messageId, type, data)
             return
         }
         if (type == "moment" || type == "moment-reaction") {
@@ -73,13 +80,13 @@ class LocketPushService : FirebaseMessagingService() {
                 WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
                 Log.i(PushBridge.TAG, "Widget refresh enqueued from moment push")
             }
-            if (notification != null) postEventNotification(app, route, notification, message.messageId, type)
+            if (notification != null) postEventNotification(app, route, notification, message.messageId, type, data)
             return
         }
         if (notification != null) {
             // Unknown notification types may still be legitimate server alerts.
             // Display only their supplied title/body, without inventing a route.
-            postEventNotification(app, route, notification, message.messageId, type)
+            postEventNotification(app, route, notification, message.messageId, type, data)
         } else if (route == null) {
             // Original client's silent data-only widget invalidation.
             WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
@@ -91,7 +98,8 @@ class LocketPushService : FirebaseMessagingService() {
         route: PushRoute?,
         notification: RemoteMessage.Notification?,
         messageId: String?,
-        type: String?
+        type: String?,
+        data: Map<String, String>
     ) {
         val manager = app.getSystemService(android.app.NotificationManager::class.java) ?: return
         if (!manager.areNotificationsEnabled()) return
@@ -126,15 +134,75 @@ class LocketPushService : FirebaseMessagingService() {
             intent.putExtra("type", type)
             if (route.type == "group-moment" || type in GROUP_CHAT_TYPES) intent.putExtra("groupId", route.target)
             else if (type == "moment" || type == "moment-reaction") intent.putExtra("moment", route.target)
+            else if (type in ROLLCALL_TYPES) intent.putExtra("post_uid", route.target)
         }
-        val id = messageId?.hashCode() ?: System.nanoTime().hashCode()
+        val groupId = route?.takeIf { it.type == "group-moment" || type in GROUP_CHAT_TYPES }?.target
+        val owner = app.sessionManager.currentUser.uid
+        val tag = if (groupId != null) "fcm-group:$owner:$groupId:${channel.first}" else "fcm-event"
+        val id = if (groupId != null) groupId.hashCode() else messageId?.hashCode() ?: System.nanoTime().hashCode()
         val pending = android.app.PendingIntent.getActivity(app, id, intent,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         val builder = androidx.core.app.NotificationCompat.Builder(app, channel.first)
             .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title)
             .setContentText(notification?.body).setAutoCancel(true).setContentIntent(pending)
             .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
-        try { manager.notify("fcm-event", id, builder.build()) } catch (_: SecurityException) { }
+        if (groupId != null) {
+            // Bounded cache-only lookup. Never wake the radio for notification artwork.
+            val artwork = runCatching {
+                kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                    kotlinx.coroutines.withTimeoutOrNull(450L) { cachedGroupArtwork(app, owner, groupId, data) }
+                }
+            }.getOrNull()
+            artwork?.first?.let { builder.setLargeIcon(it) }
+            artwork?.second?.let { picture ->
+                builder.setStyle(androidx.core.app.NotificationCompat.BigPictureStyle()
+                    .bigPicture(picture).setSummaryText(notification?.body))
+            }
+            if (app.sessionManager.currentUser.uid != owner || !app.sessionManager.isLoggedIn ||
+                PushBridge.loggingOut) return
+            if (isAppInForeground(app) && ActivePushGroup.current == ActivePushGroup.Entry(owner, groupId)) return
+        }
+        try { manager.notify(tag, id, builder.build()) } catch (_: SecurityException) { }
+    }
+
+    private suspend fun cachedGroupArtwork(
+        app: LocketApplication, owner: String, groupId: String, data: Map<String, String>
+    ): Pair<android.graphics.Bitmap?, android.graphics.Bitmap?> {
+        val account = app.avatarProfiles.account()?.takeIf { it.uid == owner } ?: return null to null
+        fun active() = app.avatarProfiles.isActive(account)
+        fun string(row: com.google.gson.JsonObject?, key: String): String? =
+            row?.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        val groups = runCatching {
+            com.google.gson.JsonParser.parseString(app.sessionManager.readAux(owner, "groups") ?: "[]").asJsonArray
+        }.getOrNull()
+        val group = groups?.firstOrNull { it.isJsonObject && string(it.asJsonObject, "id") == groupId }?.asJsonObject
+        suspend fun cached(url: String?, size: Int): android.graphics.Bitmap? {
+            if (url?.startsWith("https://") != true || !active()) return null
+            val request = coil.request.ImageRequest.Builder(app).data(url).size(size, size)
+                .allowHardware(false).networkCachePolicy(coil.request.CachePolicy.DISABLED).build()
+            return com.locket.app.storage.AvatarImages.bitmap(app.imageLoader.execute(request)).takeIf { active() }
+        }
+        var avatar = cached(string(group, "image_url"), 128)
+        if (avatar == null) {
+            val members = group?.get("users")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.mapNotNull { if (it.isJsonObject) string(it.asJsonObject, "user_id") else null }.orEmpty()
+            val sender = data["userId"]?.takeIf { it in members && it != owner }
+                ?: members.firstOrNull { it != owner }
+            val friend = app.sessionManager.getFriends().firstOrNull { it.uid == sender }
+            if (friend != null) {
+                val source = app.avatarProfiles.source(account, friend.uid, friend.avatarUrl)
+                val size = com.locket.app.storage.AvatarImages.bucketPx(64f, app.resources.displayMetrics.density)
+                if (source.url.isNotBlank()) {
+                    avatar = com.locket.app.storage.AvatarImages.bitmap(app.imageLoader.execute(
+                        com.locket.app.storage.AvatarImages.request(app, account, friend.uid, source, size, network = false)))
+                }
+                if (avatar == null) avatar = com.locket.app.model.AvatarFallback.bitmap(
+                    friend.displayName.ifBlank { friend.username }, size)
+            }
+        }
+        if (!active()) return null to null
+        val picture = cached(data["momentThumbnailUrl"] ?: data["thumbnailUrl"], 384)
+        return if (active()) avatar to picture else null to null
     }
 
     private companion object {

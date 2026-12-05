@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
     private fun notificationRoute(intent: android.content.Intent) =
         com.locket.app.push.PushRoute.parse(
             if (intent.getBooleanExtra("open_friends", false)) "friend-request" else intent.getStringExtra("type"),
-            intent.getStringExtra("conversationId"), intent.getStringExtra("moment"), intent.getStringExtra("groupId")
+            intent.getStringExtra("conversationId"), intent.getStringExtra("moment"), intent.getStringExtra("groupId"), intent.getStringExtra("post_uid")
         )
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -180,6 +180,8 @@ class MainActivity : ComponentActivity() {
                 var showFriendsScreen by remember { mutableStateOf(false) }
                 var showProfileScreen by remember { mutableStateOf(false) }
                 var notificationRollcallOpen by remember(isLoggedIn) { mutableStateOf(false) }
+                var notificationRollcallTarget by remember(isLoggedIn) { mutableStateOf<String?>(null) }
+                var notificationGroupTarget by remember(isLoggedIn) { mutableStateOf<String?>(null) }
                 var selectedGridIndex by remember { mutableStateOf(0) }
                 var widgetHomeGeneration by remember { mutableIntStateOf(0) }
                 var widgetTargetId by remember { mutableStateOf<String?>(null) }
@@ -245,10 +247,12 @@ class MainActivity : ComponentActivity() {
                         }
                         "group-chat-message", "group-chat-reaction", "group-user-added", "group-user-removed", "group-moment" -> {
                             currentScreen = "chat"
+                            notificationGroupTarget = route.target
                             viewModel.requestGroupRefresh()
                         }
                         "rollcall-post", "rollcall-prompt", "rollcall-comment", "rollcall-comment-like", "rollcall-reaction" -> {
                             currentScreen = "camera"
+                            notificationRollcallTarget = route.target
                             notificationRollcallOpen = true
                         }
                         "monthly-rewind", "upload-failure" -> currentScreen = "history"
@@ -397,7 +401,11 @@ class MainActivity : ComponentActivity() {
                                     notificationRollcallOpen = false
                                 }
                             }
-                            if (rollcallOpen) RollcallBrowseDialog(viewModel, profile.uid, friends) { rollcallOpen = false }
+                            if (rollcallOpen) RollcallBrowseDialog(viewModel, profile.uid, friends,
+                                initialPostUid = notificationRollcallTarget) {
+                                rollcallOpen = false
+                                notificationRollcallTarget = null
+                            }
                             val selectedFriend by viewModel.selectedFriend.collectAsState()
                             LaunchedEffect(pager.currentPage) {
                                 if (pager.currentPage != 1) homeFilterOpen = false
@@ -644,7 +652,9 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onOpenProfile = { showProfileScreen = true }, sharedProfileAvatar = true,
                                             sharedNewChatOpen = newChatOpen,
-                                            onSharedNewChatChange = { newChatOpen = it })
+                                            onSharedNewChatChange = { newChatOpen = it },
+                                            notificationGroupId = notificationGroupTarget,
+                                            onNotificationGroupConsumed = { notificationGroupTarget = null })
                                     }
                                 }
                             }

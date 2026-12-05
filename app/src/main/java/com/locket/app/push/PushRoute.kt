@@ -4,7 +4,7 @@ package com.locket.app.push
  * Unknown types must never invent a destination or trigger an inbox read. */
 internal data class PushRoute(val type: String, val target: String? = null) {
     companion object {
-        fun parse(type: String?, conversationId: String?, moment: String?, groupId: String?): PushRoute? =
+        fun parse(type: String?, conversationId: String?, moment: String?, groupId: String?, postUid: String? = null): PushRoute? =
             when (type) {
                 "friend-request" -> PushRoute(type)
                 "chat-message" -> PushRoute(type, conversationId?.takeIf { it.isNotBlank() })
@@ -14,9 +14,16 @@ internal data class PushRoute(val type: String, val target: String? = null) {
                     else PushRoute(type, moment?.takeIf { it.isNotBlank() })
                 "group-chat-message", "group-chat-reaction", "group-user-added", "group-user-removed" ->
                     PushRoute(type, groupId?.takeIf { it.isNotBlank() })
-                "rollcall-post", "rollcall-prompt", "rollcall-comment", "rollcall-comment-like", "rollcall-reaction",
+                "rollcall-post", "rollcall-prompt", "rollcall-comment", "rollcall-comment-like", "rollcall-reaction" ->
+                    PushRoute(type, postUid?.takeIf { it.isNotBlank() })
                 "monthly-rewind", "upload-failure", "paywall", "rewarded-referral" -> PushRoute(type)
                 else -> null
             }
     }
+}
+
+/** Only the currently visible group dialog owns this process-local marker. */
+internal object ActivePushGroup {
+    data class Entry(val owner: String, val groupId: String)
+    @Volatile var current: Entry? = null
 }

@@ -156,6 +156,17 @@ internal fun GroupsBrowseDialog(
     var mutePending by remember(owner, id) { mutableStateOf(false) }
     var cursor by remember(owner, id) { mutableStateOf<Long?>(null) }
 
+    DisposableEffect(owner, id, screen) {
+        val entry = id?.takeIf { screen == "chat" || screen == "info" }?.let {
+            com.locket.app.push.ActivePushGroup.Entry(owner, it)
+        }
+        if (entry != null) com.locket.app.push.ActivePushGroup.current = entry
+        onDispose {
+            if (entry != null && com.locket.app.push.ActivePushGroup.current == entry) {
+                com.locket.app.push.ActivePushGroup.current = null
+            }
+        }
+    }
     val group = groups.firstOrNull { it.string("id") == id }
     val members = group?.rows("users").orEmpty().mapNotNull { it.string("user_id") }
 
@@ -1171,11 +1182,15 @@ internal fun GroupsBrowseDialog(
 }
 
 @Composable
-internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>, onDismiss: () -> Unit) {
+internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>,
+    initialPostUid: String? = null, onDismiss: () -> Unit) {
     val today = LocalDate.now()
     var requestedDate by remember(owner) { mutableStateOf(today) }
     var displayDate by remember(owner) { mutableStateOf(today) }
-    var initialLookup by remember(owner) { mutableStateOf(true) }
+    var initialLookup by remember(owner, initialPostUid) { mutableStateOf(true) }
+    var pendingPost by remember(owner, initialPostUid) { mutableStateOf(initialPostUid) }
+    var targetMissing by remember(owner, initialPostUid) { mutableStateOf(false) }
+    val rollcallListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var refresh by remember(owner) { mutableIntStateOf(0) }
     var posts by remember(owner) { mutableStateOf<List<JsonObject>>(emptyList()) }
     var error by remember(owner) { mutableStateOf<String?>(null) }
@@ -1183,7 +1198,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
     val names = remember(friends) { friends.associateBy { it.uid } }
     val week = displayDate.get(WeekFields.ISO.weekOfWeekBasedYear())
     val year = displayDate.get(WeekFields.ISO.weekBasedYear())
-    LaunchedEffect(owner, requestedDate, refresh) {
+    LaunchedEffect(owner, requestedDate, refresh, initialPostUid) {
         loading = true
         error = null
         // Keep the current week's cards visible during a same-week refresh.
@@ -1207,19 +1222,29 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         }
         try {
             var found = fetch(requestedDate)
-            if (initialLookup && found.isEmpty()) {
+            if (initialLookup && (found.isEmpty() || (pendingPost != null && found.none { it.string("uid") == pendingPost }))) {
                 val previous = requestedDate.minusWeeks(1)
                 val earlier = fetch(previous)
-                if (earlier.isNotEmpty()) {
+                if (earlier.isNotEmpty() && (found.isEmpty() || earlier.any { it.string("uid") == pendingPost })) {
                     displayDate = previous
                     found = earlier
                 }
             }
             initialLookup = false
             posts = found
+            targetMissing = pendingPost != null && found.none { it.string("uid") == pendingPost }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { error = e.message ?: "Không tải được Rollcall" }
         finally { loading = false }
+    }
+    LaunchedEffect(posts, pendingPost) {
+        val target = pendingPost ?: return@LaunchedEffect
+        val index = posts.indexOfFirst { it.string("uid") == target }
+        if (index >= 0) {
+            rollcallListState.scrollToItem(index)
+            pendingPost = null
+            targetMissing = false
+        }
     }
     Dialog(onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -1250,9 +1275,11 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                     TextButton(enabled = !loading && displayDate.plusWeeks(1) <= today,
                         onClick = { requestedDate = displayDate.plusWeeks(1); refresh++ }) { Text("Tuần sau") }
                 }
+                if (targetMissing && !loading) Text("Chưa tìm thấy bài từ thông báo trong tuần này hoặc tuần trước. Có thể chọn tuần khác.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 SocialStatus(loading && posts.isEmpty(), error, posts.isEmpty(), "Chưa có bài Rollcall trong tuần này")
                 if (posts.isNotEmpty()) {
-                    LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(16.dp),
+                    LazyColumn(Modifier.weight(1f, fill = false), state = rollcallListState, verticalArrangement = Arrangement.spacedBy(16.dp),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
                         items(posts, key = { it.string("uid") ?: it.toString() }) { post ->
                             val uid = post.string("user").orEmpty()

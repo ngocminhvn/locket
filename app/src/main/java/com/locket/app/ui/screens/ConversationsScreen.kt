@@ -44,7 +44,9 @@ fun ConversationsScreen(
     onOpenProfile: () -> Unit,
     sharedProfileAvatar: Boolean = false,
     sharedNewChatOpen: Boolean? = null,
-    onSharedNewChatChange: (Boolean) -> Unit = {}
+    onSharedNewChatChange: (Boolean) -> Unit = {},
+    notificationGroupId: String? = null,
+    onNotificationGroupConsumed: () -> Unit = {}
 ) {
     val liveConversations by viewModel.conversations.collectAsState()
     val friends by viewModel.friends.collectAsState()
@@ -57,6 +59,14 @@ fun ConversationsScreen(
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen
     fun setNewChatOpen(open: Boolean) {
         if (sharedNewChatOpen != null) onSharedNewChatChange(open) else localNewChatOpen = open
+    }
+
+    LaunchedEffect(notificationGroupId, currentUser.uid) {
+        if (!notificationGroupId.isNullOrBlank() && currentUser.uid.isNotBlank()) {
+            setNewChatOpen(false)
+            selectedGroupId = notificationGroupId
+            onNotificationGroupConsumed()
+        }
     }
 
     // The ViewModel owns the foreground realtime listener and REST reconnect fallback.
